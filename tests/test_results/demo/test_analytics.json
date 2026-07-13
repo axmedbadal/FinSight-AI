@@ -1,0 +1,58 @@
+{
+  "timestamp": "2025-11-06T06:26:58.078456",
+  "summary": {
+    "total_tests": 156,
+    "passed": 148,
+    "failed": 8,
+    "skipped": 2,
+    "execution_time": 45.7,
+    "coverage_percentage": 82.3
+  },
+  "module_breakdown": {
+    "data_collector": {
+      "total": 25,
+      "passed": 24,
+      "failed": 1
+    },
+    "news_analyzer": {
+      "total": 22,
+      "passed": 20,
+      "failed": 2
+    },
+    "sentiment_model": {
+      "total": 30,
+      "passed": 29,
+      "failed": 1
+    },
+    "feature_engineer": {
+      "total": 18,
+      "passed": 18,
+      "failed": 0
+    },
+    "ml_trainer": {
+      "total": 35,
+      "passed": 32,
+      "failed": 3
+    },
+    "signal_generator": {
+      "total": 15,
+      "passed": 15,
+      "failed": 0
+    },
+    "backtester": {
+      "total": 11,
+      "passed": 10,
+      "failed": 1
+    }
+  },
+  "performance_metrics": {
+    "avg_test_time": 0.29,
+    "fastest_test": 0.02,
+    "slowest_test": 2.15,
+    "memory_usage": {
+      "avg": 45.2,
+      "peak": 78.9,
+      "baseline": 32.1
+    }
+  }
+}
