@@ -1,0 +1,483 @@
+import sqlite3
+from datetime import datetime
+import json
+import logging
+import os
+import sys
+from pathlib import Path
+from filelock import FileLock as PyFileLock
+
+logger = logging.getLogger(__name__)
+
+# DB abstraction layer — routes through db_layer for configurable backend
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from db_layer import get_sync_connection as _db_get_sync_connection, pg_compatible_ddl as _pg_ddl
+
+# Resolve DB path to project root so all components share one database
+_HERE = Path(__file__).resolve().parent
+_DEFAULT_DB = str(_HERE.parent / 'data' / 'monitoring.db')
+
+class PaperTradingEngine:
+    def __init__(self, db_path=None, portfolio_value: float = 100000.0):
+        self.db_path = db_path or _DEFAULT_DB
+        self.portfolio_value = float(portfolio_value) if portfolio_value else 100000.0
+        self._ensure_schema()
+
+    def _ensure_schema(self):
+        """Create tables and add missing columns for older databases."""
+        try:
+            os.makedirs(os.path.dirname(self.db_path) or '.', exist_ok=True)
+        except Exception as e:
+            logger.debug(f"Could not create db directory: {e}")
+        conn = self._get_db_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute(_pg_ddl('''
+                CREATE TABLE IF NOT EXISTS paper_positions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    symbol TEXT NOT NULL,
+                    position_type TEXT NOT NULL,
+                    entry_price REAL NOT NULL,
+                    quantity REAL NOT NULL,
+                    current_price REAL,
+                    opened_at TEXT,
+                    status TEXT DEFAULT 'OPEN',
+                    unrealized_pnl REAL DEFAULT 0.0
+                )
+            '''))
+            cursor.execute(_pg_ddl('''
+                CREATE TABLE IF NOT EXISTS paper_trades (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    symbol TEXT NOT NULL,
+                    trade_type TEXT NOT NULL,
+                    price REAL NOT NULL,
+                    quantity REAL NOT NULL,
+                    realized_pnl REAL DEFAULT 0.0,
+                    timestamp TEXT,
+                    position_id INTEGER,
+                    slippage_applied REAL DEFAULT 0.0
+                )
+            '''))
+            cursor.execute(_pg_ddl('''
+                CREATE TABLE IF NOT EXISTS paper_equity_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    total_equity REAL NOT NULL,
+                    cash REAL NOT NULL,
+                    timestamp TEXT
+                )
+            '''))
+            cursor.execute(_pg_ddl('''
+                CREATE TABLE IF NOT EXISTS trade_performance (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    position_id INTEGER,
+                    win_loss INTEGER,
+                    pnl_percent REAL,
+                    confidence_at_entry REAL,
+                    signal_strength REAL,
+                    timestamp TEXT
+                )
+            '''))
+
+            # Idempotent column migrations for older databases
+            def _ensure_column(table, col, decl):
+                from db_layer import get_backend_name
+                if get_backend_name() == "timescaledb":
+                    try:
+                        cur2 = conn.cursor()
+                        cur2.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {decl}")
+                        return
+                    except Exception:
+                        pass
+                try:
+                    cur2 = conn.cursor()
+                    cur2.execute(f"SELECT * FROM pragma_table_info('{table}')")
+                    cols = {row[1] for row in cur2.fetchall()}
+                except Exception:
+                    if get_backend_name() == "timescaledb":
+                        return
+                    try:
+                        cur2 = conn.cursor()
+                        cur2.execute(f"PRAGMA table_info({table})")
+                        cols = {row[1] for row in cur2.fetchall()}
+                    except Exception:
+                        return
+                if col not in cols:
+                    try:
+                        cur2.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+                        logger.info(f"Added column {col} to {table}")
+                    except Exception as e:
+                        logger.debug(f"ALTER TABLE {table} ADD COLUMN {col} failed: {e}")
+
+            _ensure_column('paper_positions', 'confidence', 'REAL DEFAULT 0.0')
+            _ensure_column('paper_positions', 'signal_strength', 'REAL DEFAULT 0.0')
+            _ensure_column('paper_trades', 'slippage_applied', 'REAL DEFAULT 0.0')
+            _ensure_column('trade_performance', 'confidence_at_entry', 'REAL DEFAULT 0.0')
+            _ensure_column('trade_performance', 'signal_strength', 'REAL DEFAULT 0.0')
+
+            # Migrate equity -> total_equity for PostgreSQL (migration script created wrong column name)
+            try:
+                from db_layer import get_backend_name
+                if get_backend_name() == "timescaledb":
+                    cur2 = conn.cursor()
+                    cur2.execute("SELECT column_name FROM information_schema.columns WHERE table_name='paper_equity_history' AND column_name='equity'")
+                    if cur2.fetchone():
+                        cur2.execute("ALTER TABLE paper_equity_history RENAME COLUMN equity TO total_equity")
+                        logger.info("Migrated paper_equity_history: equity -> total_equity")
+            except Exception as e:
+                logger.debug("equity->total_equity migration skipped: %s", e)
+
+            conn.commit()
+        except Exception as e:
+            logger.error(f"Schema migration error: {e}")
+        finally:
+            conn.close()
+
+    def _get_db_connection(self):
+        """Connect to configured DB backend (SQLite or TimescaleDB via db_layer)."""
+        return _db_get_sync_connection(self.db_path)
+
+    def execute_signal(self, symbol, signal_type, price, quantity=0.1, slippage_pct=0.0005, commission_pct=0.001, confidence=0.0, signal_strength=0.0, quantity_unit='fraction'):
+        """Simulate order execution based on a signal with slippage and commission.
+
+        Args:
+            quantity_unit: 'fraction' (0.0-1.0 of portfolio value) or 'units' (shares/contracts).
+                Default 'fraction' preserves legacy behavior where <=1.0 was treated as a fraction.
+        """
+        if price is None or price <= 0:
+            logger.error(f"Invalid price {price} for {symbol}. Cannot execute.")
+            return False
+
+        if quantity is None or quantity <= 0:
+            logger.error(f"Invalid quantity {quantity} for {symbol}. Cannot execute.")
+            return False
+
+        # Normalize quantity: convert fraction-of-portfolio to absolute units if requested.
+        quantity_unit = (quantity_unit or 'fraction').lower()
+        if quantity_unit == 'fraction':
+            if quantity > 1.0:
+                logger.warning(
+                    f"quantity={quantity} > 1.0 with unit='fraction'; treating as units instead"
+                )
+            else:
+                cash_per_unit = max(price, 1e-9)
+                quantity = (quantity * max(self.portfolio_value, 0.0)) / cash_per_unit
+
+        lock_path = self.db_path + '.lock'
+        lock = PyFileLock(lock_path, timeout=30)
+
+        with lock:
+            conn = self._get_db_connection()
+            cursor = conn.cursor()
+
+            try:
+                # Check if we already have an open position for this symbol
+                cursor.execute("SELECT id, position_type, entry_price, quantity, confidence, signal_strength FROM paper_positions WHERE symbol = ? AND status = 'OPEN'", (symbol,))
+                existing = cursor.fetchone()
+
+                # Load adaptive slippage parameters from config
+                config_path = Path(__file__).resolve().parent.parent / 'config.json'
+                base_bps = 5.0
+                impact_factor = 10.0
+                if config_path.exists():
+                    try:
+                        with open(config_path, 'r') as f:
+                            cfg = json.load(f)
+                            base_bps = cfg.get('base_bps', 5.0)
+                            impact_factor = cfg.get('impact_factor_bps_per_percent', 10.0)
+                    except Exception as e:
+                        logger.debug(f"Could not load slippage config: {e}")
+
+                # Calculate adaptive slippage. Treat the order size as a percent of typical daily volume.
+                # With normalized units (e.g. 100 shares of a $150 stock = $15000 notional), we approximate
+                # the percent of "typical" notional at $100k notional per unit. This keeps slippage realistic
+                # regardless of which unit convention the caller used.
+                approx_notional = quantity * price
+                order_size_percent = (approx_notional / 100000.0) * 100.0
+                adaptive_slippage_bps = base_bps + (order_size_percent * impact_factor)
+                adaptive_slippage_pct = adaptive_slippage_bps / 10000.0
+
+                if existing:
+                    pos_id, pos_type, entry_price, pos_qty, confidence_at_entry, signal_strength_at_entry = existing
+                    if confidence_at_entry is None: confidence_at_entry = 0.0
+                    if signal_strength_at_entry is None: signal_strength_at_entry = 0.0
+                    
+                    # If signal opposes current position, close the position
+                    if pos_type != signal_type:
+                        # Apply slippage on exit: BUY exit decreases price, SELL exit increases price
+                        closed_price = price * (1 - adaptive_slippage_pct) if pos_type == 'BUY' else price * (1 + adaptive_slippage_pct)
+                        realized_pnl = (closed_price - entry_price) * pos_qty if pos_type == 'BUY' else (entry_price - closed_price) * pos_qty
+                        pnl_percent = (closed_price - entry_price) / entry_price if pos_type == 'BUY' else (entry_price - closed_price) / entry_price
+                        
+                        # Close position
+                        cursor.execute("""
+                            UPDATE paper_positions 
+                            SET status = 'CLOSED', current_price = ?, unrealized_pnl = ?
+                            WHERE id = ?
+                        """, (closed_price, realized_pnl, pos_id))
+                        
+                        # Record the closing trade
+                        cursor.execute("""
+                            INSERT INTO paper_trades (symbol, trade_type, price, quantity, realized_pnl, timestamp, position_id, slippage_applied)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """, (symbol, signal_type, closed_price, pos_qty, realized_pnl, datetime.now().isoformat(), pos_id, adaptive_slippage_pct))
+                        
+                        # Insert record into trade_performance
+                        cursor.execute("""
+                            INSERT INTO trade_performance (position_id, win_loss, pnl_percent, confidence_at_entry, signal_strength, timestamp)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                        """, (pos_id, realized_pnl > 0, pnl_percent, confidence_at_entry, signal_strength_at_entry, datetime.now().isoformat()))
+                        
+                        conn.commit()
+                        logger.info(f"Closed {pos_type} position on {symbol} at {closed_price}. PnL: {realized_pnl} ({pnl_percent:.2%})")
+                    else:
+                        # Same direction signal, ignoring to avoid scaling in paper trading for now
+                        logger.info(f"Signal {signal_type} ignored for {symbol}. Already in position.")
+                        return False
+                else:
+                    # BUY: slippage increases price, SELL: slippage decreases price
+                    executed_price = price * (1 + adaptive_slippage_pct) if signal_type == 'BUY' else price * (1 - adaptive_slippage_pct)
+                    commission = executed_price * quantity * commission_pct
+                    
+                    # Open a new position
+                    cursor.execute("""
+                        INSERT INTO paper_positions (symbol, position_type, entry_price, quantity, current_price, opened_at, confidence, signal_strength)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (symbol, signal_type, executed_price, quantity, executed_price, datetime.now().isoformat(), confidence, signal_strength))
+                    pos_id = cursor.lastrowid
+                    
+                    # Record the opening trade with telemetry
+                    cursor.execute("""
+                        INSERT INTO paper_trades (symbol, trade_type, price, quantity, realized_pnl, timestamp, position_id, slippage_applied)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (symbol, signal_type, executed_price, quantity, -commission, datetime.now().isoformat(), pos_id, adaptive_slippage_pct))
+                    
+                    conn.commit()
+                    logger.info(f"Opened {signal_type} position on {symbol} at {executed_price} (Slip: {adaptive_slippage_pct:.4f}, Comm: {commission:.2f})")
+
+                return True
+
+            except Exception as e:
+                logger.error(f"Failed to execute signal: {e}")
+                conn.rollback()
+                return False
+            finally:
+                conn.close()
+
+    def get_active_positions(self):
+        """Get all active paper positions"""
+        conn = self._get_db_connection()
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        
+        cursor.execute("SELECT * FROM paper_positions WHERE status = 'OPEN' ORDER BY opened_at DESC")
+        rows = cursor.fetchall()
+        conn.close()
+        
+        return [dict(row) for row in rows]
+
+    def get_trade_history(self, limit=50):
+        """Get recent paper trades"""
+        conn = self._get_db_connection()
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        
+        cursor.execute("SELECT * FROM paper_trades ORDER BY timestamp DESC LIMIT ?", (limit,))
+        rows = cursor.fetchall()
+        conn.close()
+        
+        return [dict(row) for row in rows]
+
+    def update_unrealized_pnl(self, symbol, current_price):
+        """Update the unrealized PnL of open positions based on new market price"""
+        lock_path = self.db_path + '.lock'
+        lock = PyFileLock(lock_path, timeout=30)
+        
+        with lock:
+            conn = self._get_db_connection()
+            cursor = conn.cursor()
+            
+            try:
+                # Load stop_loss and take_profit from config
+                config_path = Path(__file__).resolve().parent.parent / 'config.json'
+                stop_loss_pct = 0.02
+                take_profit_pct = 0.06
+                base_bps = 5.0
+                impact_factor = 10.0
+                if config_path.exists():
+                    try:
+                        with open(config_path, 'r') as f:
+                            cfg = json.load(f)
+                            stop_loss_pct = cfg.get('stop_loss', 0.02)
+                            take_profit_pct = cfg.get('take_profit', 0.06)
+                            base_bps = cfg.get('base_bps', 5.0)
+                            impact_factor = cfg.get('impact_factor_bps_per_percent', 10.0)
+                    except Exception as e:
+                        logger.debug(f"Could not load stop-loss config: {e}")
+
+                cursor.execute("SELECT id, position_type, entry_price, quantity, confidence, signal_strength FROM paper_positions WHERE symbol = ? AND status = 'OPEN'", (symbol,))
+                open_positions = cursor.fetchall()
+                
+                for pos in open_positions:
+                    pos_id, pos_type, entry_price, quantity, confidence_at_entry, signal_strength_at_entry = pos
+                    if confidence_at_entry is None: confidence_at_entry = 0.0
+                    if signal_strength_at_entry is None: signal_strength_at_entry = 0.0
+
+                    unrealized = (current_price - entry_price) * quantity if pos_type == 'BUY' else (entry_price - current_price) * quantity
+                    
+                    # Check for stop-loss or take-profit breach
+                    trigger_close = False
+                    trigger_reason = None
+                    
+                    if pos_type == 'BUY':
+                        if current_price <= entry_price * (1 - stop_loss_pct):
+                            trigger_close = True
+                            trigger_reason = 'STOP_LOSS'
+                        elif current_price >= entry_price * (1 + take_profit_pct):
+                            trigger_close = True
+                            trigger_reason = 'TAKE_PROFIT'
+                    elif pos_type == 'SELL':
+                        if current_price >= entry_price * (1 + stop_loss_pct):
+                            trigger_close = True
+                            trigger_reason = 'STOP_LOSS'
+                        elif current_price <= entry_price * (1 - take_profit_pct):
+                            trigger_close = True
+                            trigger_reason = 'TAKE_PROFIT'
+
+                    if trigger_close:
+                        # Calculate adaptive slippage for the exit
+                        order_size_percent = quantity * 100.0 if quantity <= 1.0 else quantity
+                        exit_slippage_pct = (base_bps + (order_size_percent * impact_factor)) / 10000.0
+                        
+                        closed_price = current_price * (1 - exit_slippage_pct) if pos_type == 'BUY' else current_price * (1 + exit_slippage_pct)
+                        realized_pnl = (closed_price - entry_price) * quantity if pos_type == 'BUY' else (entry_price - closed_price) * quantity
+                        pnl_percent = (closed_price - entry_price) / entry_price if pos_type == 'BUY' else (entry_price - closed_price) / entry_price
+                        
+                        cursor.execute("""
+                            UPDATE paper_positions 
+                            SET status = 'CLOSED', current_price = ?, unrealized_pnl = ?
+                            WHERE id = ?
+                        """, (closed_price, realized_pnl, pos_id))
+                        
+                        # Record the closing trade
+                        cursor.execute("""
+                            INSERT INTO paper_trades (symbol, trade_type, price, quantity, realized_pnl, timestamp, position_id, slippage_applied)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """, (symbol, 'SELL' if pos_type == 'BUY' else 'BUY', closed_price, quantity, realized_pnl, datetime.now().isoformat(), pos_id, exit_slippage_pct))
+                        
+                        # Insert record into trade_performance
+                        cursor.execute("""
+                            INSERT INTO trade_performance (position_id, win_loss, pnl_percent, confidence_at_entry, signal_strength, timestamp)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                        """, (pos_id, realized_pnl > 0, pnl_percent, confidence_at_entry, signal_strength_at_entry, datetime.now().isoformat()))
+                        
+                        logger.info(f"Position {pos_id} ({pos_type} on {symbol}) closed via {trigger_reason} at {closed_price}. PnL: {realized_pnl:.2f} ({pnl_percent:.2%})")
+                    else:
+                        cursor.execute("UPDATE paper_positions SET current_price = ?, unrealized_pnl = ? WHERE id = ?", 
+                                       (current_price, unrealized, pos_id))
+                
+                conn.commit()
+            except Exception as e:
+                logger.error(f"Error updating PnL for {symbol}: {e}")
+                conn.rollback()
+            finally:
+                conn.close()
+
+
+    def record_equity_snapshot(self):
+        """Calculate total equity and store it for performance tracking"""
+        conn = self._get_db_connection()
+        cursor = conn.cursor()
+        
+        try:
+            # Total Equity = Initial + Realized PnL + Unrealized PnL
+            total_realized = 0.0
+            try:
+                cursor.execute("SELECT SUM(realized_pnl) FROM paper_trades")
+                total_realized = cursor.fetchone()[0] or 0.0
+            except Exception:
+                conn.rollback()
+                try:
+                    cursor.execute("SELECT SUM(pnl) FROM paper_trades")
+                    total_realized = cursor.fetchone()[0] or 0.0
+                except Exception:
+                    total_realized = 0.0
+            
+            cursor.execute("SELECT SUM(unrealized_pnl) FROM paper_positions WHERE status = 'OPEN'")
+            total_unrealized = cursor.fetchone()[0] or 0.0
+            
+            initial_capital = self.portfolio_value if hasattr(self, 'portfolio_value') else 100000.0
+            total_equity = initial_capital + total_realized + total_unrealized
+            
+            cursor.execute("""
+                INSERT INTO paper_equity_history (total_equity, cash, timestamp)
+                VALUES (?, ?, ?)
+            """, (total_equity, initial_capital + total_realized, datetime.now().isoformat()))
+            
+            conn.commit()
+            return total_equity
+        except Exception as e:
+            logger.error(f"Error recording equity snapshot: {e}")
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            return None
+        finally:
+            conn.close()
+
+    def get_portfolio_stats(self):
+        """Calculate advanced portfolio metrics"""
+        conn = self._get_db_connection()
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        
+        try:
+            # Get equity history (last 2000 points to prevent unbounded memory)
+            cursor.execute("""
+                SELECT total_equity, timestamp FROM (
+                    SELECT total_equity, timestamp FROM paper_equity_history
+                    ORDER BY timestamp DESC LIMIT 2000
+                ) sub ORDER BY timestamp ASC
+            """)
+            equity_rows = cursor.fetchall()
+            
+            if not equity_rows:
+                return {
+                    'total_return': 0,
+                    'sharpe_ratio': 0,
+                    'max_drawdown': 0,
+                    'equity_curve': []
+                }
+            
+            equity_curve = [row['total_equity'] for row in equity_rows]
+            
+            # Simple Total Return
+            initial_equity = self.portfolio_value
+            current_equity = equity_curve[-1]
+            total_return = (current_equity / initial_equity) - 1
+            
+            # Simple Max Drawdown
+            import numpy as np
+            peak = np.maximum.accumulate(equity_curve)
+            drawdowns = (peak - equity_curve) / peak
+            max_drawdown = np.max(drawdowns)
+            
+            # Simple Sharpe Ratio (approximate)
+            returns = np.diff(equity_curve) / equity_curve[:-1]
+            sharpe = (np.mean(returns) / np.std(returns) * np.sqrt(252)) if len(returns) > 1 and np.std(returns) > 0 else 0
+            
+            return {
+                'total_return': total_return,
+                'sharpe_ratio': float(sharpe),
+                'max_drawdown': float(max_drawdown),
+                'current_equity': current_equity,
+                'equity_curve': [
+                    {'time': row['timestamp'], 'value': row['total_equity']} 
+                    for row in equity_rows
+                ]
+            }
+        except Exception as e:
+            logger.error(f"Error calculating portfolio stats: {e}")
+            return {}
+        finally:
+            conn.close()

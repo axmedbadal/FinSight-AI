@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""
+Consensus Manager
+=================
+
+Coordinates the "Council of Experts" by aggregating signals from 
+multiple specialized agents. Uses weighted voting and regime-specific 
+adjustments to reach a final trading decision.
+
+Author: FinSight AI
+Date: 2026-05-17
+"""
+
+import logging
+from typing import Dict, List, Optional, Any, Tuple
+from .base_agent import AgentSignal, AgentSignalType, TradingAgent
+
+class ConsensusManager:
+    """
+    Manages multi-agent consensus and voting.
+    """
+    
+    def __init__(self, agents: List[TradingAgent], config: Optional[Dict] = None):
+        self.agents = {agent.name: agent for agent in agents}
+        self.logger = logging.getLogger('consensus_manager')
+        self._load_regime_boosts(config)
+        self._load_pair_boosts(config)
+        
+    def _load_regime_boosts(self, config: Optional[Dict] = None):
+        """Load regime-specific agent boosts from config, with hardcoded fallback."""
+        self.regime_boosts = {
+            "TRENDING_UP": {"Trend": 1.5, "MeanReversion": 0.7},
+            "TRENDING_DOWN": {"Trend": 1.5, "MeanReversion": 0.7},
+            "SIDEWAYS": {"MeanReversion": 1.5, "Trend": 0.7},
+            "VOLATILE": {"Volatility": 1.5},
+        }
+        if config and "council_of_experts" in config:
+            cfg_boosts = config["council_of_experts"].get("regime_boosts", {})
+            if cfg_boosts:
+                for regime, agent_boosts in cfg_boosts.items():
+                    if regime in self.regime_boosts:
+                        self.regime_boosts[regime].update(agent_boosts)
+                    else:
+                        self.regime_boosts[regime] = dict(agent_boosts)
+                self.logger.debug(f"Loaded regime boosts from config: {self.regime_boosts}")
+
+    def _load_pair_boosts(self, config: Optional[Dict] = None):
+        """Load per-pair strategy boosts from config (v5.1 Section 2D).
+
+        Each entry maps a symbol to a dict of agent_name -> multiplier.
+        Entries for PairsTradingAgent are dicts with 'enabled'/'pair'/'pairs'
+        and are treated as a boost of 1.0 (enabled) or 0.0 (disabled) — the
+        pair routing itself is handled by the PairsTradingAgent.
+        """
+        self.pair_boosts: Dict[str, Dict[str, float]] = {}
+        if config and "pair_strategy_boosts" in config:
+            for symbol, boosts in config["pair_strategy_boosts"].items():
+                clean: Dict[str, float] = {}
+                for agent_name, value in boosts.items():
+                    if isinstance(value, (int, float)):
+                        clean[agent_name] = float(value)
+                    elif isinstance(value, dict):
+                        # PairsTradingAgent entry — enabled/disabled
+                        clean[agent_name] = 1.0 if value.get("enabled", True) else 0.0
+                self.pair_boosts[symbol] = clean
+            self.logger.debug(f"Loaded pair boosts: {self.pair_boosts}")
+        
+    def aggregate_signals(self, 
+                          signals: List[AgentSignal], 
+                          market_regime: str = "UNKNOWN",
+                          symbol: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Aggregate signals from multiple agents and determine consensus.
+
+        Applies both regime-specific boosts (Section 2C) and per-pair
+        strategy boosts (Section 2D) to agent weights.
+        """
+        if not signals:
+            return {'consensus': AgentSignalType.NEUTRAL, 'confidence': 0.0, 'agreement': 0.0}
+            
+        total_weight = 0.0
+        weighted_score = 0.0
+        agent_votes = {AgentSignalType.BUY: 0, AgentSignalType.SELL: 0, AgentSignalType.NEUTRAL: 0}
+        
+        # Calculate weighted consensus
+        for signal in signals:
+            agent = self.agents.get(signal.agent_name)
+            if not agent:
+                continue
+                
+            # Base weight from agent performance
+            weight = agent.weight
+            
+            # Regime-specific weighting boosts (from config or hardcoded defaults)
+            regime_rules = self.regime_boosts.get(market_regime, {})
+            for keyword, multiplier in regime_rules.items():
+                if keyword in agent.name:
+                    weight *= multiplier
+                    break
+
+            # Per-pair strategy boosts (v5.1 Section 2D)
+            if symbol and symbol in self.pair_boosts:
+                pair_rules = self.pair_boosts[symbol]
+                for agent_keyword, multiplier in pair_rules.items():
+                    if agent_keyword in agent.name:
+                        weight *= multiplier
+                        break
+            
+            total_weight += weight
+            weighted_score += signal.signal_type.value * signal.confidence * weight
+            agent_votes[signal.signal_type] += 1
+            
+        # Determine final consensus
+        normalized_score = weighted_score / total_weight if total_weight > 0 else 0
+        
+        # Calculate agreement level (percentage of agents agreeing on the direction)
+        majority_votes = max(agent_votes[AgentSignalType.BUY], agent_votes[AgentSignalType.SELL])
+        agreement_level = majority_votes / len(signals) if signals else 0
+        
+        # Determine consensus type
+        consensus_type = AgentSignalType.NEUTRAL
+        if normalized_score > 0.2 and agent_votes[AgentSignalType.BUY] > agent_votes[AgentSignalType.SELL]:
+            consensus_type = AgentSignalType.BUY
+        elif normalized_score < -0.2 and agent_votes[AgentSignalType.SELL] > agent_votes[AgentSignalType.BUY]:
+            consensus_type = AgentSignalType.SELL
+            
+        return {
+            'consensus': consensus_type,
+            'confidence': abs(normalized_score),
+            'agreement': agreement_level,
+            'votes': agent_votes,
+            'weighted_score': normalized_score,
+            'rationales': [f"{s.agent_name}: {s.rationale}" for s in signals if s.signal_type != AgentSignalType.NEUTRAL]
+        }
+
+    def get_agent_status(self) -> List[Dict[str, Any]]:
+        """Return status for all managed agents."""
+        return [agent.get_status() for agent in self.agents.values()]

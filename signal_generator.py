@@ -1,0 +1,1597 @@
+#!/usr/bin/env python3
+"""
+Trading Signal Generator
+=======================
+
+A sophisticated trading signal generation system that combines technical indicators,
+sentiment analysis, and machine learning predictions to generate actionable trading signals.
+
+Features:
+- Multi-source signal combination (technical, sentiment, ML)
+- Signal strength and confidence scoring
+- Market regime detection
+- Risk filtering and validation
+- Real-time signal generation
+- Comprehensive logging and monitoring
+
+Author: FinSight AI Trading System
+Date: 2025-11-06
+Version: 1.0.0
+"""
+
+import numpy as np
+import pandas as pd
+import json
+import logging
+import warnings
+from enum import Enum
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Tuple, Optional, Any
+
+_HERE = Path(__file__).resolve().parent
+from dataclasses import dataclass, asdict
+from concurrent.futures import ThreadPoolExecutor
+import threading
+from collections import defaultdict, deque
+import time
+import traceback
+
+# Configure warnings
+warnings.filterwarnings('ignore')
+
+# Configure logging
+from logging_config import setup_logging, get_logger
+
+# Import local modules
+try:
+    from feature_engineer import TechnicalIndicators, FeatureEngineer
+    from news_analyzer import NewsAnalyzer
+    from regime_detector import RegimeDetector, MarketRegime
+    from correlation_manager import CorrelationManager
+    from whale_tracker import WhaleTracker
+    from ml_trainer import ModelCalibrator
+    
+    # Phase 5: Council of Experts
+    from finsight_ai.agents.trend_agent import TrendAgent
+    from finsight_ai.agents.mean_reversion_agent import MeanReversionAgent
+    from finsight_ai.agents.volatility_agent import VolatilityAgent
+    from finsight_ai.agents.consensus_manager import ConsensusManager
+    from finsight_ai.agents.base_agent import AgentSignalType
+except ImportError as e:
+    logging.warning(f"Could not import local modules: {e}")
+
+# Third-party imports
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import accuracy_score
+
+
+class SignalType(Enum):
+    """Enumeration for signal types."""
+    BUY = "BUY"
+    SELL = "SELL"
+    HOLD = "HOLD"
+    STRONG_BUY = "STRONG_BUY"
+    STRONG_SELL = "STRONG_SELL"
+
+
+class MarketRegime(Enum):
+    """Enumeration for market regimes."""
+    TRENDING_UP = "TRENDING_UP"
+    TRENDING_DOWN = "TRENDING_DOWN"
+    SIDEWAYS = "SIDEWAYS"
+    VOLATILE = "VOLATILE"
+    UNKNOWN = "UNKNOWN"
+
+
+class SignalStrength(Enum):
+    """Enumeration for signal strengths."""
+    WEAK = 1
+    MODERATE = 2
+    STRONG = 3
+    VERY_STRONG = 4
+
+
+@dataclass
+class TradingSignal:
+    """Data class for trading signals."""
+    symbol: str
+    signal_type: SignalType
+    signal_strength: SignalStrength
+    confidence: float
+    timestamp: datetime
+    timeframe: str
+    price_target: Optional[float] = None
+    stop_loss: Optional[float] = None
+    take_profit: Optional[float] = None
+    position_size: Optional[float] = None
+    metadata: Optional[Dict] = None
+    rationale: Optional[str] = None
+
+
+@dataclass
+class SignalMetadata:
+    """Metadata for signal generation."""
+    technical_score: float
+    sentiment_score: float
+    ml_score: float
+    volatility: float
+    volume_ratio: float
+    market_regime: MarketRegime
+    signal_combinations: Dict[str, float]
+    generation_time: float
+    data_quality_score: float
+
+
+@dataclass
+class _CacheEntry:
+    """Wrapper that pairs a cached signal with its insertion time so TTL checks work."""
+    signal: Any
+    cache_timestamp: float
+
+
+class SignalGenerator:
+    """
+    Sophisticated trading signal generator that combines multiple data sources
+    and applies advanced validation and filtering techniques.
+    """
+    
+    def __init__(self, 
+                 data_dir: str = "data",
+                 cache_dir: str = "models/cache",
+                 logs_dir: str = "logs",
+                 config: Optional[Dict] = None):
+        """
+        Initialize the signal generator.
+        
+        Args:
+            data_dir: Directory for data storage
+            cache_dir: Directory for caching intermediate results
+            logs_dir: Directory for logging
+            config: Configuration dictionary
+        """
+        self.data_dir = Path(data_dir)
+        self.cache_dir = Path(cache_dir)
+        self.logs_dir = Path(logs_dir)
+        # Merge default config with provided config
+        self.config = self._default_config()
+        if config:
+            self.config.update(config)
+        
+        # Setup directories
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.logs_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Setup logging
+        # Setup logging
+        setup_logging(str(self.logs_dir))
+        self.logger = get_logger('signal_generator')
+        
+        # Initialize components
+        self._init_components()
+        
+        # Signal storage and caching
+        self.signal_history = deque(maxlen=1000)
+        self.computation_cache: Dict[str, '_CacheEntry'] = {}
+        self.lock = threading.Lock()
+        
+        # Performance metrics
+        self.performance_stats = defaultdict(list)
+        self.consecutive_no_trade_cycles = 0
+        
+        self.logger.info("Signal Generator initialized successfully")
+    
+    def _default_config(self) -> Dict:
+        """Return default configuration."""
+        return {
+            'signal_weights': {
+                'technical': 0.4,
+                'sentiment': 0.3,
+                'ml': 0.3
+            },
+            'confidence_thresholds': {
+                'weak': 0.3,
+                'moderate': 0.6,
+                'strong': 0.8
+            },
+            'risk_filters': {
+                'min_confidence': 0.4,
+                'max_volatility': 0.25,
+                'min_volume_ratio': 0.7,
+                'min_data_quality': 0.7
+            },
+            'position_sizing': {
+                'base_size': 0.02,  # 2% base position
+                'confidence_multiplier': True,
+                'volatility_adjustment': True,
+                'kelly_fraction': 0.5,  # Half-Kelly for safety
+                'max_position_size': 0.1, # Cap at 10%
+                'win_loss_ratio': 1.5  # Estimated average W/L
+            },
+            'caching': {
+                'enabled': True,
+                'ttl_seconds': 300,  # 5 minutes
+                'max_size': 1000
+            }
+        }
+    
+    def _init_components(self):
+        """Initialize signal generation components."""
+        try:
+            # Initialize technical analysis components
+            self.technical_indicators = TechnicalIndicators()
+            self.feature_engineer = FeatureEngineer()
+            
+            # Initialize sentiment: new provider abstraction layer (v5.1 Section 4)
+            # LunarCrush + Santiment + CryptoPanic with automatic failover.
+            # Falls back to legacy NewsAnalyzer if no provider keys configured.
+            try:
+                from sentiment_providers import ProviderManager
+                self.provider_manager = ProviderManager(self.config)
+                if self.provider_manager._providers:
+                    self.logger.info(f"Sentiment providers active: {list(self.provider_manager._providers.keys())}")
+                else:
+                    self.provider_manager = None
+            except Exception as e:
+                self.logger.debug(f"Provider manager init skipped: {e}")
+                self.provider_manager = None
+
+            # Legacy sentiment analyzer (kept as fallback when no provider keys)
+            self.news_analyzer = NewsAnalyzer(self.config)
+            
+            # Initialize Phase 4 Intelligence components
+            self.regime_detector = RegimeDetector(data_dir=str(self.data_dir))
+            self.correlation_manager = CorrelationManager(data_dir=str(self.data_dir))
+            self.whale_tracker = WhaleTracker(data_dir=str(self.data_dir))
+            
+            # Initialize ML components
+            self.ml_model = None
+            self.scaler = StandardScaler()
+            self.model_trained = False
+            self.calibrator = ModelCalibrator.load(str(self.data_dir / "models" / "calibration.pkl"))
+            
+            # Phase 5: Initialize Council of Experts
+            self.agents = [
+                TrendAgent(config=self.config),
+                MeanReversionAgent(config=self.config),
+                VolatilityAgent(config=self.config)
+            ]
+            self.consensus_manager = ConsensusManager(self.agents, config=self.config)
+            
+            # Setup signal combination weights
+            self.signal_weights = self.config['signal_weights']
+            
+            self.logger.info("All components and Council of Experts initialized successfully")
+            
+        except Exception as e:
+            self.logger.error(f"Error initializing components: {e}")
+            raise
+    
+    # Staleness threshold for sentiment data (60 minutes in seconds)
+    SENTIMENT_STALE_THRESHOLD = 3600
+
+    def _load_sentiment_data(self, symbol: str, 
+                           timestamp: Optional[datetime] = None) -> Dict[str, float]:
+        """
+        Load sentiment data for a symbol.
+        
+        Tries the new premium provider abstraction layer first
+        (LunarCrush/Santiment/CryptoPanic). Falls back to legacy
+        sentiment_scores_*.json files if no providers are configured.
+        
+        Args:
+            symbol: Trading symbol
+            timestamp: Specific timestamp (optional)
+            
+        Returns:
+            Dictionary with sentiment scores
+        """
+        try:
+            # Try new provider abstraction layer first (v5.1 Section 4)
+            if hasattr(self, 'provider_manager') and self.provider_manager:
+                try:
+                    import asyncio
+                    loop = asyncio.new_event_loop()
+                    try:
+                        result = loop.run_until_complete(
+                            self.provider_manager.fetch_all(symbol)
+                        )
+                    finally:
+                        loop.close()
+
+                    sentiment = {
+                        'overall_sentiment': 0.0,
+                        'news_sentiment': 0.0,
+                        'social_sentiment': 0.0,
+                        'sentiment_strength': 0.5,
+                        'confidence': 0.5,
+                    }
+
+                    if result.get('social_sentiment'):
+                        s = result['social_sentiment']
+                        sentiment['social_sentiment'] = s.sentiment_score
+                        sentiment['overall_sentiment'] = s.sentiment_score
+                        sentiment['sentiment_strength'] = min(1.0, s.social_volume / 10000.0) if s.social_volume else 0.5
+                        sentiment['confidence'] = 0.8
+
+                    if result.get('news'):
+                        articles = result['news']
+                        if articles:
+                            avg_sent = sum(a.sentiment_score for a in articles) / len(articles)
+                            sentiment['news_sentiment'] = avg_sent
+                            sentiment['overall_sentiment'] = (
+                                0.4 * sentiment['overall_sentiment'] +
+                                0.6 * avg_sent
+                            )
+
+                    self.logger.debug(f"Sentiment from providers for {symbol}: {sentiment}")
+                    return sentiment
+                except Exception as e:
+                    self.logger.debug(f"Provider sentiment fetch failed, falling back: {e}")
+
+            # Legacy: load from sentiment_scores_*.json files
+            sentiment_files = list(self.data_dir.glob("processed/sentiment_scores_*.json"))
+            
+            if not sentiment_files:
+                # If no files, try to trigger a quick analysis if analyzer exists
+                if hasattr(self, 'news_analyzer') and self.news_analyzer:
+                    self.logger.info(f"Triggering on-demand sentiment analysis for {symbol}")
+                    # In a real system, we'd await an async analysis here. 
+                    # For now, we'll return default but log the need.
+                
+                self.logger.warning(f"No sentiment data found for {symbol}")
+                return self._get_default_sentiment()
+            
+            # Load the most recent sentiment data
+            latest_file = max(sentiment_files, key=lambda x: x.stat().st_mtime)
+            
+            # If file is older than the threshold, mark it stale
+            file_age = time.time() - latest_file.stat().st_mtime
+            if file_age > self.SENTIMENT_STALE_THRESHOLD:
+                self.logger.info(f"Sentiment data for {symbol} is stale ({file_age/60:.1f}m old) -- refresh will be attempted on next monitor cycle")
+            
+            with open(latest_file, 'r') as f:
+                sentiment_data = json.load(f)
+            
+            # Extract symbol-specific sentiment
+            symbol_sentiment = sentiment_data.get(symbol, {})
+            
+            if not symbol_sentiment:
+                return self._get_default_sentiment()
+
+            return {
+                'overall_sentiment': symbol_sentiment.get('overall_sentiment', 0.0),
+                'news_sentiment': symbol_sentiment.get('news_sentiment', 0.0),
+                'social_sentiment': symbol_sentiment.get('social_sentiment', 0.0),
+                'sentiment_strength': symbol_sentiment.get('sentiment_strength', 0.0),
+                'confidence': symbol_sentiment.get('confidence', 0.5)
+            }
+            
+        except Exception as e:
+            self.logger.error(f"Error loading sentiment data for {symbol}: {e}")
+            return self._get_default_sentiment()
+    
+    def _get_default_sentiment(self) -> Dict[str, float]:
+        """Return default sentiment scores."""
+        return {
+            'overall_sentiment': 0.0,
+            'news_sentiment': 0.0,
+            'social_sentiment': 0.0,
+            'sentiment_strength': 0.0,
+            'confidence': 0.5
+        }
+    
+    def _load_technical_features(self, symbol: str, 
+                               timeframe: str = '1d') -> Optional[pd.DataFrame]:
+        """
+        Load technical features for a symbol.
+        
+        Args:
+            symbol: Stock symbol
+            timeframe: Data timeframe
+            
+        Returns:
+            DataFrame with technical features
+        """
+        try:
+            # Look for feature files
+            feature_files = list(self.data_dir.glob(f"processed/features/features_{symbol}_*.csv"))
+            
+            if not feature_files:
+                self.logger.warning(f"No technical features found for {symbol}")
+                return None
+            
+            # Load the most recent feature data
+            latest_file = max(feature_files, key=lambda x: x.stat().st_mtime)
+            features_df = pd.read_csv(latest_file)
+            
+            # Ensure datetime index
+            if 'timestamp' in features_df.columns:
+                features_df['timestamp'] = pd.to_datetime(features_df['timestamp'])
+                features_df.set_index('timestamp', inplace=True)
+            
+            return features_df
+            
+        except Exception as e:
+            self.logger.error(f"Error loading technical features for {symbol}: {e}")
+            return None
+    
+    def _calculate_technical_score(self, features_df: pd.DataFrame) -> Tuple[float, Dict[str, float]]:
+        """
+        Calculate technical analysis score from features.
+        
+        Args:
+            features_df: DataFrame with technical features
+            
+        Returns:
+            Tuple of (overall_score, individual_scores)
+        """
+        if features_df is None or features_df.empty:
+            return 0.0, {}
+        
+        scores = {}
+        
+        try:
+            # RSI Score
+            if 'rsi' in features_df.columns:
+                rsi = features_df['rsi'].iloc[-1]
+                if pd.notna(rsi):
+                    # RSI: oversold (< 30) and overbought (> 70) conditions
+                    if rsi < 30:
+                        scores['rsi'] = 1.0  # Strong buy signal
+                    elif rsi > 70:
+                        scores['rsi'] = -1.0  # Strong sell signal
+                    else:
+                        scores['rsi'] = (50 - rsi) / 20  # Normalized score
+            
+            # MACD Score
+            if 'macd' in features_df.columns and 'macd_signal' in features_df.columns:
+                macd = features_df['macd'].iloc[-1]
+                macd_signal = features_df['macd_signal'].iloc[-1]
+                if pd.notna(macd) and pd.notna(macd_signal):
+                    macd_diff = macd - macd_signal
+                    scores['macd'] = np.tanh(macd_diff * 10)  # Normalize and bound
+            
+            # Moving Average Score
+            ma_columns = [col for col in features_df.columns if col.startswith('ma_')]
+            if ma_columns:
+                # Compare price with moving averages
+                price_col = features_df['close'].iloc[-1] if 'close' in features_df.columns else None
+                if price_col is not None:
+                    ma_scores = []
+                    for ma_col in ma_columns[-3:]:  # Use last 3 MAs
+                        if ma_col in features_df.columns:
+                            ma_value = features_df[ma_col].iloc[-1]
+                            if pd.notna(ma_value) and ma_value > 0:
+                                ma_scores.append((price_col - ma_value) / ma_value)
+                    
+                    if ma_scores:
+                        scores['ma'] = np.tanh(np.mean(ma_scores) * 50)  # Smooth bound
+            
+            # Bollinger Bands Score
+            if 'bb_upper' in features_df.columns and 'bb_lower' in features_df.columns:
+                price_col = features_df['close'].iloc[-1] if 'close' in features_df.columns else None
+                if price_col is not None:
+                    bb_upper = features_df['bb_upper'].iloc[-1]
+                    bb_lower = features_df['bb_lower'].iloc[-1]
+                    if pd.notna(bb_upper) and pd.notna(bb_lower):
+                        bb_range = bb_upper - bb_lower
+                        if bb_range > 1e-6:
+                            bb_position = (price_col - bb_lower) / bb_range
+                            scores['bollinger'] = np.tanh((bb_position - 0.5) * 4)  # Smooth bound
+                        else:
+                            scores['bollinger'] = 0.0
+            
+            # Volume Analysis
+            if 'volume' in features_df.columns and 'volume_sma' in features_df.columns:
+                volume = features_df['volume'].iloc[-1]
+                volume_sma = features_df['volume_sma'].iloc[-1]
+                if pd.notna(volume) and pd.notna(volume_sma) and volume_sma > 0:
+                    volume_ratio = volume / volume_sma
+                    scores['volume'] = np.tanh(volume_ratio - 1)  # Smooth bound around 1
+            
+            # Calculate overall technical score
+            if scores:
+                technical_score = np.mean(list(scores.values()))
+                technical_score = np.clip(technical_score, -1, 1)  # Ensure bounds
+            else:
+                technical_score = 0.0
+            
+            return technical_score, scores
+            
+        except Exception as e:
+            self.logger.error(f"Error calculating technical score: {e}")
+            return 0.0, {}
+    
+    def _calculate_sentiment_score(self, sentiment_data: Dict[str, float], symbol: Optional[str] = None) -> float:
+        """
+        Calculate sentiment score, including whale activity.
+        """
+        try:
+            # Weighted combination of sentiment components
+            overall = sentiment_data.get('overall_sentiment', 0.0)
+            news = sentiment_data.get('news_sentiment', 0.0)
+            social = sentiment_data.get('social_sentiment', 0.0)
+            strength = sentiment_data.get('sentiment_strength', 0.0)
+            confidence = sentiment_data.get('confidence', 0.5)
+            
+            # Combine sentiment scores with weights
+            combined_sentiment = (0.4 * overall + 0.3 * news + 0.3 * social)
+            
+            # Phase 4: Incorporate Whale Tracker Score
+            whale_score = 0.0
+            if symbol and hasattr(self, 'whale_tracker'):
+                whale_score = self.whale_tracker.calculate_smart_money_score(symbol)
+                # Boost/dampen sentiment based on whale activity (20% weight)
+                combined_sentiment = (0.8 * combined_sentiment) + (0.2 * whale_score)
+            
+            # Adjust by sentiment strength and confidence
+            adjusted_sentiment = combined_sentiment * strength * confidence
+            
+            # Ensure bounds
+            return np.clip(adjusted_sentiment, -1, 1)
+            
+        except Exception as e:
+            self.logger.error(f"Error calculating sentiment score: {e}")
+            return 0.0
+    
+    def _calculate_ml_score(self, features_df: pd.DataFrame) -> float:
+        """
+        Calculate ML model prediction score using the heterogeneous ensemble.
+
+        Tries to use the trained HeterogeneousEnsemble (LSTM + XGBoost + TabNet
+        + Ridge meta-learner) first. Falls back to the heuristic score if the
+        ensemble is not trained or unavailable.
+
+        Args:
+            features_df: DataFrame with features
+
+        Returns:
+            ML prediction score (-1 to 1)
+        """
+        if features_df is None or features_df.empty:
+            return 0.0
+
+        # Try the heterogeneous ensemble first
+        try:
+            if not hasattr(self, '_het_ensemble'):
+                self._het_ensemble = None
+                # Try to load a saved ensemble
+                import os
+                import pickle
+                model_dir = os.path.join(os.path.dirname(__file__), "models")
+                if os.path.isdir(model_dir):
+                    for fname in sorted(os.listdir(model_dir), reverse=True):
+                        if fname.startswith("ensemble_v") and fname.endswith(".pkl"):
+                            path = os.path.join(model_dir, fname)
+                            try:
+                                with open(path, "rb") as f:
+                                    data = pickle.load(f)
+                                from heterogeneous_ensemble import HeterogeneousEnsemble
+                                ens = HeterogeneousEnsemble(model_dir=model_dir)
+                                ens._version = data.get("version", 0)
+                                ens._base_learners = data.get("base_learners", {})
+                                ens._meta_learner = data.get("meta_learner")
+                                ens._meta_weights = data.get("meta_weights", {})
+                                ens._calibration_residuals = data.get("calibration_residuals", np.array([]))
+                                ens._trained = True
+                                self._het_ensemble = ens
+                                self.logger.info(f"Loaded heterogeneous ensemble v{ens._version}")
+                                break
+                            except Exception:
+                                continue
+
+            if self._het_ensemble is not None and self._het_ensemble._trained:
+                # Prepare features for the ensemble
+                feature_cols = [c for c in features_df.columns if c not in ('symbol', 'timestamp', 'date')]
+                values = features_df[feature_cols].tail(10).values  # last 10 rows as sequence
+                # Guard: skip ensemble prediction if feature count doesn't match training
+                lstm = self._het_ensemble._base_learners.get('LSTM')
+                if lstm and hasattr(lstm, 'scaler') and lstm.scaler is not None:
+                    expected = lstm.scaler.mean_.shape[0]
+                    if values.shape[-1] != expected:
+                        self.logger.warning("Feature count mismatch: got %d, expected %d — falling back to heuristic", values.shape[-1], expected)
+                        raise ValueError("Feature count mismatch")
+                if values.ndim == 2:
+                    values = values[np.newaxis, ...]  # add batch dimension
+                values = values.astype(np.float32)
+                # Replace NaN/inf with 0
+                values = np.nan_to_num(values, nan=0.0, posinf=0.0, neginf=0.0)
+                pred = self._het_ensemble.predict(values)
+                # Normalize to [-1, 1] range
+                score = float(np.tanh(pred.point_prediction))
+                return np.clip(score, -1, 1)
+
+        except Exception as e:
+            self.logger.debug(f"Heterogeneous ensemble prediction failed, using heuristic: {e}")
+
+        # Fallback: heuristic ML-like scoring based on feature patterns
+        try:
+            ml_score = 0.0
+            feature_count = 0
+
+            momentum_features = ['rsi', 'macd', 'ma_20', 'ma_50']
+            for feature in momentum_features:
+                if feature in features_df.columns:
+                    value = features_df[feature].iloc[-1]
+                    if pd.notna(value):
+                        if feature == 'rsi':
+                            ml_score += (50 - value) / 50
+                        elif feature.startswith('ma'):
+                            if len(features_df) >= 2:
+                                prev_value = features_df[feature].iloc[-2]
+                                if pd.notna(prev_value) and abs(prev_value) > 1e-6:
+                                    trend = (value - prev_value) / prev_value
+                                    ml_score += np.tanh(trend * 20)
+                        feature_count += 1
+
+            if feature_count > 0:
+                ml_score = ml_score / feature_count
+
+            return np.clip(ml_score, -1, 1)
+
+        except Exception as e:
+            self.logger.error(f"Error calculating ML score: {e}")
+            return 0.0
+    
+    def _detect_market_regime(self, features_df: pd.DataFrame) -> MarketRegime:
+        """
+        Detect current market regime using HMM.
+        """
+        if features_df is None or len(features_df) < 20:
+            return MarketRegime.UNKNOWN
+        
+        try:
+            # Use the new HMM-based regime detector
+            if hasattr(self, 'regime_detector') and self.regime_detector:
+                # Ensure the model is trained
+                # In a real system, training would be a separate step, but for integration:
+                if self.regime_detector.model is None:
+                    self.regime_detector.train(features_df)
+                
+                return self.regime_detector.detect_regime(features_df)
+            
+            # Fallback to simple logic if detector fails
+            prices = features_df['close']
+            returns = prices.pct_change().dropna()
+            
+            recent_returns = returns.tail(10)
+            trend_strength = np.mean(recent_returns)
+            volatility = np.std(returns.tail(20))
+            
+            if volatility > np.percentile(returns.tail(50).abs(), 75):
+                return MarketRegime.VOLATILE
+            elif trend_strength > 0.01:
+                return MarketRegime.TRENDING_UP
+            elif trend_strength < -0.01:
+                return MarketRegime.TRENDING_DOWN
+            else:
+                return MarketRegime.SIDEWAYS
+                
+        except Exception as e:
+            self.logger.error(f"Error detecting market regime: {e}")
+            return MarketRegime.UNKNOWN
+    
+    def _apply_signal_combination(self, technical_score: float, 
+                                sentiment_score: float, 
+                                ml_score: float,
+                                weights: Dict[str, float]) -> Dict[str, float]:
+        """
+        Combine individual scores using weighted approach.
+        
+        Args:
+            technical_score: Technical analysis score
+            sentiment_score: Sentiment analysis score
+            ml_score: ML model score
+            weights: Weight configuration
+            
+        Returns:
+            Dictionary with combined scores
+        """
+        try:
+            # Weighted combination
+            combined_score = (
+                weights['technical'] * technical_score +
+                weights['sentiment'] * sentiment_score +
+                weights['ml'] * ml_score
+            )
+            
+            # Individual contributions
+            contributions = {
+                'technical_contrib': weights['technical'] * technical_score,
+                'sentiment_contrib': weights['sentiment'] * sentiment_score,
+                'ml_contrib': weights['ml'] * ml_score,
+                'combined_score': combined_score,
+                'agreement_level': self._calculate_agreement_level(
+                    technical_score, sentiment_score, ml_score
+                )
+            }
+            
+            return contributions
+            
+        except Exception as e:
+            self.logger.error(f"Error in signal combination: {e}")
+            return {'combined_score': 0.0, 'agreement_level': 0.0}
+    
+    def _calculate_agreement_level(self, technical: float, 
+                                 sentiment: float, 
+                                 ml: float) -> float:
+        """
+        Calculate agreement level between different signal sources.
+        
+        Args:
+            technical: Technical score
+            sentiment: Sentiment score
+            ml: ML score
+            
+        Returns:
+            Agreement level (0 to 1)
+        """
+        try:
+            scores = [technical, sentiment, ml]
+            
+            # Calculate pairwise correlations
+            agreements = []
+            for i in range(len(scores)):
+                for j in range(i + 1, len(scores)):
+                    # Calculate agreement (same direction)
+                    if scores[i] * scores[j] > 0:  # Same sign
+                        agreements.append(abs(scores[i] * scores[j]))
+                    else:  # Different signs
+                        agreements.append(0)
+            
+            if agreements:
+                return np.mean(agreements)
+            else:
+                return 0.0
+                
+        except Exception as e:
+            self.logger.error(f"Error calculating agreement level: {e}")
+            return 0.0
+    
+    def _validate_signal(self, signal: TradingSignal, 
+                        features_df: pd.DataFrame) -> Tuple[bool, str]:
+        """
+        Validate generated signal against risk filters.
+        
+        Args:
+            signal: Trading signal to validate
+            features_df: Feature DataFrame for additional validation
+            
+        Returns:
+            Tuple of (is_valid, reason)
+        """
+        try:
+            # Confidence check
+            min_conf = self.config['risk_filters']['min_confidence']
+            if signal.confidence < min_conf:
+                return False, f"Confidence {signal.confidence:.3f} below min {min_conf}"
+            
+            # Volatility check
+            max_vol = self.config['risk_filters']['max_volatility']
+            if features_df is not None and 'close' in features_df.columns:
+                prices = features_df['close'].tail(20)
+                volatility = prices.pct_change().std()
+                
+                if volatility > max_vol:
+                    return False, f"Volatility {volatility:.3f} exceeds max {max_vol}"
+            
+            # Volume check (use raw ratio, not the z-score normalized column)
+            min_vol_ratio = self.config['risk_filters']['min_volume_ratio']
+            if features_df is not None and 'volume' in features_df.columns:
+                vol = features_df['volume'].tail(5).mean()
+                vol_avg = features_df['volume'].tail(20).mean()
+                volume_ratio = vol / vol_avg if vol_avg > 0 else 1.0
+                if volume_ratio < min_vol_ratio:
+                    return False, f"Volume ratio {volume_ratio:.3f} below min {min_vol_ratio}"
+            
+            # Data quality check (simplified)
+            if features_df is None or len(features_df) < 10:
+                return False, "Insufficient data quality"
+            
+            return True, "Signal validation passed"
+            
+        except Exception as e:
+            self.logger.error(f"Error validating signal: {e}")
+            return False, f"Validation error: {str(e)}"
+    
+    def _calculate_signal_strength(self, combined_score: float, 
+                                 confidence: float) -> SignalStrength:
+        """
+        Calculate signal strength based on score and confidence.
+        
+        Args:
+            combined_score: Combined signal score
+            confidence: Signal confidence
+            
+        Returns:
+            SignalStrength enum value
+        """
+        # Use absolute score magnitude for strength determination
+        score_magnitude = abs(combined_score)
+        
+        # Combine score magnitude with confidence
+        strength_score = score_magnitude * confidence
+        
+        if strength_score >= 0.8:
+            return SignalStrength.VERY_STRONG
+        elif strength_score >= 0.6:
+            return SignalStrength.STRONG
+        elif strength_score >= 0.4:
+            return SignalStrength.MODERATE
+        else:
+            return SignalStrength.WEAK
+    
+    def _determine_signal_type(self, combined_score: float) -> SignalType:
+        """
+        Determine signal type based on combined score.
+        Increased thresholds to prevent whipsawing in sideways markets.
+        """
+        if combined_score >= 0.6:
+            return SignalType.STRONG_BUY
+        elif combined_score >= 0.3:
+            return SignalType.BUY
+        elif combined_score <= -0.6:
+            return SignalType.STRONG_SELL
+        elif combined_score <= -0.3:
+            return SignalType.SELL
+        else:
+            return SignalType.HOLD
+    
+    def _calculate_position_size(self, confidence: float, 
+                               volatility: Optional[float] = None,
+                               signal_strength: Optional[SignalStrength] = None) -> float:
+        """
+        Calculate recommended position size using Kelly Criterion.
+        
+        Args:
+            confidence: Signal confidence (0 to 1)
+            volatility: Market volatility (optional)
+            signal_strength: SignalStrength enum for strength-based sizing tier
+            
+        Returns:
+            Position size as fraction of portfolio (0 to 1)
+        """
+        try:
+            # Kelly Criterion Parameters
+            # f* = (p*b - q) / b
+            # p = probability of win (we use confidence as a proxy)
+            # b = win/loss ratio (from config)
+            # q = probability of loss (1 - p)
+            
+            p = confidence
+            b = self.config['position_sizing'].get('win_loss_ratio', 1.5)
+            q = 1.0 - p
+            
+            # Calculate Raw Kelly Fraction
+            if b > 0:
+                kelly_f = (p * b - q) / b
+            else:
+                kelly_f = 0
+                
+            # Apply Half-Kelly (or other fraction) for conservative management
+            kelly_fraction = self.config['position_sizing'].get('kelly_fraction', 0.5)
+            position_size = max(0, kelly_f * kelly_fraction)
+            
+            # Volatility adjustment (Optional but recommended)
+            if (self.config['position_sizing'].get('volatility_adjustment') and 
+                volatility is not None and volatility > 0):
+                # Scale down as volatility increases
+                # We use a normalization where 2% volatility (0.02) is "neutral"
+                volatility_scalar = 0.02 / volatility
+                position_size *= min(1.0, volatility_scalar)
+            
+            # Signal-strength-based sizing tier
+            if signal_strength is not None:
+                strength_multipliers = {
+                    SignalStrength.WEAK: 0.5,
+                    SignalStrength.MODERATE: 0.8,
+                    SignalStrength.STRONG: 1.0,
+                    SignalStrength.VERY_STRONG: 1.2
+                }
+                multiplier = strength_multipliers.get(signal_strength, 1.0)
+                position_size *= multiplier
+            
+            # Constraints
+            max_size = self.config['position_sizing'].get('max_position_size', 0.1)
+            return min(position_size, max_size)
+            
+        except Exception as e:
+            self.logger.error(f"Error calculating position size: {e}")
+            return self.config['position_sizing']['base_size']
+    
+    def _generate_rationale(self, signal_type: SignalType, 
+                          technical_score: float,
+                          sentiment_score: float,
+                          ml_score: float,
+                          market_regime: MarketRegime) -> str:
+        """
+        Generate human-readable rationale for the signal.
+        
+        Args:
+            signal_type: Type of signal generated
+            technical_score: Technical analysis score
+            sentiment_score: Sentiment analysis score
+            ml_score: ML model score
+            market_regime: Current market regime
+            
+        Returns:
+            Rationale string
+        """
+        rationale_parts = []
+        
+        # Technical rationale
+        if abs(technical_score) > 0.3:
+            if technical_score > 0:
+                rationale_parts.append("Technical indicators show bullish momentum")
+            else:
+                rationale_parts.append("Technical indicators show bearish momentum")
+        
+        # Sentiment rationale
+        if abs(sentiment_score) > 0.2:
+            if sentiment_score > 0:
+                rationale_parts.append("Positive market sentiment")
+            else:
+                rationale_parts.append("Negative market sentiment")
+        
+        # ML rationale
+        if abs(ml_score) > 0.2:
+            if ml_score > 0:
+                rationale_parts.append("ML model predicts upward movement")
+            else:
+                rationale_parts.append("ML model predicts downward movement")
+        
+        # Market regime
+        if market_regime != MarketRegime.UNKNOWN:
+            regime_descriptions = {
+                MarketRegime.TRENDING_UP: "trending market upward",
+                MarketRegime.TRENDING_DOWN: "trending market downward",
+                MarketRegime.SIDEWAYS: "sideways market",
+                MarketRegime.VOLATILE: "high volatility environment"
+            }
+            rationale_parts.append(f"Market is {regime_descriptions.get(market_regime, 'unknown')}")
+        
+        if not rationale_parts:
+            rationale_parts.append("Mixed signals across all indicators")
+        
+        return "; ".join(rationale_parts)
+    
+    def generate_signals(self, symbols: List[str], 
+                        timestamp: Optional[datetime] = None) -> List[TradingSignal]:
+        """
+        Generate trading signals for given symbols.
+        """
+        if timestamp is None:
+            timestamp = datetime.now()
+        
+        start_time = time.time()
+        raw_signals = []
+        
+        self.logger.info(f"Generating signals for {len(symbols)} symbols")
+        
+        # 1. Fetch Whale movements first to have them ready for sentiment
+        if hasattr(self, 'whale_tracker'):
+            self.whale_tracker.fetch_whale_movements(symbols)
+            
+        # 2. Generate signals in parallel
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            futures = []
+            for symbol in symbols:
+                future = executor.submit(self._generate_single_signal, symbol, timestamp)
+                futures.append((symbol, future))
+            
+            for symbol, future in futures:
+                try:
+                    signal = future.result(timeout=30)
+                    if signal:
+                        raw_signals.append(signal)
+                except Exception as e:
+                    self.logger.error(f"Error generating signal for {symbol}: {e}")
+        
+        # 3. Correlation-based filtering
+        final_signals = raw_signals
+        if hasattr(self, 'correlation_manager') and raw_signals:
+            # Calculate correlations for symbols we have signals for
+            price_data = {}
+            for s in symbols:
+                df = self._load_technical_features(s)
+                if df is not None and not df.empty:
+                    price_data[s] = df['close']
+            
+            if price_data:
+                self.correlation_manager.calculate_correlations(price_data)
+                
+                # Convert TradingSignal objects to dicts for filtering then back
+                signal_dicts = [asdict(s) for s in raw_signals]
+                filtered_dicts = self.correlation_manager.filter_signals_by_correlation(signal_dicts)
+                
+                # Map back to original objects
+                filtered_symbols = [d['symbol'] for d in filtered_dicts]
+                final_signals = [s for s in raw_signals if s.symbol in filtered_symbols]
+        
+        generation_time = time.time() - start_time
+        self.performance_stats['generation_time'].append(generation_time)
+        
+        self.logger.info(f"Generated {len(final_signals)} signals after correlation filtering (from {len(raw_signals)} raw)")
+        
+        # Track consecutive no-trade cycles
+        active_signals = [s for s in final_signals if s.signal_type in (SignalType.BUY, SignalType.SELL, SignalType.STRONG_BUY, SignalType.STRONG_SELL)]
+        if not active_signals:
+            self.consecutive_no_trade_cycles += 1
+            if self.consecutive_no_trade_cycles > 10:
+                self.logger.warning(
+                    f"Warning: system has had {self.consecutive_no_trade_cycles} consecutive no-trade cycles without generating actionable signals."
+                )
+        else:
+            self.consecutive_no_trade_cycles = 0
+            
+        # Save signals to storage
+        self._save_signals(final_signals, timestamp)
+        
+        return final_signals
+    
+    def _generate_single_signal(self, symbol: str, 
+                              timestamp: datetime) -> Optional[TradingSignal]:
+        """
+        Generate a single trading signal using the Council of Experts.
+        """
+        try:
+            # Check cache first
+            cache_key = f"{symbol}_{timestamp.strftime('%Y%m%d_%H%M')}"
+            if self._is_cache_valid(cache_key):
+                return self.computation_cache[cache_key].signal
+            
+            # Load data sources
+            sentiment_data = self._load_sentiment_data(symbol, timestamp)
+            features_df = self._load_technical_features(symbol)
+            
+            # Sentiment off bypass
+            if self.config.get('sentiment_off', False):
+                sentiment_data = {}
+            
+            if features_df is None and not sentiment_data:
+                self.logger.warning(f"Insufficient data for {symbol}")
+                return None
+            
+            # 1. Detect market regime (HMM) — pass copy to avoid in-place column mutation
+            market_regime = self._detect_market_regime(features_df.copy())
+            regime_val = market_regime.value if hasattr(market_regime, 'value') else str(market_regime)
+            
+            # 2. Calculate Phase 4 scores for metadata
+            technical_score, technical_details = self._calculate_technical_score(features_df)
+            if self.config.get('sentiment_off', False):
+                sentiment_score = 0.0
+            else:
+                sentiment_score = self._calculate_sentiment_score(sentiment_data, symbol)
+            ml_score = self._calculate_ml_score(features_df)
+            
+            # Calibrate ML score before passing to agents
+            if hasattr(self, 'calibrator'):
+                calibrated_confidence = self.calibrator.predict_probability(ml_score)
+                self.logger.info(f"Calibrated ML score {ml_score:.4f} to probability {calibrated_confidence:.4f}")
+                ml_score = 2.0 * calibrated_confidence - 1.0
+            
+            # 3. Phase 5: Collect votes from Council of Experts
+            agent_signals = []
+            for agent in self.agents:
+                try:
+                    sig = agent.generate_signal(features_df, sentiment_score, regime_val, ml_score=ml_score)
+                    agent_signals.append(sig)
+                except Exception as e:
+                    self.logger.error(f"Agent {agent.name} failed for {symbol}: {e}")
+            
+            # Save council state for dashboard on every cycle, regardless of consensus outcome
+            self._save_council_state(symbol, agent_signals, sentiment_score, ml_score, regime_val)
+            
+            # 4. Aggregate via ConsensusManager
+            consensus_results = self.consensus_manager.aggregate_signals(agent_signals, regime_val)
+            
+            consensus_type = consensus_results['consensus']
+            confidence = consensus_results['confidence']
+            agreement = consensus_results['agreement']
+            
+            if consensus_type == AgentSignalType.NEUTRAL:
+                self.logger.debug(f"Council reached NEUTRAL consensus for {symbol}")
+                self._log_rejected_signal(symbol, 'NEUTRAL', 0.0, 'Council reached NEUTRAL consensus')
+                return None
+            
+            # 5. Determine Final Signal Type & Strength
+            signal_type = SignalType.BUY if consensus_type == AgentSignalType.BUY else SignalType.SELL
+            
+            # Upgrade to STRONG if confidence and agreement are high
+            if confidence > 0.8 and agreement > 0.6:
+                signal_type = SignalType.STRONG_BUY if signal_type == SignalType.BUY else SignalType.STRONG_SELL
+            
+            signal_strength = self._calculate_signal_strength(consensus_results['weighted_score'], confidence)
+            
+            # Calculate additional metrics
+            volatility = self._calculate_volatility(features_df)
+            volume_ratio = self._calculate_volume_ratio(features_df)
+            data_quality = self._assess_data_quality(features_df, sentiment_data)
+            
+            # 6. Create signal rationale from consensus
+            rationale = " | ".join(consensus_results['rationales'])
+            if not rationale:
+                rationale = f"Consensus {signal_type.value} from Council of Experts"
+            
+            # Build per-agent confidence map for dashboard radar
+            agent_confidence = {}
+            for asig in agent_signals:
+                agent_confidence[asig.agent_name] = {
+                    'signal': asig.signal_type.name,
+                    'confidence': asig.confidence
+                }
+            
+            # Create trading signal
+            signal = TradingSignal(
+                symbol=symbol,
+                signal_type=signal_type,
+                signal_strength=signal_strength,
+                confidence=confidence,
+                timestamp=timestamp,
+                timeframe='1h',
+                metadata={
+                    'market_regime': regime_val,
+                    'consensus_metrics': {
+                        'agreement': agreement,
+                        'votes': {str(k): v for k, v in consensus_results['votes'].items()}
+                    },
+                    'agent_confidence': agent_confidence,
+                    'technical_score': technical_score,
+                    'sentiment_score': sentiment_score,
+                    'ml_score': ml_score,
+                    'volatility': volatility,
+                    'volume_ratio': volume_ratio
+                },
+                rationale=rationale
+            )
+            
+            # Add position sizing
+            signal.position_size = self._calculate_position_size(confidence, volatility, signal_strength)
+            
+            # Validate signal
+            is_valid, reason = self._validate_signal(signal, features_df)
+            
+            # Trace signal if enabled
+            if self.config.get('trace_signals', False):
+                try:
+                    trace_file = self.logs_dir / 'signal_trace.log'
+                    trace_record = {
+                        'timestamp': timestamp.isoformat() if hasattr(timestamp, 'isoformat') else str(timestamp),
+                        'symbol': symbol,
+                        'ml_score': float(ml_score) if ml_score is not None else 0.0,
+                        'calibrated_confidence': float(confidence) if confidence is not None else 0.0,
+                        'sentiment_score': float(sentiment_score) if sentiment_score is not None else 0.0,
+                        'combined_score': float(consensus_results.get('weighted_score', 0.0)),
+                        'consensus_type': str(consensus_type.value) if hasattr(consensus_type, 'value') else str(consensus_type),
+                        'is_valid': bool(is_valid),
+                        'reason': str(reason) if reason else ""
+                    }
+                    with open(trace_file, 'a') as f:
+                        f.write(json.dumps(trace_record) + '\n')
+                except Exception as e:
+                    self.logger.error(f"Error writing signal trace: {e}")
+            
+            if not is_valid:
+                self.logger.debug(f"Signal for {symbol} rejected: {reason}")
+                self._log_rejected_signal(symbol, signal.signal_type.value, signal.confidence, reason)
+                return None
+            
+            # Cache the result
+            if self.config['caching']['enabled']:
+                self.computation_cache[cache_key] = _CacheEntry(
+                    signal=signal,
+                    cache_timestamp=time.time(),
+                )
+
+            return signal
+            
+        except Exception as e:
+            self.logger.error(f"Error in Phase 5 signal generation for {symbol}: {e}")
+            self.logger.error(traceback.format_exc())
+            return None
+    
+    def _is_cache_valid(self, cache_key: str) -> bool:
+        """
+        Check if cached result is still valid.
+
+        Args:
+            cache_key: Cache key to check
+
+        Returns:
+            True if cache is valid, False otherwise
+        """
+        if cache_key not in self.computation_cache:
+            return False
+
+        # Check TTL (time to live)
+        cache_entry = self.computation_cache[cache_key]
+        if isinstance(cache_entry, _CacheEntry):
+            cache_age = time.time() - cache_entry.cache_timestamp
+            return cache_age < self.config['caching']['ttl_seconds']
+
+        return False
+    
+    def _assess_data_quality(self, features_df: Optional[pd.DataFrame], 
+                           sentiment_data: Dict[str, float]) -> float:
+        """
+        Assess quality of input data.
+        
+        Args:
+            features_df: Technical features DataFrame
+            sentiment_data: Sentiment data dictionary
+            
+        Returns:
+            Data quality score (0 to 1)
+        """
+        quality_scores = []
+        
+        # Technical data quality
+        if features_df is not None:
+            # Check data completeness
+            completeness = 1.0 - (features_df.isnull().sum().sum() / 
+                                (features_df.shape[0] * features_df.shape[1]))
+            quality_scores.append(completeness)
+            
+            # Check data recency
+            if len(features_df) > 1:
+                recency = min(len(features_df) / 100, 1.0)  # Prefer 100+ data points
+                quality_scores.append(recency)
+        else:
+            quality_scores.append(0.0)
+        
+        # Sentiment data quality
+        if sentiment_data:
+            # Check sentiment data completeness
+            sentiment_completeness = sum(1 for v in sentiment_data.values() 
+                                      if v != 0.0) / len(sentiment_data)
+            quality_scores.append(sentiment_completeness)
+        else:
+            quality_scores.append(0.0)
+        
+        return float(np.mean(quality_scores)) if quality_scores else 0.0
+    
+    def _calculate_volatility(self, features_df: Optional[pd.DataFrame]) -> float:
+        """
+        Calculate current market volatility.
+        
+        Args:
+            features_df: Technical features DataFrame
+            
+        Returns:
+            Volatility measure
+        """
+        if features_df is None or 'close' not in features_df.columns:
+            return 0.02  # Default 2% volatility
+        
+        try:
+            prices = features_df['close'].tail(20)
+            returns = prices.pct_change().dropna()
+            volatility = returns.std()
+            return float(volatility)
+        except Exception as e:
+            self.logger.error(f"Error calculating volatility: {e}")
+            return 0.02
+    
+    def _calculate_volume_ratio(self, features_df: Optional[pd.DataFrame]) -> float:
+        """
+        Calculate current volume ratio.
+        
+        Args:
+            features_df: Technical features DataFrame
+            
+        Returns:
+            Volume ratio (current vs average)
+        """
+        if features_df is None or 'volume' not in features_df.columns:
+            return 1.0
+        
+        try:
+            volume = features_df['volume'].tail(5).mean()
+            avg_volume = features_df['volume'].tail(20).mean()
+            
+            if avg_volume > 0:
+                return float(volume / avg_volume)
+            else:
+                return 1.0
+        except Exception as e:
+            self.logger.error(f"Error calculating volume ratio: {e}")
+            return 1.0
+    
+    def _save_signals(self, signals: List[TradingSignal], timestamp: datetime) -> None:
+        """
+        Save signals to CSV and JSON files.
+        
+        Args:
+            signals: List of trading signals
+            timestamp: Signal timestamp
+        """
+        try:
+            # Save to CSV
+            csv_path = self.data_dir / "signals.csv"
+            signals_data = []
+            
+            for signal in signals:
+                signals_data.append({
+                    'timestamp': signal.timestamp,
+                    'symbol': signal.symbol,
+                    'signal_type': signal.signal_type.value,
+                    'signal_strength': signal.signal_strength.value,
+                    'confidence': signal.confidence,
+                    'position_size': signal.position_size,
+                    'market_regime': signal.metadata.get('market_regime', 'UNKNOWN') if signal.metadata else 'UNKNOWN',
+                    'technical_score': signal.metadata.get('technical_score', 0.0) if signal.metadata else 0.0,
+                    'sentiment_score': signal.metadata.get('sentiment_score', 0.0) if signal.metadata else 0.0,
+                    'ml_score': signal.metadata.get('ml_score', 0.0) if signal.metadata else 0.0,
+                    'rationale': signal.rationale or ''
+                })
+            
+            if signals_data:
+                df = pd.DataFrame(signals_data)
+                df.to_csv(csv_path, mode='a', header=not csv_path.exists(), index=False)
+            
+            # Write to signal_performance table for dashboard consumption
+            try:
+                from db_layer import get_sync_connection
+                db_path = Path(__file__).resolve().parent / 'data' / 'monitoring.db'
+                if db_path.exists():
+                    conn = get_sync_connection(str(db_path))
+                    cursor = conn.cursor()
+                    for sig in signals:
+                        cursor.execute('''
+                            INSERT INTO signal_performance
+                            (signal_type, symbol, signal_value, confidence, actual_return,
+                             timestamp, executed, metadata)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        ''', (
+                            sig.signal_type.value,
+                            sig.symbol,
+                            float(sig.signal_strength.value) if hasattr(sig.signal_strength, 'value') else 0.0,
+                            float(sig.confidence),
+                            0.0,
+                            timestamp.isoformat(),
+                            False,
+                            json.dumps({
+                                'market_regime': sig.metadata.get('market_regime', 'UNKNOWN') if sig.metadata else 'UNKNOWN',
+                                'rationale': sig.rationale or ''
+                            })
+                        ))
+                    conn.commit()
+                    conn.close()
+            except Exception as e:
+                self.logger.debug(f"Could not write signal_performance to DB: {e}")
+            
+            # Save to JSON (latest signals)
+            json_path = self.data_dir / "processed" / "latest_signals.json"
+            json_path.parent.mkdir(exist_ok=True)
+            
+            latest_signals = {
+                'timestamp': timestamp.isoformat(),
+                'generation_time': datetime.now().isoformat(),
+                'signal_count': len(signals),
+                'signals': [asdict(signal) for signal in signals],
+                'statistics': {
+                    'signal_distribution': self._get_signal_distribution(signals),
+                    'average_confidence': np.mean([s.confidence for s in signals]),
+                    'performance_metrics': dict(self.performance_stats)
+                }
+            }
+            
+            with open(json_path, 'w') as f:
+                json.dump(latest_signals, f, indent=2, default=str)
+            
+            self.logger.info(f"Signals saved to {csv_path} and {json_path}")
+            
+        except Exception as e:
+            self.logger.error(f"Error saving signals: {e}")
+    
+    def _log_rejected_signal(self, symbol: str, signal_type: str, confidence: float, reason: str):
+        """Log a rejected signal to the monitoring database (SQLite or TimescaleDB)."""
+        try:
+            from db_layer import get_sync_connection
+            db_path = Path(__file__).resolve().parent / 'data' / 'monitoring.db'
+            if not db_path.exists():
+                return
+            
+            conn = get_sync_connection(str(db_path))
+            cursor = conn.cursor()
+            
+            cursor.execute('''
+                INSERT INTO rejected_signals 
+                (timestamp, symbol, signal_type, confidence, rejection_reason, risk_score, metadata)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ''', (
+                datetime.now().isoformat(),
+                symbol,
+                signal_type,
+                confidence,
+                reason,
+                0.0,
+                json.dumps({'source': 'signal_generator'})
+            ))
+            
+            conn.commit()
+            conn.close()
+            self.logger.info(f"Rejected signal logged for {symbol}: {reason}")
+        except Exception as e:
+            self.logger.error(f"Error logging rejected signal: {e}")
+
+    def _save_council_state(self, symbol: str, agent_signals: list, sentiment_score: float, ml_score: float, regime_val: str):
+        """Persist council-of-experts state to a JSON file for dashboard consumption."""
+        try:
+            safe_agents = []
+            for sig in agent_signals:
+                safe_agents.append({
+                    'agent_name': getattr(sig, 'agent_name', 'unknown'),
+                    'symbol': getattr(sig, 'symbol', symbol),
+                    'signal_type': getattr(sig, 'signal_type', None).name if hasattr(getattr(sig, 'signal_type', None), 'name') else str(getattr(sig, 'signal_type', 'unknown')),
+                    'confidence': float(getattr(sig, 'confidence', 0.0)),
+                    'rationale': str(getattr(sig, 'rationale', '')),
+                    'metadata': str(getattr(sig, 'metadata', {}))
+                })
+
+            state = {
+                'timestamp': datetime.now().isoformat(),
+                'symbol': symbol,
+                'regime': str(regime_val),
+                'sentiment_score': float(sentiment_score),
+                'ml_score': float(ml_score),
+                'agent_count': len(agent_signals),
+                'agent_signals': safe_agents
+            }
+
+            data_dir = _HERE / 'data'
+            data_dir.mkdir(parents=True, exist_ok=True)
+            path = data_dir / 'council_state.json'
+            with open(path, 'w') as f:
+                json.dump(state, f, indent=2, default=str)
+        except Exception as e:
+            self.logger.warning(f"Failed to save council state: {e}")
+
+    def _get_signal_distribution(self, signals: List[TradingSignal]) -> Dict[str, int]:
+        """
+        Get distribution of signal types.
+        
+        Args:
+            signals: List of trading signals
+            
+        Returns:
+            Dictionary with signal type counts
+        """
+        distribution: Dict[str, int] = defaultdict(int)
+        for signal in signals:
+            distribution[signal.signal_type.value] += 1
+        return dict(distribution)
+    
+    def get_signal_history(self, symbol: Optional[str] = None, 
+                          limit: int = 100) -> List[TradingSignal]:
+        """
+        Retrieve signal history with optional filtering.
+        
+        Args:
+            symbol: Specific symbol to filter (optional)
+            limit: Maximum number of signals to return
+            
+        Returns:
+            List of historical signals
+        """
+        signals = list(self.signal_history)
+        
+        # Filter by symbol if specified
+        if symbol:
+            signals = [s for s in signals if s.symbol == symbol]
+        
+        # Return most recent signals
+        return signals[-limit:]
+    
+    def get_performance_metrics(self) -> Dict[str, Any]:
+        """
+        Get performance metrics for signal generation.
+        
+        Returns:
+            Dictionary with performance metrics
+        """
+        metrics = {}
+        
+        for metric_name, values in self.performance_stats.items():
+            if values:
+                metrics[metric_name] = {
+                    'mean': np.mean(values),
+                    'std': np.std(values),
+                    'min': np.min(values),
+                    'max': np.max(values),
+                    'count': len(values)
+                }
+        
+        return metrics
+    
+    def update_ml_model(self, training_data: pd.DataFrame, 
+                       target_column: str = 'signal_target') -> None:
+        """
+        Update ML model with new training data.
+        
+        Args:
+            training_data: DataFrame with features and targets
+            target_column: Name of target column
+        """
+        try:
+            if target_column not in training_data.columns:
+                self.logger.error(f"Target column {target_column} not found")
+                return
+            
+            # Prepare features and target
+            X = training_data.drop(columns=[target_column])
+            y = training_data[target_column]
+
+            # Drop columns that are entirely NaN (cannot be imputed from themselves)
+            all_nan_cols = [c for c in X.columns if X[c].isna().all()]
+            if all_nan_cols:
+                self.logger.warning(f"Dropping {len(all_nan_cols)} all-NaN columns: {all_nan_cols[:5]}")
+                X = X.drop(columns=all_nan_cols)
+
+            # Handle missing values
+            X = X.fillna(X.mean())
+            
+            # Scale features
+            X_scaled = self.scaler.fit_transform(X)
+            
+            # Train model
+            self.ml_model = RandomForestClassifier(n_estimators=100, random_state=42)
+            self.ml_model.fit(X_scaled, y)
+            
+            # Calculate training accuracy
+            y_pred = self.ml_model.predict(X_scaled)
+            accuracy = accuracy_score(y, y_pred)
+            
+            self.model_trained = True
+            self.logger.info(f"ML model updated with accuracy: {accuracy:.3f}")
+            
+        except Exception as e:
+            self.logger.error(f"Error updating ML model: {e}")
+    
+    def clear_cache(self) -> None:
+        """Clear computation cache."""
+        with self.lock:
+            self.computation_cache.clear()
+        self.logger.info("Signal computation cache cleared")
+    
+    def __del__(self) -> None:
+        """Cleanup when object is destroyed."""
+        try:
+            self.logger.info("Signal Generator shutting down")
+        except Exception as e:
+            try:
+                self.logger.debug(f"Shutdown hook swallowed: {e}")
+            except Exception:
+                pass
+
+
+# Example usage and testing
+if __name__ == "__main__":
+    # Initialize signal generator
+    generator = SignalGenerator()
+    
+    # Example symbols
+    symbols = ["SOLUSDT", "XRPUSDT", "SUIUSDT", "DOTUSDT", "ADAUSDT", "XLMUSDT"]
+    
+    # Generate signals
+    signals = generator.generate_signals(symbols)
+    
+    # Display results
+    print(f"\nGenerated {len(signals)} signals:")
+    print("=" * 50)
+    
+    for signal in signals:
+        print(f"{signal.symbol}: {signal.signal_type.value} "
+              f"(Strength: {signal.signal_strength.name}, "
+              f"Confidence: {signal.confidence:.3f})")
+        print(f"  Rationale: {signal.rationale}")
+        print(f"  Position Size: {signal.position_size:.3f}")
+        print()
+    
+    # Performance metrics
+    metrics = generator.get_performance_metrics()
+    print("Performance Metrics:")
+    print(json.dumps(metrics, indent=2, default=str))

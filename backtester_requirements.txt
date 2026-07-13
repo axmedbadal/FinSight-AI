@@ -1,0 +1,23 @@
+# Additional requirements for backtester.py
+# These complement the existing requirements.txt
+
+# Statistical and Mathematical Computing
+scipy>=1.11.0,<1.12.0
+
+# Advanced plotting and visualization
+seaborn>=0.12.0
+
+# Financial data analysis (additional)
+quantlib>=1.28
+
+# Performance and optimization
+numba>=0.58.0
+
+# Additional data handling
+xarray>=2023.06.0
+
+# For advanced portfolio optimization
+cvxpy>=1.4.0
+
+# For risk metrics calculation
+pyfolio>=0.9.2

@@ -1,0 +1,583 @@
+"""
+Council of Experts v2 — Hierarchical consensus with SignalIntegrityGate.
+
+15 specialized agents organized into committees, all signals validated
+through the mandatory integrity gate before reaching final council consensus.
+Includes agent auto-disable based on trailing performance.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+import numpy as np
+import pandas as pd
+
+from signal_integrity_gate import (
+    SignalIntegrityGate,
+    SignalValidation,
+    REGIME_PERMISSIONS,
+)
+from hierarchical_consensus_manager import HierarchicalConsensusManager
+from alpha_filters import apply_alpha_filters
+from ensemble_diversity_tracker import EnsembleDiversityTracker
+
+logger = logging.getLogger(__name__)
+
+
+class Committee(str, Enum):
+    TECHNICAL = "technical"
+    EXECUTION = "execution"
+    ML = "ml"
+    SENTIMENT = "sentiment"
+
+
+COMMITTEE_MAP: Dict[str, Committee] = {
+    "MomentumAgent": Committee.TECHNICAL,
+    "MeanReversionAgent": Committee.TECHNICAL,
+    "VolBreakoutAgent": Committee.TECHNICAL,
+    "ScalperAgent": Committee.TECHNICAL,
+    "PatternRecogAgent": Committee.TECHNICAL,
+    "SeasonalityAgent": Committee.TECHNICAL,
+    "SmartRouterAgent": Committee.EXECUTION,
+    "MarketMakerAgent": Committee.EXECUTION,
+    "TWAPAgent": Committee.EXECUTION,
+    "VWAPAgent": Committee.EXECUTION,
+    "PairsTradingAgent": Committee.ML,
+    "DLAnalysisAgent": Committee.ML,
+    "DRLAgent": Committee.ML,
+    "AdaptiveGAAgent": Committee.ML,
+    "SentimentAgent": Committee.SENTIMENT,
+}
+
+COMMITTEE_WEIGHTS: Dict[Committee, float] = {
+    Committee.TECHNICAL: 1.0,
+    Committee.EXECUTION: 0.8,
+    Committee.ML: 0.9,
+    Committee.SENTIMENT: 0.6,
+}
+
+
+@dataclass
+class AgentPerformance:
+    name: str
+    committee: Committee
+    total_signals: int = 0
+    passed_gate: int = 0
+    rejected_gate: int = 0
+    consensus_agreed: int = 0
+    consensus_disagreed: int = 0
+    win_rate: float = 0.0
+    disabled: bool = False
+    disabled_at: Optional[str] = None
+    last_signal_at: Optional[str] = None
+
+
+@dataclass
+class CouncilSignal:
+    symbol: str
+    direction: str
+    confidence: float
+    agreement_pct: float
+    committee_votes: Dict[str, Dict[str, Any]]
+    passed_gate_count: int
+    total_agents: int
+    rejected_agents: List[str]
+    timestamp: str = ""
+    diversity: Optional[Dict[str, Any]] = None
+
+
+def _rsi_signal(close: pd.Series) -> Tuple[str, float]:
+    delta = close.diff()
+    gain = delta.where(delta > 0, 0).rolling(14).mean()
+    loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
+    rs = gain / loss.replace(0, np.nan)
+    rsi = 100 - (100 / (1 + rs))
+    val = rsi.iloc[-1] if not rsi.empty else 50
+    if val < 30:
+        return "BUY", max(0.5, 1.0 - val / 100)
+    elif val > 70:
+        return "SELL", max(0.5, val / 100)
+    return "NEUTRAL", 0.0
+
+
+def _macd_signal(close: pd.Series) -> Tuple[str, float]:
+    ema12 = close.ewm(span=12).mean()
+    ema26 = close.ewm(span=26).mean()
+    macd = ema12 - ema26
+    signal = macd.ewm(span=9).mean()
+    if macd.iloc[-1] > signal.iloc[-1] and macd.iloc[-2] <= signal.iloc[-2]:
+        return "BUY", 0.65
+    elif macd.iloc[-1] < signal.iloc[-1] and macd.iloc[-2] >= signal.iloc[-2]:
+        return "SELL", 0.65
+    return "NEUTRAL", 0.0
+
+
+def _bb_signal(close: pd.Series, high: pd.Series, low: pd.Series) -> Tuple[str, float]:
+    sma = close.rolling(20).mean()
+    std = close.rolling(20).std()
+    upper = sma + 2 * std
+    lower = sma - 2 * std
+    price = close.iloc[-1] if not close.empty else 0
+    if price <= lower.iloc[-1]:
+        return "BUY", 0.7
+    elif price >= upper.iloc[-1]:
+        return "SELL", 0.7
+    return "NEUTRAL", 0.0
+
+
+def _atr_volatility(high: pd.Series, low: pd.Series, close: pd.Series) -> float:
+    hl = high - low
+    hc = abs(high - close.shift(1))
+    lc = abs(low - close.shift(1))
+    tr = pd.concat([hl, hc, lc], axis=1).max(axis=1)
+    atr = tr.rolling(14).mean()
+    return float(atr.iloc[-1]) if not atr.empty else 0.0
+
+
+class CouncilOrchestrator:
+    """
+    Orchestrates the 15-agent council with:
+      - Per-agent signal generation via registered functions
+      - SignalIntegrityGate validation on every signal
+      - Committee-level aggregation
+      - Council-level consensus
+      - Agent auto-disable based on trailing performance
+    """
+
+    def __init__(
+        self,
+        symbols: List[str],
+        timeframes: List[str],
+        meta_labeler_fn: Optional[Callable] = None,
+        gate: Optional[SignalIntegrityGate] = None,
+        disable_threshold_wr: float = 0.68,
+        disable_min_signals: int = 30,
+    ):
+        self.symbols = symbols
+        self.timeframes = timeframes
+        self.meta_labeler_fn = meta_labeler_fn
+        self.gate = gate or SignalIntegrityGate()
+        self.disable_threshold_wr = disable_threshold_wr
+        self.disable_min_signals = disable_min_signals
+
+        self.agents: Dict[str, AgentPerformance] = {}
+        self._init_agents()
+
+        self._gate_stats = {"total": 0, "passed": 0, "rejected": 0}
+        self._hcm = HierarchicalConsensusManager()
+        self.diversity_tracker = EnsembleDiversityTracker()
+
+    def _init_agents(self):
+        for name in REGIME_PERMISSIONS:
+            committee = COMMITTEE_MAP.get(name, Committee.TECHNICAL)
+            self.agents[name] = AgentPerformance(name=name, committee=committee)
+
+    @property
+    def active_agents(self) -> List[str]:
+        return [n for n, a in self.agents.items() if not a.disabled]
+
+    @property
+    def disabled_agents(self) -> List[str]:
+        return [n for n, a in self.agents.items() if a.disabled]
+
+    def _get_signal_fn(self, agent_type: str) -> Callable:
+        """Map agent_type to its signal generation function."""
+        fns = {
+            "MomentumAgent": self._momentum_signal,
+            "MeanReversionAgent": self._mean_reversion_signal,
+            "VolBreakoutAgent": self._vol_breakout_signal,
+            "ScalperAgent": self._scalper_signal,
+            "SeasonalityAgent": self._seasonality_signal,
+            "SmartRouterAgent": self._smart_router_signal,
+            "MarketMakerAgent": self._market_maker_signal,
+            "TWAPAgent": self._twap_signal,
+            "VWAPAgent": self._vwap_signal,
+            "PairsTradingAgent": self._pairs_trading_signal,
+            "DLAnalysisAgent": self._dl_analysis_signal,
+            "PatternRecogAgent": self._pattern_recog_signal,
+            "SentimentAgent": self._sentiment_signal,
+            "DRLAgent": self._drl_signal,
+            "AdaptiveGAAgent": self._adaptive_ga_signal,
+        }
+        return fns.get(agent_type, self._neutral_signal)
+
+    def evaluate(
+        self,
+        symbol: str,
+        timeframe: str,
+        features: pd.DataFrame,
+        regime: str,
+        sentiment: float = 0.0,
+        market_data: Any = None,
+    ) -> CouncilSignal:
+        """
+        Full council evaluation: all agents → gate → committee → council.
+        """
+        import time as _time_mod
+        from dataclasses import dataclass
+
+        class _MarketData:
+            def __init__(self, ts, atr_val, price):
+                self.timestamp = ts
+                self.atr = atr_val
+                self.price = price
+
+        if market_data is None:
+            atr_val = _atr_volatility(features["high"], features["low"], features["close"]) if not features.empty else 0
+            last_close = float(features["close"].iloc[-1]) if not features.empty else 0
+            market_data = _MarketData(
+                ts=datetime.now(timezone.utc),
+                atr_val=atr_val,
+                price=last_close,
+            )
+
+        self._current_symbol = symbol
+        self._current_timeframe = timeframe
+        meta_prob = self.meta_labeler_fn() if self.meta_labeler_fn else None
+        close = features["close"] if not features.empty else pd.Series()
+        high = features["high"] if not features.empty else pd.Series()
+        low = features["low"] if not features.empty else pd.Series()
+        volume = features["volume"] if not features.empty else pd.Series()
+
+        agent_signal_details: Dict[str, Dict] = {}
+        validated: Dict[str, Tuple[str, float]] = {}
+        passed_count = 0
+        rejected_list = []
+
+        for agent_name in self.active_agents:
+            perf = self.agents[agent_name]
+
+            try:
+                sig_fn = self._get_signal_fn(agent_name)
+                direction, confidence = sig_fn(close, high, low, volume, features, sentiment, regime)
+            except Exception:
+                direction, confidence = "NEUTRAL", 0.0
+
+            if confidence == 0:
+                agent_signal_details[agent_name] = {"direction": "NEUTRAL", "confidence": 0.0, "gate_passed": False, "reason": "no_signal"}
+                continue
+
+            vol = float(volume.iloc[-1]) if not volume.empty else 0
+            avg_vol = float(volume.tail(50).mean()) if len(volume) >= 50 else vol
+
+            is_non_neutral = direction != "NEUTRAL"
+            signal_attrs = _SignalAttrs(
+                volume=vol,
+                avg_volume=max(avg_vol, 1),
+                entry_price=market_data.price,
+                stop_loss_pct=0.02,
+                timeframe=timeframe,
+                tf_directions={},
+                agent_type=agent_name,
+                confidence=min(confidence, 1.0),
+                confirmations={
+                    "technical": {"confirmed": is_non_neutral},
+                    "signal_analysis": {"confirmed": is_non_neutral},
+                },
+            )
+
+            validation = self.gate.validate(signal_attrs, market_data, regime, meta_prob)
+            self._gate_stats["total"] += 1
+            perf.last_signal_at = datetime.now(timezone.utc).isoformat()
+            perf.total_signals += 1
+
+            if validation.passed:
+                perf.passed_gate += 1
+                passed_count += 1
+                adj_conf, alpha_meta = apply_alpha_filters(
+                    confidence, direction, features, market_data,
+                    liquidation_heat=float(features["liquidation_heat"].iloc[-1]) if not features.empty and "liquidation_heat" in features.columns else 0.0,
+                    ofi_score=0.0, funding_rate=0.0,
+                )
+                validated[agent_name] = (direction, adj_conf)
+                agent_signal_details[agent_name] = {"direction": direction, "confidence": adj_conf, "gate_passed": True, "alpha_filters": alpha_meta}
+            else:
+                perf.rejected_gate += 1
+                rejected_list.append(agent_name)
+                agent_signal_details[agent_name] = {"direction": direction, "confidence": confidence, "gate_passed": False, "reason": validation.rejected_by}
+                self._gate_stats["rejected"] += 1
+                continue
+
+            self._gate_stats["passed"] += 1
+
+        self._evaluate_auto_disable()
+
+        diversity_snapshot = self.diversity_tracker.record(agent_signal_details)
+
+        result = self._hcm.aggregate(validated, {})
+        council = CouncilSignal(
+            symbol=symbol,
+            direction=result.direction,
+            confidence=result.confidence,
+            agreement_pct=result.agreement_pct,
+            committee_votes={c: {"direction": v.direction, "confidence": v.confidence, "members": v.agent_count} for c, v in result.committee_votes.items()},
+            passed_gate_count=passed_count,
+            total_agents=len(self.agents),
+            rejected_agents=rejected_list,
+            timestamp=result.timestamp,
+            diversity={
+                "entropy": diversity_snapshot.entropy,
+                "agreement_pct": diversity_snapshot.agreement_pct,
+                "herding": diversity_snapshot.herding,
+                "direction_counts": diversity_snapshot.direction_counts,
+            },
+        )
+        return council
+
+    def _hierarchical_consensus(self, signals: Dict[str, dict]) -> CouncilSignal:
+        committee_scores: Dict[str, List[Tuple[str, float, float]]] = {}
+        for name, sig in signals.items():
+            if not sig.get("gate_passed", False):
+                continue
+            committee = COMMITTEE_MAP.get(name, Committee.TECHNICAL).value
+            if committee not in committee_scores:
+                committee_scores[committee] = []
+            dir_val = 1 if sig["direction"] == "BUY" else (-1 if sig["direction"] == "SELL" else 0)
+            committee_scores[committee].append((name, dir_val, sig["confidence"]))
+
+        committee_votes = {}
+        total_weighted = 0.0
+        total_weight = 0.0
+        total_passed = 0
+
+        for committee, members in committee_scores.items():
+            if not members:
+                committee_votes[committee] = {"direction": "NEUTRAL", "confidence": 0.0, "members": 0}
+                continue
+            committee_weight = COMMITTEE_WEIGHTS.get(Committee(committee), 0.8)
+            avg_score = sum(m[1] * m[2] for m in members) / len(members)
+            avg_conf = sum(m[2] for m in members) / len(members)
+            direction = "BUY" if avg_score > 0.15 else ("SELL" if avg_score < -0.15 else "NEUTRAL")
+            committee_votes[committee] = {"direction": direction, "confidence": avg_conf, "members": len(members)}
+
+            if direction != "NEUTRAL":
+                total_weighted += avg_score * committee_weight * avg_conf
+                total_weight += committee_weight * avg_conf
+                total_passed += 1
+
+        council_dir = "NEUTRAL"
+        council_conf = 0.0
+        if total_weight > 0:
+            final_score = total_weighted / total_weight
+            council_dir = "BUY" if final_score > 0.1 else ("SELL" if final_score < -0.1 else "NEUTRAL")
+            council_conf = min(abs(final_score) * 1.5, 1.0)
+
+        all_agents = list(signals.keys())
+        active_with_signal = [n for n, s in signals.items() if s.get("gate_passed", False)]
+        agreement_pct = len(active_with_signal) / max(len(all_agents), 1)
+
+        return CouncilSignal(
+            symbol="",
+            direction=council_dir,
+            confidence=council_conf,
+            agreement_pct=agreement_pct,
+            committee_votes=committee_votes,
+            passed_gate_count=len(active_with_signal),
+            total_agents=len(all_agents),
+            rejected_agents=[n for n, s in signals.items() if not s.get("gate_passed", False)],
+        )
+
+    def _evaluate_auto_disable(self):
+        for name, perf in self.agents.items():
+            if perf.disabled:
+                continue
+            if perf.total_signals < self.disable_min_signals:
+                continue
+            wr = perf.passed_gate / max(perf.total_signals, 1)
+            perf.win_rate = wr
+            if wr < self.disable_threshold_wr:
+                perf.disabled = True
+                perf.disabled_at = datetime.now(timezone.utc).isoformat()
+                logger.info("Agent %s auto-disabled (gate pass rate %.1f%% < %.1f%%)",
+                            name, wr * 100, self.disable_threshold_wr * 100)
+
+    # ─── Agent signal functions ───
+
+    def _neutral_signal(self, *args, **kwargs) -> Tuple[str, float]:
+        return "NEUTRAL", 0.0
+
+    def _momentum_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        dir_rsi, conf_rsi = _rsi_signal(close)
+        dir_macd, conf_macd = _macd_signal(close)
+        if dir_macd != "NEUTRAL":
+            return dir_macd, max(conf_macd, conf_rsi * 0.5)
+        return dir_rsi, conf_rsi * 0.5
+
+    def _mean_reversion_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        dir_bb, conf_bb = _bb_signal(close, high, low)
+        if dir_bb != "NEUTRAL":
+            return dir_bb, conf_bb
+        dir_rsi, conf_rsi = _rsi_signal(close)
+        if dir_rsi != "NEUTRAL":
+            return "BUY" if dir_rsi == "BUY" else "SELL", conf_rsi * 0.6
+        return "NEUTRAL", 0.0
+
+    def _vol_breakout_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        tr = pd.concat([high - low, abs(high - close.shift(1)), abs(low - close.shift(1))], axis=1).max(axis=1)
+        atr = tr.rolling(14).mean()
+        if atr.empty or len(close) < 2:
+            return "NEUTRAL", 0.0
+        breakout = close.iloc[-1] > (close.iloc[-2] + atr.iloc[-1])
+        breakdown = close.iloc[-1] < (close.iloc[-2] - atr.iloc[-1])
+        if breakout:
+            return "BUY", 0.7
+        elif breakdown:
+            return "SELL", 0.7
+        return "NEUTRAL", 0.0
+
+    def _scalper_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        if len(close) < 3:
+            return "NEUTRAL", 0.0
+        micro = close.diff().tail(3)
+        if all(m > 0 for m in micro):
+            return "BUY", 0.55
+        elif all(m < 0 for m in micro):
+            return "SELL", 0.55
+        return "NEUTRAL", 0.0
+
+    def _seasonality_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        if features is None or features.empty:
+            return "NEUTRAL", 0.0
+        from finsight_ai.agents.seasonality_agent import compute_seasonality, WEEKLY_SEASONAL_BIAS
+        now = datetime.now(timezone.utc)
+        price_trend = 0.0
+        funding_rate = 0.0
+        if not close.empty and len(close) >= 20:
+            price_trend = float(close.pct_change().dropna().tail(20).mean())
+        if "funding_rate" in features.columns:
+            funding_rate = float(features["funding_rate"].iloc[-1])
+        symbol = getattr(self, "_current_symbol", "UNKNOWN")
+        direction, confidence, _ = compute_seasonality(now, WEEKLY_SEASONAL_BIAS, price_trend, funding_rate=funding_rate, symbol=symbol)
+        return direction, round(confidence, 4)
+
+    def _smart_router_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        vol_ratio = volume.iloc[-1] / volume.tail(20).mean() if len(volume) >= 20 else 1.0
+        if vol_ratio > 2.0:
+            dir_rsi, conf = _rsi_signal(close)
+            return dir_rsi, conf * 0.5
+        return "NEUTRAL", 0.0
+
+    def _market_maker_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        spread = ((high - low) / close).tail(10).mean() if len(close) >= 10 else 0
+        if spread > 0.005:
+            dir_bb, conf = _bb_signal(close, high, low)
+            return dir_bb, conf * 0.4
+        return "NEUTRAL", 0.0
+
+    def _twap_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        return self._momentum_signal(close, high, low, volume, features, sentiment, regime)
+
+    def _vwap_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        vwap_val = (volume * (high + low + close) / 3).cumsum() / volume.cumsum() if volume.sum() > 0 else close
+        if not vwap_val.empty and not close.empty:
+            deviation = (close.iloc[-1] - vwap_val.iloc[-1]) / vwap_val.iloc[-1]
+            if deviation > 0.02:
+                return "SELL", 0.6
+            elif deviation < -0.02:
+                return "BUY", 0.6
+        return "NEUTRAL", 0.0
+
+    def _pairs_trading_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        if features is None or features.empty or "close" not in features.columns:
+            return "NEUTRAL", 0.0
+        if regime not in ("SIDEWAYS", "UNKNOWN"):
+            return "NEUTRAL", 0.0
+        symbol = getattr(self, "_current_symbol", None) or "UNKNOWN"
+        import finsight_ai.agents.pairs_trading_agent as pta
+        paired_symbols = pta.PAIR_MAP.get(symbol, [])
+        if not paired_symbols:
+            return "NEUTRAL", 0.0
+        primary_close = features["close"]
+        best_dir, best_conf = "NEUTRAL", 0.0
+        for ps in paired_symbols:
+            paired_df = pta._load_latest_csv(ps, getattr(self, "_current_timeframe", "1h"))
+            if paired_df is None or "close" not in paired_df.columns:
+                continue
+            pair_key = f"{symbol}:{ps}"
+            direction, confidence, _ = pta.compute_pair_signal(
+                primary_close, paired_df["close"], pair_key=pair_key,
+            )
+            if confidence > best_conf:
+                best_conf = confidence
+                best_dir = direction
+        return best_dir, round(best_conf, 4)
+
+    def _dl_analysis_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        dir_rsi, conf_rsi = _rsi_signal(close)
+        dir_macd, conf_macd = _macd_signal(close)
+        if dir_rsi == dir_macd and dir_rsi != "NEUTRAL":
+            return dir_rsi, min(conf_rsi + conf_macd, 1.0) * 0.7
+        return dir_macd, conf_macd * 0.4
+
+    def _pattern_recog_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        dir_bb, conf_bb = _bb_signal(close, high, low)
+        dir_rsi, conf_rsi = _rsi_signal(close)
+        if dir_bb == dir_rsi and dir_bb != "NEUTRAL":
+            return dir_bb, max(conf_bb, conf_rsi) * 0.8
+        return "NEUTRAL", 0.0
+
+    def _sentiment_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        if sentiment > 0.3:
+            return "BUY", min(sentiment, 0.8)
+        elif sentiment < -0.3:
+            return "SELL", min(abs(sentiment), 0.8)
+        return "NEUTRAL", 0.0
+
+    def _drl_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        dir_macd, conf = _macd_signal(close)
+        return dir_macd, conf * 0.5
+
+    def _adaptive_ga_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        dir_rsi, conf = _rsi_signal(close)
+        if regime in ("TRENDING_UP", "TRENDING_DOWN"):
+            dir_macd, conf_macd = _macd_signal(close)
+            if dir_macd != "NEUTRAL":
+                return dir_macd, conf_macd * 0.6
+        return dir_rsi, conf * 0.4
+
+    def get_status(self) -> Dict[str, Any]:
+        return {
+            "agents": {n: {
+                "committee": p.committee.value,
+                "total_signals": p.total_signals,
+                "passed_gate": p.passed_gate,
+                "rejected_gate": p.rejected_gate,
+                "win_rate": p.win_rate,
+                "disabled": p.disabled,
+                "disabled_at": p.disabled_at,
+            } for n, p in self.agents.items()},
+            "active_count": len(self.active_agents),
+            "disabled_count": len(self.disabled_agents),
+            "gate_stats": self._gate_stats,
+        }
+
+    def reset_performance(self, agent_name: Optional[str] = None):
+        if agent_name:
+            if agent_name in self.agents:
+                self.agents[agent_name] = AgentPerformance(name=agent_name, committee=self.agents[agent_name].committee)
+        else:
+            self._init_agents()
+            self._gate_stats = {"total": 0, "passed": 0, "rejected": 0}
+            self._hcm.reset_stats()
+
+
+class _SignalAttrs:
+    """Duck-typed signal object for SignalIntegrityGate compatibility."""
+    def __init__(self, volume=0, avg_volume=1, entry_price=0, stop_loss_pct=0.02,
+                 timeframe="15m", tf_directions=None, agent_type="Unknown",
+                 confidence=0.0, confirmations=None):
+        self.volume = volume
+        self.avg_volume = avg_volume
+        self.entry_price = entry_price
+        self.stop_loss_pct = stop_loss_pct
+        self.timeframe = timeframe
+        self.tf_directions = tf_directions or {}
+        self.agent_type = agent_type
+        self.confidence = confidence
+        self.confirmations = confirmations or {}

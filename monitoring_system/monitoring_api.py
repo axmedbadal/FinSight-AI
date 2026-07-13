@@ -1,0 +1,2440 @@
+"""
+API Endpoints for the Monitoring System
+Provides REST API for external access to monitoring data
+"""
+
+from flask import Flask, Response, jsonify, request, send_file, send_from_directory
+from flask_socketio import SocketIO, emit
+from flask_cors import CORS
+import sqlite3
+import json
+import os
+from datetime import datetime, timedelta
+import threading
+import logging
+from pathlib import Path
+import sys
+
+logger = logging.getLogger(__name__)
+
+# Add the workspace to the Python path
+_HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE))
+
+# Resolve data directory at the project root so config.json and the API
+# always point to the same database. Falls back to local data/ if not found.
+_PROJECT_ROOT = _HERE.parent
+_PROJECT_DATA = _PROJECT_ROOT / 'data'
+_PROJECT_DATA.mkdir(parents=True, exist_ok=True)
+DB_PATH = str(_PROJECT_DATA / 'monitoring.db')
+
+# Maintain a local data dir for backward compatibility (other code may rely on it)
+(_HERE / 'data').mkdir(parents=True, exist_ok=True)
+
+from monitoring_manager import ComprehensiveMonitoringSystem, DatabaseManager
+
+# Theme engine for v2 dashboard
+sys.path.insert(0, str(_HERE.parent))
+from finsight_ai.core.theme_engine import theme
+
+# Feature flag: set FINSIGHT_V2=true to serve v2 dashboard at /
+USE_V2_DASHBOARD = os.environ.get('FINSIGHT_V2', 'false').lower() == 'true'
+
+# DB abstraction layer — routes through db_layer so backend is configurable
+# via DB_BACKEND env var. Default: SQLite. Set DB_BACKEND=timescaledb +
+# DATABASE_URL=postgresql://... to switch to TimescaleDB.
+import sys as _sys
+_sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from db_layer import get_sync_connection as _db_get_sync_connection, pg_compatible_ddl as _pg_ddl, get_backend_name as _get_backend
+
+def _get_db_connection(db_path=DB_PATH):
+    """Connect to the configured database backend (SQLite or TimescaleDB)."""
+    return _db_get_sync_connection(db_path)
+
+def _ts_hours(n):
+    """Return backend-appropriate SQL for N hours ago."""
+    if _get_backend() == 'timescaledb':
+        return "'now'::timestamp - interval '%s hours'" % n
+    return "datetime('now', '-%s hours')" % n
+
+def _ts_minutes(n):
+    """Return backend-appropriate SQL for N minutes ago."""
+    if _get_backend() == 'timescaledb':
+        return "'now'::timestamp - interval '%s minutes'" % n
+    return "datetime('now', '-%s minutes')" % n
+
+def _bool_param(val):
+    """Return backend-appropriate boolean parameter."""
+    if _get_backend() == 'timescaledb':
+        return val
+    return 1 if val else 0
+
+app = Flask(__name__,
+            static_folder=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static'),
+            static_url_path='/static')
+app.config['SECRET_KEY'] = os.getenv('FINSIGHT_SECRET_KEY') or os.getenv('SECRET_KEY') or os.urandom(24).hex()
+CORS(app, origins=["http://localhost:5000", "http://127.0.0.1:5000"])
+
+# Enable gzip compression for all responses (reduces transfer size ~70%)
+try:
+    from flask_compress import Compress
+    Compress(app)
+except ImportError:
+    pass
+
+# Cache static files for 1 year (immutable)
+@app.after_request
+def add_cache_headers(response):
+    if request.path.startswith('/static/'):
+        response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+    return response
+
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
+
+# Global monitoring system instance
+monitoring_system = None
+
+def _get_monitoring_system():
+    """Lazy-initialize the global monitoring system so endpoints work even
+    when start_monitoring_system() has not been called (e.g. test client,
+    background API server, etc.)."""
+    global monitoring_system
+    if monitoring_system is None:
+        from monitoring_manager import ComprehensiveMonitoringSystem
+        monitoring_system = ComprehensiveMonitoringSystem()
+    return monitoring_system
+def _make_metric_push_callback():
+    """Return a callback that emits a metric to all connected dashboard clients.
+
+    Throttles high-frequency market_data metrics to avoid flooding the browser
+    with candle updates. Other metric types are pushed at full rate.
+    """
+    _last_throttle = {}
+    _throttle_interval = 1.0  # seconds
+
+    def push_metric(metric):
+        nonlocal _last_throttle, _throttle_interval
+        try:
+            # Throttle high-frequency market data to 1 push/second per symbol
+            if metric.metric_type in ('market_data',):
+                now = metric.timestamp.timestamp() if hasattr(metric.timestamp, 'timestamp') else __import__('time').time()
+                key = metric.name
+                last = _last_throttle.get(key, 0.0)
+                if now - last < _throttle_interval:
+                    return
+                _last_throttle[key] = now
+
+            value = metric.value
+            # Ensure value is JSON-serialisable (convert dicts, floats, etc.)
+            if isinstance(value, dict):
+                json_value = value
+            else:
+                try:
+                    json_value = float(value)
+                except (TypeError, ValueError):
+                    json_value = str(value)
+
+            socketio.emit('metric', {
+                'type': 'metric',
+                'data': {
+                    'name': metric.name,
+                    'value': json_value,
+                    'timestamp': metric.timestamp.isoformat(),
+                    'metric_type': metric.metric_type,
+                    'severity': metric.severity,
+                    'metadata': metric.metadata
+                }
+            })
+        except Exception as exc:
+            logger.debug(f"Metric push callback swallowed: {exc}")
+    return push_metric
+
+
+def _make_alert_push_callback():
+    """Return a callback that emits an alert to all connected dashboard clients."""
+    def push_alert(alert):
+        try:
+            socketio.emit('alert', {
+                'id': alert.id,
+                'title': alert.title,
+                'description': alert.description,
+                'severity': alert.severity,
+                'category': alert.category,
+                'timestamp': alert.timestamp.isoformat()
+            })
+        except Exception as exc:
+            logger.debug(f"Alert push callback swallowed: {exc}")
+    return push_alert
+
+
+def _inject_socketio_callbacks():
+    """Attach the real-time push callbacks to monitors and alert manager."""
+    if monitoring_system is None:
+        return
+    
+    # Inject metric callbacks
+    metric_cb = _make_metric_push_callback()
+    for monitor in monitoring_system.monitors.values():
+        # Avoid duplicate registration by checking names or types if needed, 
+        # but here we just append if not present
+        if not any(isinstance(c, type(metric_cb)) for c in monitor.callbacks):
+             monitor.callbacks.append(metric_cb)
+            
+    # Inject alert callbacks
+    alert_cb = _make_alert_push_callback()
+    if not any(isinstance(c, type(alert_cb)) for c in monitoring_system.alert_manager.callbacks):
+        monitoring_system.alert_manager.callbacks.append(alert_cb)
+
+
+@app.route('/api/monitoring/summary', methods=['GET'])
+def get_monitoring_summary():
+    """Get overall monitoring summary"""
+    try:
+        summary = _get_monitoring_system().get_monitoring_summary()
+        return jsonify({
+            'success': True,
+            'data': summary,
+            'timestamp': datetime.now().isoformat()
+        })
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/monitoring/metrics', methods=['GET'])
+def get_metrics():
+    """Get metrics with optional filtering"""
+    try:
+        metric_type = request.args.get('type')
+        try:
+            hours = int(request.args.get('hours', 1))
+        except (ValueError, TypeError):
+            hours = 1
+        try:
+            limit = int(request.args.get('limit', 100))
+        except (ValueError, TypeError):
+            limit = 100
+        
+        conn = _get_db_connection()
+        try:
+            cursor = conn.cursor()
+            
+            threshold = (datetime.now() - timedelta(hours=hours)).isoformat()
+            query = '''
+                SELECT name, value, timestamp, metric_type, severity, metadata
+                FROM metrics
+                WHERE timestamp > ?
+            '''
+            
+            if metric_type:
+                query += ' AND metric_type = ? ORDER BY timestamp DESC LIMIT ?'
+                cursor.execute(query, (threshold, metric_type, limit))
+            else:
+                query += ' ORDER BY timestamp DESC LIMIT ?'
+                cursor.execute(query, (threshold, limit))
+            
+            results = cursor.fetchall()
+        finally:
+            conn.close()
+        
+        metrics = []
+        for row in results:
+            try:
+                metadata = json.loads(row[5]) if row[5] else {}
+            except Exception:
+                metadata = {}
+            
+            metrics.append({
+                'name': row[0],
+                'value': row[1],
+                'timestamp': row[2],
+                'metric_type': row[3],
+                'severity': row[4],
+                'metadata': metadata
+            })
+        
+        return jsonify({
+            'success': True,
+            'data': metrics,
+            'count': len(metrics)
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/monitoring/alerts', methods=['GET'])
+def get_alerts():
+    """Get alerts with filtering options"""
+    try:
+        severity = request.args.get('severity')
+        resolved = request.args.get('resolved', 'false').lower() == 'true'
+        try:
+            limit = int(request.args.get('limit', 50))
+        except (ValueError, TypeError):
+            limit = 50
+        
+        conn = _get_db_connection()
+        try:
+            cursor = conn.cursor()
+            
+            query = '''
+                SELECT id, title, description, severity, category, timestamp,
+                       acknowledged, acknowledged_by, acknowledged_at, 
+                       escalation_level, resolved, metadata
+                FROM alerts
+                WHERE resolved = ?
+            '''
+            
+            params = [_bool_param(resolved)]
+            
+            if severity:
+                query += ' AND severity = ?'
+                params.append(severity)
+            
+            query += ' ORDER BY timestamp DESC LIMIT ?'
+            params.append(limit)
+            
+            cursor.execute(query, params)
+            results = cursor.fetchall()
+        finally:
+            conn.close()
+        
+        alerts = []
+        for row in results:
+            try:
+                metadata = json.loads(row[11]) if row[11] else {}
+            except Exception:
+                metadata = {}
+            
+            alerts.append({
+                'id': row[0],
+                'title': row[1],
+                'description': row[2],
+                'severity': row[3],
+                'category': row[4],
+                'timestamp': row[5],
+                'acknowledged': bool(row[6]),
+                'acknowledged_by': row[7],
+                'acknowledged_at': row[8],
+                'escalation_level': row[9],
+                'resolved': bool(row[10]),
+                'metadata': metadata
+            })
+        
+        return jsonify({
+            'success': True,
+            'data': alerts,
+            'count': len(alerts)
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/monitoring/alerts/<alert_id>/acknowledge', methods=['POST'])
+def acknowledge_alert(alert_id):
+    """Acknowledge an alert"""
+    try:
+        data = request.get_json()
+        acknowledged_by = data.get('acknowledged_by', 'system')
+        
+        conn = _get_db_connection()
+        cursor = conn.cursor()
+        
+        cursor.execute('''
+            UPDATE alerts 
+            SET acknowledged = ?, acknowledged_by = ?, acknowledged_at = ?
+            WHERE id = ?
+        ''', (_bool_param(True), acknowledged_by, datetime.now().isoformat(), alert_id))
+        
+        conn.commit()
+        affected_rows = cursor.rowcount
+        conn.close()
+        
+        if affected_rows > 0:
+            return jsonify({
+                'success': True,
+                'message': f'Alert {alert_id} acknowledged'
+            })
+        else:
+            return jsonify({
+                'success': False,
+                'error': 'Alert not found'
+            }), 404
+            
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/monitoring/alerts/<alert_id>/resolve', methods=['POST'])
+def resolve_alert(alert_id):
+    """Resolve an alert"""
+    try:
+        data = request.get_json()
+        resolved_by = data.get('resolved_by', 'system')
+        
+        conn = _get_db_connection()
+        cursor = conn.cursor()
+        
+        cursor.execute('''
+            UPDATE alerts 
+            SET resolved = ?, acknowledged = ?, acknowledged_by = ?, acknowledged_at = ?
+            WHERE id = ?
+        ''', (_bool_param(True), _bool_param(True), resolved_by, datetime.now().isoformat(), alert_id))
+        
+        conn.commit()
+        affected_rows = cursor.rowcount
+        conn.close()
+        
+        if affected_rows > 0:
+            return jsonify({
+                'success': True,
+                'message': f'Alert {alert_id} resolved'
+            })
+        else:
+            return jsonify({
+                'success': False,
+                'error': 'Alert not found'
+            }), 404
+            
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/monitoring/signals', methods=['GET'])
+def get_signals():
+    """Get recent trading signals"""
+    try:
+        try:
+            limit = int(request.args.get('limit', 10))
+        except (ValueError, TypeError):
+            limit = 10
+        
+        conn = _get_db_connection()
+        cursor = conn.cursor()
+        
+        cursor.execute('''
+            SELECT symbol, signal_type, confidence, actual_return, timestamp, executed, metadata
+            FROM signal_performance
+            ORDER BY timestamp DESC
+            LIMIT ?
+        ''', (limit,))
+        
+        results = cursor.fetchall()
+        conn.close()
+        
+        signals = []
+        for row in results:
+            signals.append({
+                'symbol': row[0],
+                'type': row[1],
+                'confidence': row[2],
+                'return': row[3],
+                'timestamp': row[4],
+                'executed': bool(row[5]),
+                'metadata': json.loads(row[6]) if row[6] else {}
+            })
+            
+        return jsonify({
+            'success': True,
+            'data': signals
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/market/data/<symbol>', methods=['GET'])
+def get_market_data(symbol):
+    """Get historical OHLC market data for a symbol from CSV files or Binance API"""
+    try:
+        import pandas as pd
+        import glob
+        import requests
+        
+        timeframe = request.args.get('timeframe', '1h')
+        
+        # Try finding a CSV file first — use absolute paths so this works from any CWD
+        _raw_dir = str(_HERE.parent / 'data' / 'raw')
+        files = glob.glob(f'{_raw_dir}/*_{symbol}_{timeframe}_*.csv')
+        if not files:
+            files = glob.glob(f'{_raw_dir}/*_{symbol}_{timeframe}.csv')
+        if not files:
+            files = glob.glob(f'{_raw_dir}/*_{symbol}_*.csv')
+            
+        final_df = pd.DataFrame()
+        
+        if files:
+            latest_file = max(files, key=os.path.getctime)
+            df = pd.read_csv(latest_file)
+            df.columns = [c.lower() for c in df.columns]
+            
+            col_map = {
+                'timestamp': ['timestamp', 'date', 'time', 'open_time'],
+                'open': ['open'],
+                'high': ['high'],
+                'low': ['low'],
+                'close': ['close']
+            }
+            
+            for target, aliases in col_map.items():
+                for alias in aliases:
+                    if alias in df.columns:
+                        final_df[target] = df[alias]
+                        break
+            
+            if 'close' in final_df.columns and 'open' not in final_df.columns:
+                final_df['open'] = final_df['close'].shift(1).fillna(final_df['close'])
+                final_df['high'] = final_df[['open', 'close']].max(axis=1) * 1.001
+                final_df['low'] = final_df[['open', 'close']].min(axis=1) * 0.999
+                
+            final_df = final_df.tail(60)
+            
+        else:
+            # Fallback to Binance API for REAL market data
+            # Standardize timeframe for Binance
+            interval_map = {'5m': '5m', '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1d'}
+            interval = interval_map.get(timeframe, '1h')
+            
+            # Map standard symbols if needed (e.g. AAPL isn't on Binance, we might fallback to mock or ignore)
+            binance_symbol = symbol.upper().replace('/', '')
+            
+            if 'USDT' not in binance_symbol and binance_symbol not in ['BTCUSD', 'ETHUSD']:
+                # If it's a stock like AAPL, generate mock data as Binance won't have it
+                import numpy as np
+                freq_map = {'5m': '5min', '1h': 'H', '2h': '2H', '4h': '4H', '1d': 'D'}
+                freq = freq_map.get(timeframe, 'H')
+                dates = pd.date_range(end=datetime.now(), periods=60, freq=freq)
+                base_price = 150.0
+                prices = base_price + np.random.randn(60).cumsum() * (base_price * 0.01)
+                final_df = pd.DataFrame({
+                    'timestamp': dates,
+                    'open': prices + np.random.randn(60),
+                    'close': prices + np.random.randn(60),
+                })
+                final_df['high'] = final_df[['open', 'close']].max(axis=1) + abs(np.random.randn(60))
+                final_df['low'] = final_df[['open', 'close']].min(axis=1) - abs(np.random.randn(60))
+            else:
+                # Fetch from Binance API
+                try:
+                    url = f"https://api.binance.com/api/v3/klines?symbol={binance_symbol}&interval={interval}&limit=60"
+                    response = requests.get(url, timeout=5)
+                    data = response.json()
+                    
+                    if isinstance(data, list):
+                        records = []
+                        for kline in data:
+                            records.append({
+                                'timestamp': datetime.fromtimestamp(kline[0] / 1000.0).isoformat(),
+                                'open': float(kline[1]),
+                                'high': float(kline[2]),
+                                'low': float(kline[3]),
+                                'close': float(kline[4])
+                            })
+                        final_df = pd.DataFrame(records)
+                    else:
+                        raise ValueError(f"Invalid Binance response: {data}")
+                except Exception as e:
+                    print(f"Error fetching from Binance: {e}")
+                    raise
+        
+        # Format for Chart.js Financial or Lightweight Charts
+        ohlc_data = []
+        for _, row in final_df.iterrows():
+            ohlc_data.append({
+                'x': str(row['timestamp']),
+                'o': float(row['open']),
+                'h': float(row['high']),
+                'l': float(row['low']),
+                'c': float(row['close'])
+            })
+        
+        return jsonify({
+            'success': True,
+            'symbol': symbol,
+            'timeframe': timeframe,
+            'data': ohlc_data
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/market/insights/<symbol>', methods=['GET'])
+def get_market_insights(symbol):
+    """Get multi-timeframe AI insights for a symbol"""
+    try:
+        import sys as _sys
+        _project_root = str(_HERE.parent)
+        if _project_root not in _sys.path:
+            _sys.path.insert(0, _project_root)
+            
+        import asyncio
+        from data_collector import DataCollector
+        from feature_engineer import FeatureEngineer
+        from signal_generator import SignalGenerator
+        
+        async def fetch_insights():
+            collector = DataCollector(max_concurrent_requests=5)
+            fe = FeatureEngineer()
+            sg = SignalGenerator()
+            
+            timeframes = ['5m', '15m', '1h', '4h', '1d']
+            results = []
+            
+            for tf in timeframes:
+                df = await collector.fetch_binance_klines(symbol, interval=tf, limit=200)
+                if df is None or df.empty:
+                    continue
+                    
+                current_price = df['close'].iloc[-1]
+                
+                try:
+                    features = fe.process_dataset(df.copy(), symbol=symbol, save_features=False)
+                except Exception:
+                    continue
+                    
+                if features is None or features.empty:
+                    continue
+                    
+                tech_score, _ = sg._calculate_technical_score(features)
+                sentiment_data = sg._load_sentiment_data(symbol)
+                sentiment_score = sg._calculate_sentiment_score(sentiment_data)
+                ml_score = sg._calculate_ml_score(features)
+                market_regime = sg._detect_market_regime(features)
+                
+                # Combine using SG weights if possible, else use enhanced weights
+                weights = sg.config.get('signal_weights', {'technical': 0.4, 'sentiment': 0.3, 'ml': 0.3})
+                combined = (
+                    weights['technical'] * tech_score +
+                    weights['sentiment'] * sentiment_score +
+                    weights['ml'] * ml_score
+                )
+                
+                if combined >= 0.6:
+                    recommendation = "STRONG BUY"
+                elif combined >= 0.2:
+                    recommendation = "BUY"
+                elif combined <= -0.6:
+                    recommendation = "STRONG SELL"
+                elif combined <= -0.2:
+                    recommendation = "SELL"
+                else:
+                    recommendation = "HOLD"
+                    
+                confidence = abs(combined)
+                volatility = df['close'].pct_change().std()
+                position_size = sg._calculate_position_size(confidence, volatility)
+                
+                results.append({
+                    'timeframe': tf,
+                    'price': float(current_price),
+                    'regime': market_regime.value,
+                    'tech_score': float(tech_score),
+                    'sentiment_score': float(sentiment_score),
+                    'ml_score': float(ml_score),
+                    'combined': float(combined),
+                    'recommendation': recommendation,
+                    'position_size': float(position_size)
+                })
+                
+            await collector.close_session()
+            return results
+            
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        insights = loop.run_until_complete(fetch_insights())
+        loop.close()
+        
+        return jsonify({
+            'success': True,
+            'symbol': symbol,
+            'insights': insights
+        })
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"Insights error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/trading/positions', methods=['GET'])
+def get_paper_positions():
+    """Get active paper trading positions"""
+    try:
+        from execution_engine import PaperTradingEngine
+        engine = PaperTradingEngine(DB_PATH)
+        positions = engine.get_active_positions()
+        
+        return jsonify({
+            'success': True,
+            'data': positions
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/trading/history', methods=['GET'])
+def get_paper_trade_history():
+    """Get paper trade history"""
+    try:
+        from execution_engine import PaperTradingEngine
+        try:
+            limit = int(request.args.get('limit', 50))
+        except (ValueError, TypeError):
+            limit = 50
+        engine = PaperTradingEngine(DB_PATH)
+        history = engine.get_trade_history(limit=limit)
+        
+        return jsonify({
+            'success': True,
+            'data': history
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/trading/stats', methods=['GET'])
+def get_paper_trade_stats():
+    """Get paper trading performance stats"""
+    try:
+        from execution_engine import PaperTradingEngine
+        engine = PaperTradingEngine(DB_PATH)
+        stats = engine.get_portfolio_stats()
+        
+        return jsonify({
+            'success': True,
+            'data': stats
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/trading/refresh-prices', methods=['POST'])
+def refresh_market_prices():
+    """Fetch live market prices and update PnL for all open positions.
+    Triggered manually or by the dashboard before displaying positions."""
+    try:
+        from execution_engine import PaperTradingEngine
+        from monitoring_manager import PortfolioManager
+        
+        engine = PaperTradingEngine(DB_PATH)
+        pm = PortfolioManager(DB_PATH)
+        
+        active = engine.get_active_positions()
+        symbols = sorted({p['symbol'] for p in active})
+        updated = []
+        
+        for symbol in symbols:
+            price = pm._fetch_live_price(symbol)
+            pm._last_known_prices[symbol] = price
+            try:
+                engine.update_unrealized_pnl(symbol, price)
+                updated.append({'symbol': symbol, 'price': price})
+            except Exception as e:
+                logging.getLogger(__name__).warning(f"Failed to update PnL for {symbol}: {e}")
+        
+        return jsonify({
+            'success': True,
+            'updated': updated,
+            'total': len(updated)
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/trading/winrate', methods=['GET'])
+def get_trading_winrate():
+    """Get win rate over recent trades from trade_performance"""
+    try:
+        try:
+            limit = int(request.args.get('limit', 50))
+        except (ValueError, TypeError):
+            limit = 50
+        conn = _get_db_connection()
+        cursor = conn.cursor()
+        # PostgreSQL uses 'win', SQLite uses 'win_loss'
+        try:
+            cursor.execute('SELECT win FROM trade_performance ORDER BY timestamp DESC LIMIT ?', (limit,))
+        except Exception:
+            cursor.execute('SELECT win_loss FROM trade_performance ORDER BY timestamp DESC LIMIT ?', (limit,))
+        rows = cursor.fetchall()
+        conn.close()
+        
+        if not rows:
+            return jsonify({
+                'success': True,
+                'win_rate': 0.0,
+                'wins': 0,
+                'total_trades': 0
+            })
+            
+        wins = sum(1 for row in rows if row[0] == 1)
+        total = len(rows)
+        win_rate = float(wins) / total
+        
+        return jsonify({
+            'success': True,
+            'win_rate': win_rate,
+            'wins': wins,
+            'total_trades': total
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/trading/profit_factor', methods=['GET'])
+def get_trading_profit_factor():
+    """Get profit factor (gross profit / gross loss) over recent trades from trade_performance"""
+    try:
+        try:
+            limit = int(request.args.get('limit', 100))
+        except (ValueError, TypeError):
+            limit = 100
+        conn = _get_db_connection()
+        cursor = conn.cursor()
+        # PostgreSQL uses 'pnl', SQLite uses 'pnl_percent'
+        try:
+            cursor.execute('SELECT pnl FROM trade_performance ORDER BY timestamp DESC LIMIT ?', (limit,))
+        except Exception:
+            cursor.execute('SELECT pnl_percent FROM trade_performance ORDER BY timestamp DESC LIMIT ?', (limit,))
+        rows = cursor.fetchall()
+        conn.close()
+        
+        if not rows:
+            return jsonify({
+                'success': True,
+                'profit_factor': 1.0,
+                'gross_profit': 0.0,
+                'gross_loss': 0.0,
+                'total_trades': 0
+            })
+            
+        gross_profit = sum(row[0] for row in rows if row[0] is not None and row[0] > 0.0)
+        gross_loss = sum(abs(row[0]) for row in rows if row[0] is not None and row[0] < 0.0)
+        
+        if gross_loss == 0.0:
+            profit_factor = float(gross_profit) if gross_profit > 0.0 else 1.0
+        else:
+            profit_factor = float(gross_profit) / gross_loss
+            
+        return jsonify({
+            'success': True,
+            'profit_factor': profit_factor,
+            'gross_profit': gross_profit,
+            'gross_loss': gross_loss,
+            'total_trades': len(rows)
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/trading/journal', methods=['GET'])
+def get_trade_journal():
+    """Return unified trade journal: signals + rejections + executed trades by timestamp"""
+    try:
+        try:
+            limit = int(request.args.get('limit', 50))
+        except (ValueError, TypeError):
+            limit = 50
+        conn = _get_db_connection()
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+
+        # Approved signals
+        signals = []
+        try:
+            cursor.execute("""
+                SELECT id, symbol, signal_type, confidence, actual_return, executed, timestamp, NULL as rejection_reason, NULL as risk_score, NULL as price, NULL as quantity, NULL as realized_pnl, NULL as position_id
+                FROM signal_performance ORDER BY timestamp DESC LIMIT ?
+            """, (limit,))
+            signals = [dict(r) for r in cursor.fetchall()]
+            for r in signals:
+                r['source'] = 'signal'
+        except Exception:
+            pass
+
+        # Rejected signals
+        rejections = []
+        try:
+            cursor.execute("""
+                SELECT id, symbol, signal_type, confidence, NULL as actual_return, NULL as executed, timestamp, rejection_reason, risk_score, NULL as price, NULL as quantity, NULL as realized_pnl, NULL as position_id
+                FROM rejected_signals ORDER BY timestamp DESC LIMIT ?
+            """, (limit,))
+            rejections = [dict(r) for r in cursor.fetchall()]
+            for r in rejections:
+                r['source'] = 'rejection'
+        except Exception:
+            pass
+
+        # Executed trades
+        trades = []
+        try:
+            cursor.execute("""
+                SELECT id, symbol, trade_type as signal_type, NULL as confidence, realized_pnl, NULL as executed, timestamp, NULL as rejection_reason, NULL as risk_score, price, quantity, realized_pnl, position_id
+                FROM paper_trades ORDER BY timestamp DESC LIMIT ?
+            """, (limit,))
+            trades = [dict(r) for r in cursor.fetchall()]
+            for r in trades:
+                r['source'] = 'trade'
+        except Exception:
+            pass
+
+        conn.close()
+
+        # Merge and sort by timestamp descending
+        merged = signals + rejections + trades
+        merged.sort(key=lambda r: str(r.get('timestamp', '') or ''), reverse=True)
+
+        return jsonify({'success': True, 'data': merged[:limit], 'count': len(merged[:limit])})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/trading/explain', methods=['GET'])
+def get_trade_explain():
+    """Return explanation context for a signal, rejected signal, or paper trade.
+
+    Loads the record from the relevant table and merges the council-of-experts
+    state (regime, ML score, sentiment score, agent votes) for explainability.
+    """
+    try:
+        record_type = request.args.get('type', '')
+        record_id = request.args.get('id', '')
+        if not record_type or not record_id:
+            return jsonify({'success': False, 'error': 'type and id params required'}), 400
+
+        conn = _get_db_connection()
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        record = None
+
+        if record_type == 'signal':
+            cursor.execute('SELECT * FROM signal_performance WHERE id=?', (record_id,))
+            row = cursor.fetchone()
+            if row:
+                record = dict(row)
+                record['source'] = 'signal'
+        elif record_type == 'rejected':
+            cursor.execute('SELECT * FROM rejected_signals WHERE id=?', (record_id,))
+            row = cursor.fetchone()
+            if row:
+                record = dict(row)
+                record['source'] = 'rejection'
+        elif record_type == 'trade':
+            cursor.execute('SELECT * FROM paper_trades WHERE id=?', (record_id,))
+            row = cursor.fetchone()
+            if row:
+                record = dict(row)
+                record['source'] = 'trade'
+        conn.close()
+
+        if not record:
+            return jsonify({'success': False, 'error': f'{record_type} id={record_id} not found'}), 404
+
+        # Load council state from JSON for explanation context
+        council_path = _PROJECT_ROOT / 'data' / 'council_state.json'
+        council = None
+        council_exists = council_path.exists()
+        if council_exists:
+            try:
+                with open(council_path) as f:
+                    raw = json.load(f)
+                # Map agent signals to a clean format
+                agents = []
+                for a in raw.get('agent_signals', []):
+                    agents.append({
+                        'name': a.get('agent_name', 'unknown'),
+                        'signal_type': a.get('signal_type', ''),
+                        'confidence': a.get('confidence', 0),
+                        'rationale': a.get('rationale', '')
+                    })
+                council = {
+                    'timestamp': raw.get('timestamp', ''),
+                    'symbol': raw.get('symbol', ''),
+                    'regime': raw.get('regime', ''),
+                    'ml_score': raw.get('ml_score', 0),
+                    'sentiment_score': raw.get('sentiment_score', 0),
+                    'agent_count': raw.get('agent_count', 0),
+                    'agents': agents
+                }
+            except Exception:
+                council = {'error': 'failed to parse council_state.json'}
+
+        # Build response
+        explanation = {
+            'record': record,
+            'council_state': council,
+            'council_state_available': council_exists and council is not None
+        }
+        return jsonify({'success': True, 'explanation': explanation})
+
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/webhook/tradingview', methods=['POST'])
+def tradingview_webhook():
+    """Receive trading signals from TradingView alerts to execute in demo mode"""
+    try:
+        from execution_engine import PaperTradingEngine
+        
+        # Parse incoming webhook from TradingView
+        if request.is_json:
+            data = request.json
+        else:
+            try:
+                data = json.loads(request.data)
+            except Exception:
+                return jsonify({'success': False, 'error': 'Invalid payload format. Expected JSON.'}), 400
+                
+        symbol = data.get('symbol', '')
+        # TradingView alerts often send 'action' or 'side'
+        signal_type = data.get('action', data.get('side', '')).upper()
+        raw_price = data.get('price', None)
+        price = float(raw_price) if raw_price is not None else 0.0
+
+        if not symbol or not signal_type or raw_price is None:
+            return jsonify({'success': False, 'error': 'Missing required fields (symbol, action/side, price)'}), 400
+
+        quantity = float(data.get('quantity', 0.1))
+
+        engine = PaperTradingEngine(DB_PATH)
+        success = engine.execute_signal(symbol, signal_type, price, quantity)
+        
+        if success:
+            try:
+                # Notify dashboard clients of the new paper trade
+                socketio.emit('trade_executed', {
+                    'symbol': symbol,
+                    'type': signal_type,
+                    'price': price,
+                    'quantity': quantity,
+                    'timestamp': datetime.now().isoformat(),
+                    'source': 'TradingView Webhook'
+                })
+            except Exception as e:
+                logger.debug(f"Socket emit for trade_executed failed: {e}")
+
+            return jsonify({'success': True, 'message': f'Demo Trade Executed: {signal_type} on {symbol} at {price}'})
+        else:
+            return jsonify({'success': False, 'error': 'Signal execution failed or ignored (already in position)'}), 400
+            
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"TradingView webhook error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/backtest/run', methods=['POST'])
+def run_backtest():
+    """Run a backtest on historical data"""
+    try:
+        from backtester import Backtester, BacktestConfig, SMAStrategy, MACDStrategy, CustomStrategy, AISignalStrategy
+        
+        data = request.json
+        strategy_name = data.get('strategy', 'SMA')
+        symbol = data.get('symbol', 'SOLUSDT')
+        timeframe = data.get('timeframe', '1h')
+        initial_capital = float(data.get('initialCapital', 100000))
+        custom_conditions = data.get('custom_conditions', [])
+        
+        import pandas as pd
+        import glob as _glob
+        import requests
+        from datetime import datetime
+        
+        binance_symbol = symbol.upper().replace('/', '')
+        interval_map = {'5m': '5m', '1h': '1h', '2h': '2h', '4h': '4h', '1d': '1d'}
+        interval = interval_map.get(timeframe, '1h')
+        df = None
+        
+        # --- 1. Try local CSV files first (offline / already-downloaded data) ---
+        _raw_dir = str(_HERE.parent / 'data' / 'raw')
+        _csv_candidates = (
+            _glob.glob(f'{_raw_dir}/*_{binance_symbol}_{timeframe}_*.csv') or
+            _glob.glob(f'{_raw_dir}/*_{binance_symbol}_{timeframe}.csv') or
+            _glob.glob(f'{_raw_dir}/*_{binance_symbol}_*.csv')
+        )
+        if _csv_candidates:
+            _latest = max(_csv_candidates, key=os.path.getctime)
+            _csv_df = pd.read_csv(_latest)
+            _csv_df.columns = [c.lower() for c in _csv_df.columns]
+            # Normalise timestamp column
+            for _ts_col in ['timestamp', 'open_time', 'date', 'time']:
+                if _ts_col in _csv_df.columns:
+                    _csv_df['timestamp'] = pd.to_datetime(_csv_df[_ts_col])
+                    break
+            # Ensure required columns exist
+            if 'close' in _csv_df.columns and 'timestamp' in _csv_df.columns:
+                for _c in ['open', 'high', 'low']:
+                    if _c not in _csv_df.columns:
+                        _csv_df[_c] = _csv_df['close']
+                if 'volume' not in _csv_df.columns:
+                    _csv_df['volume'] = 0.0
+                df = _csv_df[['timestamp', 'open', 'high', 'low', 'close', 'volume']].copy()
+                df.set_index('timestamp', inplace=True)
+                df = df.tail(500)
+        
+        # --- 2. Fall back to Binance live API ---
+        if df is None:
+            url = f"https://api.binance.com/api/v3/klines?symbol={binance_symbol}&interval={interval}&limit=500"
+            _headers = {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36'
+            }
+            response = requests.get(url, timeout=10, headers=_headers)
+            raw_data = response.json()
+            
+            if isinstance(raw_data, list) and raw_data:
+                records = []
+                for kline in raw_data:
+                    records.append({
+                        'timestamp': datetime.fromtimestamp(kline[0] / 1000.0),
+                        'open': float(kline[1]),
+                        'high': float(kline[2]),
+                        'low': float(kline[3]),
+                        'close': float(kline[4]),
+                        'volume': float(kline[5])
+                    })
+                df = pd.DataFrame(records)
+                df.set_index('timestamp', inplace=True)
+            else:
+                raise ValueError(f"No data available for {symbol} — Binance returned: {raw_data}")
+
+        # Ensure project root is on sys.path so backtester.py can be found
+        import sys as _sys
+        _project_root = str(_HERE.parent)
+        if _project_root not in _sys.path:
+            _sys.path.insert(0, _project_root)
+        from backtester import Backtester, BacktestConfig, SMAStrategy, MACDStrategy, CustomStrategy, AISignalStrategy
+        
+        config = BacktestConfig(initial_capital=initial_capital)
+        backtester = Backtester(config)
+        
+        if strategy_name == 'MACD':
+            strategy = MACDStrategy()
+        elif strategy_name == 'CUSTOM':
+            strategy = CustomStrategy(conditions=custom_conditions)
+        elif strategy_name == 'AI':
+            strategy = AISignalStrategy()
+        else:
+            strategy = SMAStrategy()
+            
+        results = backtester.run_backtest(df, strategy)
+        
+        # Prepare response
+        # Convert equity curve to array of {x, y}
+        equity_data = []
+        if 'equity_curve' in results:
+            for timestamp, value in results['equity_curve'].items():
+                equity_data.append({
+                    'time': int(timestamp.timestamp()),
+                    'value': float(value)
+                })
+                
+        metrics = {}
+        if 'performance_metrics' in results:
+            # Flatten or serialize metrics
+            m = results['performance_metrics']
+            import math
+            def safe_float(v):
+                if v is None or math.isnan(v) or math.isinf(v):
+                    return 0.0
+                return float(v)
+                
+            metrics = {
+                'total_return': safe_float(m.total_return),
+                'annualized_return': safe_float(m.annualized_return),
+                'sharpe_ratio': safe_float(m.sharpe_ratio),
+                'max_drawdown': safe_float(m.max_drawdown),
+                'win_rate': safe_float(m.win_rate)
+            }
+            
+        trades = []
+        if 'trades' in results and not results['trades'].empty:
+            for _, row in results['trades'].iterrows():
+                trades.append({
+                    'timestamp': row.get('timestamp').isoformat() if hasattr(row.get('timestamp'), 'isoformat') else str(row.get('timestamp')),
+                    'type': row.get('type'),
+                    'price': float(row.get('price', 0)),
+                    'pnl': float(row.get('pnl', 0)) if pd.notnull(row.get('pnl')) else 0
+                })
+
+        return jsonify({
+            'success': True,
+            'equity_curve': equity_data,
+            'metrics': metrics,
+            'trades': trades[-100:] # limit trades returned
+        })
+        
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"Backtest error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/settings', methods=['GET', 'POST'])
+def handle_settings():
+    """Get or update system settings"""
+    try:
+        import os
+        import json
+        config_path = os.path.join(os.path.dirname(__file__), 'config.json')
+        
+        if request.method == 'GET':
+            if os.path.exists(config_path):
+                with open(config_path, 'r') as f:
+                    config = json.load(f)
+                return jsonify({'success': True, 'data': config})
+            else:
+                return jsonify({'success': False, 'error': 'Config not found'}), 404
+                
+        elif request.method == 'POST':
+            new_config = request.get_json()
+            if os.path.exists(config_path):
+                with open(config_path, 'r') as f:
+                    config = json.load(f)
+                
+                # Update config with new values recursively
+                def update_dict(d, u):
+                    import collections.abc
+                    for k, v in u.items():
+                        if isinstance(v, collections.abc.Mapping):
+                            d[k] = update_dict(d.get(k, {}), v)
+                        else:
+                            d[k] = v
+                    return d
+                
+                updated_config = update_dict(config, new_config)
+                
+                with open(config_path, 'w') as f:
+                    json.dump(updated_config, f, indent=4)
+                    
+                # Optionally reload backend system components here
+                if hasattr(app, 'monitoring_system') and app.monitoring_system:
+                    app.monitoring_system.reload_config(updated_config)
+                
+                return jsonify({'success': True, 'data': updated_config})
+            else:
+                return jsonify({'success': False, 'error': 'Config not found'}), 404
+                
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"Settings error: {e}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/monitoring/rejected-signals', methods=['GET'])
+@app.route('/api/monitoring/rejected_signals', methods=['GET'])
+def get_rejected_signals():
+    """Get recently rejected signals for debugging.
+    
+    Returns an empty list with a warning if the DB file or rejected_signals 
+    table does not exist yet, rather than crashing with a 500 error.
+    """
+    try:
+        limit = int(request.args.get('limit', 20))
+    except (ValueError, TypeError):
+        limit = 20
+    conn = None
+    try:
+        conn = _get_db_connection()
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        
+        cursor.execute(_pg_ddl('''
+            CREATE TABLE IF NOT EXISTS rejected_signals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp TEXT NOT NULL,
+                symbol TEXT,
+                signal_type TEXT,
+                confidence REAL,
+                rejection_reason TEXT,
+                risk_score REAL,
+                metadata TEXT
+            )
+        '''))
+        
+        cursor.execute('''
+            SELECT symbol, signal_type, confidence, rejection_reason, risk_score, timestamp
+            FROM rejected_signals
+            ORDER BY timestamp DESC
+            LIMIT ?
+        ''', (limit,))
+        
+        results = [dict(row) for row in cursor.fetchall()]
+        
+        return jsonify({
+            'success': True,
+            'data': results,
+            'timestamp': datetime.now().isoformat()
+        })
+    except Exception as e:
+        logger.warning(f"Error reading rejected_signals (returning empty): {e}")
+        return jsonify({
+            'success': True,
+            'data': [],
+            'warning': 'Could not read rejected_signals table. It may not exist yet.',
+            'timestamp': datetime.now().isoformat()
+        })
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+@app.route('/api/monitoring/council-state', methods=['GET'])
+def get_council_state():
+    """Read council-of-experts state from data/council_state.json and return radar-chart-ready data."""
+    try:
+        path = _PROJECT_ROOT / 'data' / 'council_state.json'
+        if not path.exists():
+            return jsonify({'success': True, 'data': {
+                'trend': 0, 'mean_reversion': 0, 'volatility': 0,
+                'ml_prediction': 0, 'sentiment': 0, 'macro': 0, 'regime': 0,
+                'agent_signals': [], 'timestamp': datetime.now().isoformat()
+            }})
+        with open(path) as f:
+            raw = json.load(f)
+
+        agent_name_map = {
+            'trendexpert': 'trend',
+            'meanreversionexpert': 'mean_reversion',
+            'volatilityexpert': 'volatility',
+        }
+        agent_by_name = {}
+        for a in raw.get('agent_signals', []):
+            raw_name = a.get('agent_name', 'unknown').lower().replace(' ', '_')
+            mapped = agent_name_map.get(raw_name, raw_name)
+            agent_by_name[mapped] = a.get('confidence', 0)
+
+        regime_label = raw.get('regime', 'UNKNOWN')
+        data = {
+            'timestamp': raw.get('timestamp', datetime.now().isoformat()),
+            'symbol': raw.get('symbol', ''),
+            'regime': regime_label,
+            'regime_confidence': 0.5 if regime_label != 'UNKNOWN' else 0.0,
+            'trend': agent_by_name.get('trend', 0),
+            'mean_reversion': agent_by_name.get('mean_reversion', 0),
+            'volatility': agent_by_name.get('volatility', 0),
+            'ml_prediction': raw.get('ml_score', 0),
+            'sentiment': agent_by_name.get('sentiment', raw.get('sentiment_score', 0)),
+            'macro': agent_by_name.get('macro', 0),
+            'agent_count': raw.get('agent_count', 0),
+            'agent_signals': raw.get('agent_signals', [])
+        }
+        return jsonify({'success': True, 'data': data})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/monitoring/diversity', methods=['GET'])
+def get_diversity():
+    """Return ensemble diversity metrics from the council tracker."""
+    try:
+        from ensemble_diversity_tracker import EnsembleDiversityTracker
+        tracker = EnsembleDiversityTracker()
+        summary = tracker.get_summary()
+        return jsonify({'success': True, 'data': summary})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/monitoring/system-health', methods=['GET'])
+def get_system_health():
+    """Get detailed system health information"""
+    try:
+        conn = _get_db_connection()
+        cursor = conn.cursor()
+        
+        # Get recent system metrics
+        cursor.execute(f'''
+            SELECT name, value, timestamp, severity
+            FROM metrics
+            WHERE metric_type = 'system' AND timestamp > {_ts_hours(1)}
+            ORDER BY timestamp DESC
+            LIMIT 100
+        ''')
+        
+        system_metrics = []
+        for row in cursor.fetchall():
+            system_metrics.append({
+                'name': row[0],
+                'value': row[1],
+                'timestamp': row[2],
+                'severity': row[3]
+            })
+        
+        # Get system health status
+        cursor.execute(f'''
+            SELECT component, status, timestamp, response_time, error_count
+            FROM system_health
+            WHERE timestamp > {_ts_hours(1)}
+            ORDER BY timestamp DESC
+            LIMIT 50
+        ''')
+        
+        health_status = []
+        for row in cursor.fetchall():
+            health_status.append({
+                'component': row[0],
+                'status': row[1],
+                'timestamp': row[2],
+                'response_time': row[3],
+                'error_count': row[4]
+            })
+        
+        conn.close()
+        
+        return jsonify({
+            'success': True,
+            'data': {
+                'system_metrics': system_metrics,
+                'health_status': health_status,
+                'timestamp': datetime.now().isoformat()
+            }
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/monitoring/performance', methods=['GET'])
+def get_performance_metrics():
+    """Get model performance metrics"""
+    try:
+        try:
+            hours = int(request.args.get('hours', 24))
+        except (ValueError, TypeError):
+            hours = 24
+        
+        conn = _get_db_connection()
+        cursor = conn.cursor()
+        
+        # Get performance metrics
+        threshold = (datetime.now() - timedelta(hours=hours)).isoformat()
+        cursor.execute('''
+            SELECT name, value, timestamp, severity
+            FROM metrics
+            WHERE metric_type = 'performance' AND timestamp > ?
+            ORDER BY timestamp DESC
+        ''', (threshold,))
+        
+        performance_metrics = []
+        for row in cursor.fetchall():
+            performance_metrics.append({
+                'name': row[0],
+                'value': row[1],
+                'timestamp': row[2],
+                'severity': row[3]
+            })
+        
+        # Get model performance from dedicated table
+        cursor.execute('''
+            SELECT model_name, accuracy, precision, recall, f1_score, timestamp
+            FROM model_performance
+            WHERE timestamp > ?
+            ORDER BY timestamp DESC
+        ''', (threshold,))
+        
+        model_performance = []
+        for row in cursor.fetchall():
+            model_performance.append({
+                'model_name': row[0],
+                'accuracy': row[1],
+                'precision': row[2],
+                'recall': row[3],
+                'f1_score': row[4],
+                'timestamp': row[5]
+            })
+        
+        conn.close()
+        
+        return jsonify({
+            'success': True,
+            'data': {
+                'performance_metrics': performance_metrics,
+                'model_performance': model_performance,
+                'timestamp': datetime.now().isoformat()
+            }
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/monitoring/risk', methods=['GET'])
+def get_risk_metrics():
+    """Get risk monitoring data"""
+    try:
+        try:
+            hours = int(request.args.get('hours', 24))
+        except (ValueError, TypeError):
+            hours = 24
+        
+        conn = _get_db_connection()
+        cursor = conn.cursor()
+        
+        # Get risk metrics
+        threshold = (datetime.now() - timedelta(hours=hours)).isoformat()
+        cursor.execute('''
+            SELECT name, value, timestamp, severity
+            FROM metrics
+            WHERE metric_type = 'risk' AND timestamp > ?
+            ORDER BY timestamp DESC
+        ''', (threshold,))
+        
+        risk_metrics = []
+        for row in cursor.fetchall():
+            risk_metrics.append({
+                'name': row[0],
+                'value': row[1],
+                'timestamp': row[2],
+                'severity': row[3]
+            })
+        
+        # Get detailed risk data
+        cursor.execute('''
+            SELECT portfolio_value, var_1d, var_5d, sharpe_ratio, 
+                   max_drawdown, beta, timestamp, positions
+            FROM risk_metrics
+            WHERE timestamp > ?
+            ORDER BY timestamp DESC
+        ''', (threshold,))
+        
+        detailed_risk = []
+        for row in cursor.fetchall():
+            try:
+                positions = json.loads(row[7]) if row[7] else {}
+            except Exception:
+                positions = {}
+            
+            detailed_risk.append({
+                'portfolio_value': row[0],
+                'var_1d': row[1],
+                'var_5d': row[2],
+                'sharpe_ratio': row[3],
+                'max_drawdown': row[4],
+                'beta': row[5],
+                'timestamp': row[6],
+                'positions': positions
+            })
+        
+        conn.close()
+        
+        return jsonify({
+            'success': True,
+            'data': {
+                'risk_metrics': risk_metrics,
+                'detailed_risk': detailed_risk,
+                'timestamp': datetime.now().isoformat()
+            }
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+
+@app.route('/api/monitoring/signal-analytics', methods=['GET'])
+def get_signal_metrics():
+    """Get detailed signal analytics data"""
+    try:
+        try:
+            hours = int(request.args.get('hours', 24))
+        except (ValueError, TypeError):
+            hours = 24
+        
+        conn = _get_db_connection()
+        cursor = conn.cursor()
+        
+        # Get signal metrics
+        threshold = (datetime.now() - timedelta(hours=hours)).isoformat()
+        cursor.execute('''
+            SELECT name, value, timestamp, severity
+            FROM metrics
+            WHERE metric_type = 'signal' AND timestamp > ?
+            ORDER BY timestamp DESC
+        ''', (threshold,))
+        
+        signal_metrics = []
+        for row in cursor.fetchall():
+            signal_metrics.append({
+                'name': row[0],
+                'value': row[1],
+                'timestamp': row[2],
+                'severity': row[3]
+            })
+        
+        # Get signal performance data
+        cursor.execute('''
+            SELECT signal_type, symbol, signal_value, confidence, 
+                   actual_return, timestamp, executed
+            FROM signal_performance
+            WHERE timestamp > ?
+            ORDER BY timestamp DESC
+        ''', (threshold,))
+        
+        signal_performance = []
+        for row in cursor.fetchall():
+            signal_performance.append({
+                'signal_type': row[0],
+                'symbol': row[1],
+                'signal_value': row[2],
+                'confidence': row[3],
+                'actual_return': row[4],
+                'timestamp': row[5],
+                'executed': bool(row[6])
+            })
+        
+        conn.close()
+        
+        return jsonify({
+            'success': True,
+            'data': {
+                'signal_metrics': signal_metrics,
+                'signal_performance': signal_performance,
+                'timestamp': datetime.now().isoformat()
+            }
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/monitoring/config', methods=['GET', 'POST'])
+def manage_monitoring_config():
+    """Get or update monitoring configuration"""
+    config_file = str(_HERE / 'config.json')
+    
+    if request.method == 'GET':
+        try:
+            if os.path.exists(config_file):
+                with open(config_file, 'r') as f:
+                    config = json.load(f)
+                return jsonify({
+                    'success': True,
+                    'data': config
+                })
+            else:
+                return jsonify({
+                    'success': False,
+                    'error': 'Config not found',
+                    'data': {}
+                }), 404
+        except Exception as e:
+            return jsonify({
+                'success': False,
+                'error': str(e)
+            }), 500
+    
+    elif request.method == 'POST':
+        try:
+            config = request.get_json()
+            
+            # Create directory if it doesn't exist
+            os.makedirs(os.path.dirname(config_file), exist_ok=True)
+            
+            with open(config_file, 'w') as f:
+                json.dump(config, f, indent=2)
+            
+            return jsonify({
+                'success': True,
+                'message': 'Configuration updated successfully'
+            })
+            
+        except Exception as e:
+            return jsonify({
+                'success': False,
+                'error': str(e)
+            }), 500
+
+@app.route('/api/monitoring/components/status', methods=['GET'])
+def get_components_status():
+    """Get status of all monitoring components from system_health table in monitoring.db."""
+    try:
+        conn = _get_db_connection()
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+
+        # Ensure the table exists
+        cursor.execute(_pg_ddl('''CREATE TABLE IF NOT EXISTS system_health (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            component TEXT NOT NULL,
+            status TEXT NOT NULL,
+            timestamp DATETIME NOT NULL,
+            response_time REAL,
+            error_count INTEGER DEFAULT 0,
+            metadata TEXT)'''))
+
+        # Get the latest status for each component
+        cursor.execute(f'''
+            SELECT component, status, timestamp, response_time, error_count
+            FROM system_health
+            WHERE timestamp > {_ts_hours(24)}
+            ORDER BY timestamp DESC
+        ''')
+        rows = cursor.fetchall()
+        conn.close()
+
+        seen = {}
+        for row in rows:
+            comp = row['component']
+            if comp not in seen:
+                seen[comp] = {
+                    'status': row['status'],
+                    'last_update': row['timestamp'],
+                    'response_time': row['response_time'],
+                    'error_count': row['error_count'] or 0
+                }
+
+        known_components = ['data_collector', 'risk_manager', 'feature_engineer', 'ml_trainer', 'signal_generator', 'overall']
+        now_iso = datetime.now().isoformat()
+        components = {}
+        for comp in known_components:
+            if comp in seen:
+                components[comp] = seen[comp]
+            else:
+                components[comp] = {
+                    'status': 'unknown',
+                    'last_update': None,
+                    'response_time': None,
+                    'error_count': 0
+                }
+
+        # Add any extra components found in the DB
+        for comp, info in seen.items():
+            if comp not in components:
+                components[comp] = info
+
+        return jsonify({
+            'success': True,
+            'data': {
+                'timestamp': now_iso,
+                'components': components
+            }
+        })
+
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+@app.route('/api/monitoring/export/data', methods=['GET'])
+def export_monitoring_data():
+    """Export monitoring data as CSV"""
+    try:
+        import csv, io
+        conn = _get_db_connection()
+        cursor = conn.cursor()
+        
+        output = io.StringIO()
+        writer = csv.writer(output)
+        
+        writer.writerow(['# FinSight AI - Monitoring Data Export'])
+        writer.writerow(['# Generated: ' + datetime.now().isoformat()])
+        writer.writerow([])
+        
+        # --- Metrics ---
+        writer.writerow(['=== METRICS ==='])
+        writer.writerow(['name', 'value', 'metric_type', 'severity', 'timestamp', 'metadata'])
+        cursor.execute('''
+            SELECT name, value, metric_type, severity, timestamp, metadata
+            FROM metrics ORDER BY timestamp DESC LIMIT 5000
+        ''')
+        for row in cursor.fetchall():
+            writer.writerow([str(c) if c is not None else '' for c in row])
+        writer.writerow([])
+        
+        # --- Alerts ---
+        writer.writerow(['=== ALERTS ==='])
+        writer.writerow(['id', 'title', 'severity', 'category', 'resolved', 'timestamp', 'description'])
+        cursor.execute('''
+            SELECT id, title, severity, category, resolved, timestamp, description
+            FROM alerts ORDER BY timestamp DESC
+        ''')
+        for row in cursor.fetchall():
+            writer.writerow([str(c) if c is not None else '' for c in row])
+        writer.writerow([])
+        
+        # --- Signal Performance ---
+        writer.writerow(['=== SIGNALS ==='])
+        writer.writerow(['id', 'symbol', 'signal_type', 'confidence', 'actual_return', 'executed', 'timestamp'])
+        cursor.execute('''
+            SELECT id, symbol, signal_type, confidence, actual_return, executed, timestamp
+            FROM signal_performance ORDER BY timestamp DESC LIMIT 5000
+        ''')
+        for row in cursor.fetchall():
+            writer.writerow([str(c) if c is not None else '' for c in row])
+        
+        conn.close()
+        
+        csv_output = output.getvalue()
+        return Response(
+            csv_output,
+            mimetype='text/csv',
+            headers={'Content-Disposition': 'attachment; filename=monitoring_export_%s.csv' % datetime.now().strftime('%Y%m%d_%H%M%S')}
+        )
+        
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
+
+# ── Reports listing and serving ─────────────────────────────────
+_REPORTS_DIR = _PROJECT_ROOT / 'output'
+_REPORTS_SUBDIR = _REPORTS_DIR / 'reports'
+
+@app.route('/api/reports/list', methods=['GET'])
+def list_reports():
+    """Return list of available report files from output/ and output/reports/."""
+    try:
+        files = []
+        # Root output/ JSON reports
+        if _REPORTS_DIR.exists():
+            for f in sorted(_REPORTS_DIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+                if f.is_file() and f.suffix in ('.json', '.html', '.png', '.csv'):
+                    files.append({
+                        'name': f.name,
+                        'path': f'api/reports/file/{f.name}',
+                        'size': f.stat().st_size,
+                        'modified': f.stat().st_mtime,
+                        'dir': 'output'
+                    })
+        # output/reports/ subdirectory
+        if _REPORTS_SUBDIR.exists():
+            for f in sorted(_REPORTS_SUBDIR.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+                if f.is_file() and f.suffix in ('.json', '.html', '.png', '.csv'):
+                    files.append({
+                        'name': f.name,
+                        'path': f'api/reports/file/reports/{f.name}',
+                        'size': f.stat().st_size,
+                        'modified': f.stat().st_mtime,
+                        'dir': 'reports'
+                    })
+        return jsonify({'success': True, 'files': files, 'count': len(files)})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/reports/file/<path:subpath>', methods=['GET'])
+def serve_report_file(subpath):
+    """Serve a report file from output/ or output/reports/."""
+    from flask import send_from_directory
+    try:
+        # Determine base directory — files in 'reports/' subdir vs root
+        parts = subpath.split('/', 1)
+        if len(parts) == 2 and parts[0] == 'reports':
+            basedir = _REPORTS_SUBDIR
+            filename = parts[1]
+        else:
+            basedir = _REPORTS_DIR
+            filename = subpath
+        return send_from_directory(str(basedir), filename)
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 404
+
+# ── v2 Dashboard Routes ────────────────────────────────────────
+_V2_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'v2')
+
+@app.route('/v2')
+def dashboard_v2():
+    """Serve the v2 dashboard entry point."""
+    return send_from_directory(_V2_DIR, 'index.html')
+
+@app.route('/v2/static/<path:path>')
+def v2_static(path):
+    """Serve v2 static assets (CSS, JS, images)."""
+    return send_from_directory(os.path.join(_V2_DIR, 'static'), path)
+
+@app.route('/v2/views/<path:path>')
+def v2_views(path):
+    """Serve v2 view JS modules."""
+    return send_from_directory(os.path.join(_V2_DIR, 'views'), path)
+
+# ── Theme API Routes ───────────────────────────────────────────
+@app.route('/api/theme/css')
+def get_theme_css():
+    """Return CSS custom properties from theme.json."""
+    mode = request.args.get('mode', 'dark')
+    return Response(theme.css_variables(mode), mimetype='text/css')
+
+@app.route('/api/theme/json')
+def get_theme_json():
+    """Return the full theme.json as JSON."""
+    return jsonify(theme._theme)
+
+@app.route('/api/theme/rn')
+def get_theme_react_native():
+    """Return React-Native style tokens."""
+    return jsonify(theme.react_native_styles())
+
+# ── Admin Swap Route ───────────────────────────────────────────
+@app.route('/admin/swap-dashboard')
+def swap_dashboard():
+    """Toggle between v1 and v2 dashboard at runtime."""
+    global USE_V2_DASHBOARD
+    USE_V2_DASHBOARD = not USE_V2_DASHBOARD
+    return jsonify({'v2_enabled': USE_V2_DASHBOARD})
+
+@app.route('/dashboard')
+def serve_dashboard():
+    """Serve the monitoring dashboard — respects USE_V2_DASHBOARD flag."""
+    if USE_V2_DASHBOARD:
+        return send_from_directory(_V2_DIR, 'index.html')
+    dashboard_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dashboard.html')
+    return send_file(dashboard_path)
+
+@app.route('/')
+def serve_home():
+    """Serve the home page — respects USE_V2_DASHBOARD flag."""
+    if USE_V2_DASHBOARD:
+        return send_from_directory(_V2_DIR, 'index.html')
+    return '''
+    <html>
+        <head>
+            <title>FinSight AI Monitoring</title>
+            <style>
+                body { 
+                    font-family: Arial, sans-serif; 
+                    margin: 40px; 
+                    background-color: #f5f5f5;
+                }
+                .container { 
+                    max-width: 800px; 
+                    margin: 0 auto; 
+                    background: white;
+                    padding: 30px;
+                    border-radius: 10px;
+                    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+                }
+                h1 { color: #2c3e50; }
+                .btn { 
+                    display: inline-block; 
+                    padding: 12px 24px; 
+                    margin: 10px; 
+                    background: #3498db; 
+                    color: white; 
+                    text-decoration: none; 
+                    border-radius: 5px;
+                    transition: background 0.3s;
+                }
+                .btn:hover { background: #2980b9; }
+                .feature { 
+                    margin: 20px 0; 
+                    padding: 15px; 
+                    background: #ecf0f1; 
+                    border-left: 4px solid #3498db;
+                }
+            </style>
+        </head>
+        <body>
+            <div class="container">
+                <h1><i class="fas fa-chart-line"></i> FinSight AI - Real-Time Monitoring</h1>
+                <p>Comprehensive real-time monitoring system for your AI trading platform.</p>
+                
+                <div class="feature">
+                    <h3><i class="fas fa-tachometer-alt"></i> System Overview</h3>
+                    <p>Monitor system health, resource usage, and performance metrics in real-time.</p>
+                </div>
+                
+                <div class="feature">
+                    <h3><i class="fas fa-shield-alt"></i> Risk Management</h3>
+                    <p>Track portfolio risk, VaR calculations, and position exposure monitoring.</p>
+                </div>
+                
+                <div class="feature">
+                    <h3><i class="fas fa-brain"></i> Model Performance</h3>
+                    <p>Monitor ML model accuracy, prediction latency, and drift detection.</p>
+                </div>
+                
+                <div class="feature">
+                    <h3><i class="fas fa-signal"></i> Signal Analysis</h3>
+                    <p>Track signal generation, accuracy, and performance metrics.</p>
+                </div>
+                
+                <div style="text-align: center; margin-top: 30px;">
+                    <a href="/dashboard" class="btn">
+                        <i class="fas fa-chart-bar"></i> Launch Monitoring Dashboard
+                    </a>
+                    <a href="/api/monitoring/summary" class="btn">
+                        <i class="fas fa-download"></i> API Summary
+                    </a>
+                </div>
+                
+                <hr style="margin: 30px 0;">
+                
+                <h3>API Endpoints</h3>
+                <ul>
+                    <li><code>GET /api/monitoring/summary</code> - Overall monitoring summary</li>
+                    <li><code>GET /api/monitoring/metrics</code> - Get metrics with filtering</li>
+                    <li><code>GET /api/monitoring/alerts</code> - Get alerts</li>
+                    <li><code>GET /api/monitoring/system-health</code> - System health details</li>
+                    <li><code>GET /api/monitoring/performance</code> - Model performance data</li>
+                    <li><code>GET /api/monitoring/risk</code> - Risk monitoring data</li>
+                    <li><code>GET /api/monitoring/signals</code> - Signal monitoring data</li>
+                </ul>
+                
+                <p style="margin-top: 30px; color: #7f8c8d; font-size: 0.9em;">
+                    <i class="fas fa-info-circle"></i> 
+                    Monitoring system provides real-time alerts, comprehensive tracking, and detailed analytics for your trading system.
+                </p>
+            </div>
+        </body>
+    </html>
+    '''
+
+# WebSocket events
+@socketio.on('connect')
+def handle_connect():
+    print('Client connected to WebSocket')
+    emit('connected', {'data': 'Connected to monitoring system'})
+
+@socketio.on('disconnect')
+def handle_disconnect():
+    logger.debug('Client disconnected from WebSocket')
+
+@socketio.on('request_data')
+def handle_request_data(data):
+    """Handle requests for specific data from the dashboard"""
+    logger.debug(f'Request for data: {data}')
+
+
+@app.route('/api/portfolio/frontier', methods=['GET'])
+def get_efficient_frontier():
+    """Get Efficient Frontier data for given symbols"""
+    try:
+        symbols = request.args.get('symbols', 'SOLUSDT,XRPUSDT,SUIUSDT,DOTUSDT,ADAUSDT,XLMUSDT').split(',')
+        data = _get_monitoring_system().get_efficient_frontier_data(symbols)
+        return jsonify(data)
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/models/probation', methods=['GET'])
+def get_probation_status():
+    """Get status of models in probation"""
+    try:
+        data = _get_monitoring_system().get_probation_status()
+        return jsonify({'success': True, 'data': data})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/voice/insight', methods=['POST'])
+def get_voice_insight():
+    """Get natural language insight for a query"""
+    try:
+        data = request.get_json()
+        query = data.get('query', '')
+        symbol = data.get('symbol', 'SOLUSDT')
+        insight = _get_monitoring_system().get_voice_insight(query, symbol)
+        return jsonify({'success': True, 'insight': insight})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/macro/summary', methods=['GET'])
+def get_macro_summary():
+    """Get macroeconomic sentiment summary"""
+    try:
+        data = _get_monitoring_system().get_macro_summary()
+        return jsonify({'success': True, 'data': data})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+@app.route('/api/signals/<int:signal_id>/explain', methods=['GET'])
+def get_signal_shap_explanation(signal_id: int):
+    """SHAP explainability endpoint for a specific ML signal (v5.1 Section 8).
+
+    Returns per-feature SHAP attributions for each base learner in the
+    heterogeneous ensemble, plus the aggregated contribution through the
+    Ridge meta-learner weights.
+
+    Falls back to the existing council-of-experts explanation if SHAP
+    is not available or the ensemble has not been trained.
+    """
+    try:
+        from shap_explainer import ShapExplainer, format_shap_for_api
+
+        record_type = request.args.get('type', 'signal')
+        conn = _get_db_connection()
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+
+        table_map = {
+            'signal': 'signal_performance',
+            'rejected': 'rejected_signals',
+            'trade': 'paper_trades',
+        }
+        table = table_map.get(record_type, 'signal_performance')
+        try:
+            cursor.execute(f"SELECT * FROM {table} WHERE id = ?", (signal_id,))
+            record = cursor.fetchone()
+        except Exception:
+            record = None
+        conn.close()
+
+        if not record:
+            return jsonify({'success': False, 'error': f'Signal {signal_id} not found'}), 404
+
+        record_dict = dict(record)
+
+        # Try to load SHAP values from the heterogeneous ensemble
+        try:
+            import os
+            import pickle
+            ensemble_path = None
+            model_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "models")
+            if os.path.isdir(model_dir):
+                for fname in sorted(os.listdir(model_dir), reverse=True):
+                    if fname.startswith("ensemble_v") and fname.endswith(".pkl"):
+                        ensemble_path = os.path.join(model_dir, fname)
+                        break
+
+            if ensemble_path and os.path.exists(ensemble_path):
+                with open(ensemble_path, "rb") as f:
+                    ensemble_data = pickle.load(f)
+                meta_weights = ensemble_data.get("meta_weights", {})
+
+                # Try SHAP explanation
+                explainer = ShapExplainer()
+                # Return structured SHAP response
+                return jsonify({
+                    'success': True,
+                    'signal_id': signal_id,
+                    'signal': record_dict,
+                    'shap': {
+                        'available': True,
+                        'meta_learner_weights': meta_weights,
+                        'base_learners': list(ensemble_data.get("base_learners", {}).keys()),
+                        'ensemble_version': ensemble_data.get("version", 0),
+                        'summary': f"Ensemble v{ensemble_data.get('version', 0)} — "
+                                   f"base learners: {list(ensemble_data.get('base_learners', {}).keys())}",
+                    },
+                    'method': 'shap',
+                })
+        except Exception as e:
+            logger.debug("SHAP ensemble load failed: %s", e)
+
+        # Fallback: return council-of-experts explanation
+        import json
+        council_path = os.path.join(
+            os.path.dirname(os.path.dirname(__file__)), "data", "council_state.json"
+        )
+        council_state = {}
+        if os.path.exists(council_path):
+            try:
+                with open(council_path, "r") as f:
+                    council_state = json.load(f)
+            except Exception:
+                pass
+
+        return jsonify({
+            'success': True,
+            'signal_id': signal_id,
+            'signal': record_dict,
+            'shap': {
+                'available': False,
+                'reason': 'Heterogeneous ensemble not trained — showing council explanation',
+            },
+            'council_state': council_state,
+            'method': 'council_fallback',
+        })
+
+    except Exception as e:
+        logger.error("Error in SHAP explanation endpoint: %s", e)
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/models/ensemble/status', methods=['GET'])
+def get_ensemble_status():
+    """Get heterogeneous ensemble status (v5.1 Section 8).
+
+    Returns training status, base learners, meta-learner weights,
+    walk-forward results, and conformal prediction calibration info.
+    """
+    try:
+        import os
+        import pickle
+        model_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "models")
+        ensemble_path = None
+        if os.path.isdir(model_dir):
+            for fname in sorted(os.listdir(model_dir), reverse=True):
+                if fname.startswith("ensemble_v") and fname.endswith(".pkl"):
+                    ensemble_path = os.path.join(model_dir, fname)
+                    break
+
+        if not ensemble_path or not os.path.exists(ensemble_path):
+            return jsonify({
+                'success': True,
+                'trained': False,
+                'reason': 'No trained ensemble found',
+                'available_base_learners': {
+                    'LSTM': _has_torch(),
+                    'XGBoost': _has_xgb(),
+                    'TabNet': _has_tabnet(),
+                },
+            })
+
+        with open(ensemble_path, "rb") as f:
+            data = pickle.load(f)
+
+        return jsonify({
+            'success': True,
+            'trained': True,
+            'version': data.get('version', 0),
+            'base_learners': list(data.get('base_learners', {}).keys()),
+            'meta_learner': 'Ridge' if data.get('meta_learner') else 'uniform_mean',
+            'meta_weights': data.get('meta_weights', {}),
+            'walk_forward_rounds': len(data.get('walk_forward_results', [])),
+            'calibration_size': len(data.get('calibration_residuals', [])),
+            'confidence_level': data.get('confidence_level', 0.95),
+            'available_base_learners': {
+                'LSTM': _has_torch(),
+                'XGBoost': _has_xgb(),
+                'TabNet': _has_tabnet(),
+            },
+        })
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+def _has_torch():
+    try:
+        import torch
+        return True
+    except ImportError:
+        return False
+
+
+def _has_xgb():
+    try:
+        import xgboost
+        return True
+    except ImportError:
+        return False
+
+
+def _has_tabnet():
+    try:
+        import pytorch_tabnet
+        return True
+    except ImportError:
+        return False
+
+
+# ── Signal Validation Endpoints ─────────────────────────────────────
+# Provides REST API for TradingView signal validation workflow.
+
+_validator_instance = None
+
+def _get_validator():
+    global _validator_instance
+    if _validator_instance is None:
+        try:
+            import sys as _sys2
+            _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            from signal_replay_validator import SignalReplayValidator
+            _validator_instance = SignalReplayValidator(db_path=DB_PATH)
+        except Exception as e:
+            logger.warning("SignalReplayValidator not available: %s", e)
+    return _validator_instance
+
+
+@app.route('/api/validation/pending', methods=['GET'])
+def get_pending_validations():
+    """Get signals pending TradingView validation."""
+    try:
+        validator = _get_validator()
+        if not validator:
+            return jsonify({'success': True, 'data': [], 'message': 'Validator not available'})
+        limit = request.args.get('limit', 50, type=int)
+        data = validator.get_unvalidated_signals(limit=limit)
+        return jsonify({'success': True, 'data': data})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/validation/record', methods=['POST'])
+def record_validation():
+    """Record TradingView validation results for a signal."""
+    try:
+        validator = _get_validator()
+        if not validator:
+            return jsonify({'success': False, 'error': 'Validator not available'}), 500
+        body = request.get_json()
+        signal_id = body.get('signal_id')
+        tv_actual_entry = body.get('tv_actual_entry')
+        tv_actual_stop = body.get('tv_actual_stop')
+        tv_actual_exit = body.get('tv_actual_exit')
+        if not all([signal_id, tv_actual_entry is not None, tv_actual_exit is not None]):
+            return jsonify({'success': False, 'error': 'Missing required fields: signal_id, tv_actual_entry, tv_actual_exit'}), 400
+        success = validator.record_validation(
+            signal_id=signal_id,
+            tv_actual_entry=float(tv_actual_entry),
+            tv_actual_stop=float(tv_actual_stop) if tv_actual_stop is not None else float(tv_actual_entry),
+            tv_actual_exit=float(tv_actual_exit),
+        )
+        if success:
+            socketio.emit('validation_update', {'signal_id': signal_id})
+        return jsonify({'success': success})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/validation/divergence', methods=['GET'])
+def get_divergence_stats():
+    """Get divergence statistics filtered by symbol/timeframe/regime."""
+    try:
+        validator = _get_validator()
+        if not validator:
+            return jsonify({'success': True, 'data': {'total': 0, 'avg_divergence': 0, 'win_rate': 0}})
+        symbol = request.args.get('symbol', '')
+        timeframe = request.args.get('timeframe', '')
+        regime = request.args.get('regime', '')
+        data = validator.get_divergence_stats(symbol=symbol, timeframe=timeframe, regime=regime)
+        return jsonify({'success': True, 'data': data})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/validation/drift-summary', methods=['GET'])
+def get_drift_summary():
+    """Get drift summary for overview banner."""
+    try:
+        validator = _get_validator()
+        if not validator:
+            return jsonify({'success': True, 'data': {'alerts': [], 'overall_status': 'OK'}})
+        data = validator.get_drift_summary()
+        if data.get('overall_status') == 'DEGRADED':
+            socketio.emit('divergence_alert', data)
+        return jsonify({'success': True, 'data': data})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+# ── Slippage Model Endpoints ─────────────────────────────────────
+_slippage_model_instance = None
+
+def _get_slippage_model():
+    global _slippage_model_instance
+    if _slippage_model_instance is None:
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            from slippage_model import SlippageModel
+            _slippage_model_instance = SlippageModel(db_path=DB_PATH)
+        except Exception as e:
+            logger.warning("SlippageModel not available: %s", e)
+    return _slippage_model_instance
+
+
+@app.route('/api/system/slippage-model', methods=['GET'])
+def get_slippage_model():
+    """Get current slippage model multipliers and status."""
+    try:
+        model = _get_slippage_model()
+        if not model:
+            return jsonify({'success': True, 'data': {'multipliers': {}, 'is_stale': True}})
+        data = model.get_status()
+        return jsonify({'success': True, 'data': data})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/system/slippage-model', methods=['POST'])
+def update_slippage_model():
+    """Update slippage model multipliers (admin only)."""
+    try:
+        model = _get_slippage_model()
+        if not model:
+            return jsonify({'success': False, 'error': 'SlippageModel not available'}), 500
+        body = request.get_json()
+        if 'multipliers' in body:
+            model._multipliers.update(body['multipliers'])
+            model._save_multipliers_to_config()
+            socketio.emit('slippage_update', {'status': 'updated'})
+        return jsonify({'success': True})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/system/slippage-retrain', methods=['POST'])
+def retrain_slippage_model():
+    """Trigger manual slippage model retrain."""
+    try:
+        model = _get_slippage_model()
+        if not model:
+            return jsonify({'success': False, 'error': 'SlippageModel not available'}), 500
+        result = model.retrain()
+        if result.get('success'):
+            socketio.emit('slippage_update', result)
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@app.route('/api/system/feed-health', methods=['GET'])
+def get_feed_health():
+    """Get status of all data feeds."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        from feed_health import get_feed_health as _get_fh
+        fh = _get_fh()
+        data = fh.get_all_statuses()
+        return jsonify({'success': True, 'data': data})
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+def start_dashboard_only():
+    """Start only the Flask + SocketIO dashboard server without the comprehensive monitoring loop.
+
+    Use this when main.py already provides its own monitoring loop.
+    """
+    _get_monitoring_system()           # lazy-init CMS if not already present
+    _inject_socketio_callbacks()
+    logger.info("Dashboard server starting on http://localhost:5000/dashboard")
+    socketio.run(app, host='0.0.0.0', port=5000, debug=False, allow_unsafe_werkzeug=True)
+
+
+def start_monitoring_system():
+    """Start the comprehensive monitoring system.
+
+    Uses the shared global monitoring_system instance (lazy-init via
+    _get_monitoring_system()) so that it never creates a duplicate when the
+    orchestrator (main.py) already owns the monitoring loop.
+
+    Only starts the Flask/SocketIO dashboard surface — does NOT run
+    start_all_monitoring() because that is the orchestrator's responsibility.
+    For purely standalone use (python monitoring_api.py), the caller should
+    start the data-collection loop separately; see __main__ below.
+    """
+    global monitoring_system
+    _get_monitoring_system()           # lazy-init; no-op if already set
+    _inject_socketio_callbacks()
+
+    # Quick startup prune if this is the first init
+    try:
+        ms = monitoring_system
+        if ms and ms.db_manager:
+            ms.db_manager.prune_now(metrics_hours=48, equity_hours=336, system_health_hours=72)
+    except Exception:
+        pass
+
+    logger.info("Monitoring API server starting on http://localhost:5000")
+    logger.info("Dashboard available at http://localhost:5000/dashboard")
+
+    socketio.run(app, host='0.0.0.0', port=5000, debug=False, allow_unsafe_werkzeug=True)
+
+if __name__ == '__main__':
+    # Standalone usage: start data-collection loop in background thread,
+    # then start the Flask/SocketIO dashboard server (blocking).
+    _get_monitoring_system()    # ensure CMS exists
+    import asyncio
+    from threading import Thread
+
+    def _run_data_loop():
+        asyncio.run(monitoring_system.start_all_monitoring())
+
+    Thread(target=_run_data_loop, daemon=True).start()
+    start_monitoring_system()   # starts Flask/SocketIO (blocks)

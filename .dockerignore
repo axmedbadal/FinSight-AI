@@ -1,0 +1,12 @@
+__pycache__
+*.pyc
+.pytest_cache
+.git
+.github
+data/
+logs/
+output/
+models/*.pkl
+*.egg-info
+.env
+.DS_Store

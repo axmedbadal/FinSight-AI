@@ -1,0 +1,38 @@
+services:
+  finsight-db:
+    image: timescale/timescaledb:latest-pg16
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: finsight
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-REDACTED}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d finsight"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  finsight:
+    build:
+      context: .
+      target: production
+    ports:
+      - "5000:5000"
+      - "5050:5050"
+    environment:
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-REDACTED}@finsight-db:5432/finsight
+      PYTHONPATH: /app
+    volumes:
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./logs:/app/logs
+    depends_on:
+      finsight-db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:

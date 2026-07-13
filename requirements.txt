@@ -1,0 +1,71 @@
+# Core Data Processing
+pandas>=2.3.0,<3.0.0
+numpy>=1.26.0,<2.4.0
+yfinance>=0.2.0
+aiohttp>=3.8.0,<4.0.0
+requests>=2.28.0,<3.0.0
+
+# Technical Analysis (talib-binary removed due to Python 3.12 compatibility issues)
+ta>=0.10.0,<0.11.0
+
+# Machine Learning & Deep Learning
+scikit-learn>=1.1.0,<1.4.0
+hmmlearn>=0.3.3
+scipy>=1.11.0
+# TensorFlow 2.15+ required for Python 3.12 support (uncomment when available)
+# tensorflow>=2.15.0
+torch>=2.0.0,<2.3.0
+torchvision>=0.17.0,<0.18.0
+pytest-asyncio
+transformers>=4.30.0,<4.35.0
+# Additional ML and NLP dependencies
+torchtext>=0.15.0
+tokenizers>=0.13.0
+datasets>=2.0.0
+accelerate>=0.20.0
+huggingface_hub>=0.23.0
+# Alternative ML frameworks for Python 3.12
+xgboost>=1.7.0
+lightgbm>=4.0.0
+# Heterogeneous ensemble: TabNet for tabular deep learning (v5.1 Section 8)
+pytorch-tabnet>=4.1.0
+# SHAP explainability for ML signals (v5.1 Section 8)
+shap>=0.44.0
+# Conformal prediction for calibrated confidence intervals (v5.1 Section 8)
+mapie>=0.7.0
+# Text processing utilities
+nltk>=3.8.0
+spacy>=3.5.0
+
+# Visualization
+matplotlib>=3.6.0,<3.8.0
+plotly>=5.14.0,<5.16.0
+
+# Web Scraping
+beautifulsoup4>=4.11.0,<4.12.0
+selenium>=4.10.0,<4.12.0
+requests-html>=0.10.0
+
+# Utilities
+python-dotenv>=1.0.0,<1.1.0
+tqdm>=4.64.0,<5.0.0
+loguru>=0.7.0,<0.8.0
+pydantic>=2.0.0,<2.3.0
+
+# Additional Trading Dependencies
+alpha-vantage>=2.3.0
+ccxt>=4.0.0,<4.2.0
+python-binance>=1.0.0
+websockets>=11.0.0,<12.0.0
+
+# Database (v5.1 Section 4: TimescaleDB migration)
+asyncpg>=0.29.0
+
+# Sentiment Providers (v5.1 Section 4: premium crypto-native providers)
+#gql[aiohttp]>=3.4.0  # GraphQL client for Santiment API
+tenacity>=8.2.0  # Retry/backoff for provider failover
+
+# Development & Testing (optional)
+jupyter>=1.0.0
+ipywidgets>=8.0.0
+aiofiles>=23.0.0
