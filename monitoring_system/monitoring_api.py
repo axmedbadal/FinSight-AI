@@ -38,7 +38,7 @@ sys.path.insert(0, str(_HERE.parent))
 from finsight_ai.core.theme_engine import theme
 
 # Feature flag: set FINSIGHT_V2=true to serve v2 dashboard at /
-USE_V2_DASHBOARD = os.environ.get('FINSIGHT_V2', 'true').lower() == 'true'
+USE_V2_DASHBOARD = os.environ.get('FINSIGHT_V2', 'false').lower() == 'true'
 
 # DB abstraction layer — routes through db_layer so backend is configurable
 # via DB_BACKEND env var. Default: SQLite. Set DB_BACKEND=timescaledb +
