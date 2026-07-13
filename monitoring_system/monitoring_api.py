@@ -38,7 +38,7 @@ sys.path.insert(0, str(_HERE.parent))
 from finsight_ai.core.theme_engine import theme
 
 # Feature flag: set FINSIGHT_V2=true to serve v2 dashboard at /
-USE_V2_DASHBOARD = os.environ.get('FINSIGHT_V2', 'false').lower() == 'true'
+USE_V2_DASHBOARD = os.environ.get('FINSIGHT_V2', 'true').lower() == 'true'
 
 # DB abstraction layer — routes through db_layer so backend is configurable
 # via DB_BACKEND env var. Default: SQLite. Set DB_BACKEND=timescaledb +
@@ -413,7 +413,7 @@ def resolve_alert(alert_id):
 
 @app.route('/api/monitoring/signals', methods=['GET'])
 def get_signals():
-    """Get recent trading signals"""
+    """Get recent trading signals (deduplicated, ordered by timestamp)."""
     try:
         try:
             limit = int(request.args.get('limit', 10))
@@ -423,9 +423,14 @@ def get_signals():
         conn = _get_db_connection()
         cursor = conn.cursor()
         
+        # Use a subquery to deduplicate by symbol+timestamp, keeping latest entry
         cursor.execute('''
             SELECT symbol, signal_type, confidence, actual_return, timestamp, executed, metadata
             FROM signal_performance
+            WHERE id IN (
+                SELECT MAX(id) FROM signal_performance
+                GROUP BY symbol, signal_type, timestamp
+            )
             ORDER BY timestamp DESC
             LIMIT ?
         ''', (limit,))
@@ -434,7 +439,13 @@ def get_signals():
         conn.close()
         
         signals = []
+        seen = set()
         for row in results:
+            meta = json.loads(row[6]) if row[6] else {}
+            sig_key = f"{row[0]}:{row[1]}:{row[4]}"
+            if sig_key in seen:
+                continue
+            seen.add(sig_key)
             signals.append({
                 'symbol': row[0],
                 'type': row[1],
@@ -442,7 +453,9 @@ def get_signals():
                 'return': row[3],
                 'timestamp': row[4],
                 'executed': bool(row[5]),
-                'metadata': json.loads(row[6]) if row[6] else {}
+                'metadata': meta,
+                'mtf_alignment': meta.get('mtf_alignment', {}),
+                'meta_prob_success': meta.get('meta_prob_success', meta.get('meta_label_prob')),
             })
             
         return jsonify({

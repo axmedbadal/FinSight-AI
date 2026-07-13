@@ -1,6 +1,6 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; overflow-y: hidden; }
 
 body {
   background: var(--background-primary);
@@ -9,6 +9,7 @@ body {
   font-size: var(--typography-size-body);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }
 
 .skip-link {
@@ -61,6 +62,7 @@ body {
 .main-area {
   flex: 1; margin-left: var(--layout-sidebarWidth);
   display: flex; flex-direction: column; min-height: 100vh;
+  overflow: hidden;
 }
 
 /* Header */
@@ -102,7 +104,7 @@ body {
 .socket-indicator.connected { background: var(--semantic-bullish); }
 
 /* Content area */
-#content { flex: 1; padding: var(--spacing-2xl); overflow-y: auto; }
+#content { flex: 1; padding: var(--spacing-2xl); overflow-y: auto; overflow-x: hidden; }
 
 /* Cards */
 .card {

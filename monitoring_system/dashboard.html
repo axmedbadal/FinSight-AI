@@ -919,7 +919,12 @@
 
         // ===== Socket.IO Connection =====
         function initSocket() {
-            socket = io({ transports: ['polling', 'websocket'] });
+            if (typeof io === 'undefined') {
+                document.getElementById('socket-status-text').textContent = 'Offline';
+                console.warn('Socket.IO not loaded — running in REST-only mode');
+                return;
+            }
+            socket = io({ transports: ['websocket', 'polling'], reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 2000 });
             socket.on('connect', () => {
                 document.getElementById('socket-indicator').classList.add('connected');
                 document.getElementById('socket-status-text').textContent = 'Connected';
@@ -927,6 +932,9 @@
             socket.on('disconnect', () => {
                 document.getElementById('socket-indicator').classList.remove('connected');
                 document.getElementById('socket-status-text').textContent = 'Disconnected';
+            });
+            socket.on('reconnect_attempt', (attempt) => {
+                document.getElementById('socket-status-text').textContent = 'Reconnecting... (' + attempt + ')';
             });
             socket.on('metric', (data) => {
                 if (data && data.data) handleMetricPush(data.data);
@@ -991,6 +999,7 @@
             document.getElementById('tab-' + tabId).setAttribute('aria-selected','true');
 
             // Load data for the tab
+            if (tabId === 'live') { loadRecentSignals(); loadKPIData(); loadPriceChart(); }
             if (tabId === 'trading') { loadTradeJournal(); loadActivePositions(); loadTradeHistory(); loadTradingStats(); }
             if (tabId === 'forensics') { loadRejectedSignals(); }
             if (tabId === 'intelligence') { loadPlotly().then(() => { loadCouncilState(); loadCorrelationHeatmap(); loadEnsembleStatus(); loadFrontier(); loadSHAP(); }); }
@@ -1133,7 +1142,15 @@
             fetch('/api/monitoring/signals?limit=20')
                 .then(r => r.json())
                 .then(data => {
-                    signalsData = data.signals || data.data || [];
+                    const raw = data.signals || data.data || [];
+                    // Deduplicate by symbol+type+timestamp
+                    const seen = new Set();
+                    signalsData = raw.filter(s => {
+                        const key = (s.symbol || '') + ':' + (s.signal_type || s.type || '') + ':' + (s.timestamp || '');
+                        if (seen.has(key)) return false;
+                        seen.add(key);
+                        return true;
+                    });
                     renderSignals(signalsData, 'signals-list-live');
                 })
                 .catch(() => {});
@@ -1149,10 +1166,22 @@
             signals.forEach(s => {
                 const dir = (s.signal_type || s.type || '').toUpperCase();
                 const dirClass = dir === 'BUY' ? 'signal-buy' : dir === 'SELL' ? 'signal-sell' : 'signal-neutral';
-                const mtfBadges = renderMTFBadges(s.metadata || {});
+                const mtfBadges = renderMTFBadges(s.metadata || s.mtf_alignment || {});
                 const metaConf = renderMetaLabelConf(s.metadata || s);
+                let tsStr = '--';
+                if (s.timestamp) {
+                    try {
+                        const d = new Date(s.timestamp);
+                        if (!isNaN(d.getTime())) {
+                            const pad = n => String(n).padStart(2, '0');
+                            tsStr = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+                        } else {
+                            tsStr = esc(String(s.timestamp).substring(11, 19));
+                        }
+                    } catch { tsStr = esc(String(s.timestamp).substring(11, 19)); }
+                }
                 html += '<tr style="cursor:pointer" onclick="showGenealogy(' + (s.id !== undefined ? s.id : 'null') + ')">' +
-                    '<td>' + esc((s.timestamp || '').substring(11,19)) + '</td>' +
+                    '<td style="font-family:monospace;font-size:0.75rem">' + tsStr + '</td>' +
                     '<td>' + esc(s.symbol || '') + '</td>' +
                     '<td class="' + dirClass + '">' + esc(dir) + '</td>' +
                     '<td>' + ((s.confidence || 0) * 100).toFixed(0) + '%</td>' +
@@ -1716,6 +1745,11 @@
                         width: document.getElementById('equity-chart').offsetWidth,
                         height: 250,
                         series: [{ label: 'Time' }, { label: 'Equity', stroke: 'var(--accent-green)', width: 2, fill: 'rgba(63,185,80,0.1)' }],
+                        axes: [
+                            { stroke: 'var(--border)', grid: { stroke: 'var(--border)' }, ticks: { stroke: 'var(--border)' } },
+                            { stroke: 'var(--border)', grid: { stroke: 'var(--border)' }, ticks: { stroke: 'var(--border)' },
+                              values: (u, vals) => vals.map(v => v != null ? '$' + Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 }) : '') },
+                        ],
                         scales: { x: { time: true } },
                     };
                     if (equityChart) equityChart.destroy();
@@ -1750,6 +1784,7 @@
             loadPriceChart();
             setTimeout(loadRecentSignals, 200);
             setTimeout(loadEquityChart, 400);
+            setTimeout(loadKPIData, 100);
 
             // Periodic refresh — pause when page is hidden
             const POLL_INTERVAL = 10000;
@@ -1759,6 +1794,7 @@
                 pollTimer = setTimeout(() => {
                     if (document.getElementById('content-live').classList.contains('active')) {
                         loadRecentSignals();
+                        loadKPIData();
                     }
                     schedulePoll();
                 }, POLL_INTERVAL);
@@ -1774,6 +1810,61 @@
                     schedulePoll();
                 }
             });
+        }
+
+        // ===== KPI Data Loading =====
+        function loadKPIData() {
+            // Load system health
+            fetch('/api/monitoring/components/status')
+                .then(r => r.json())
+                .then(data => {
+                    const comps = (data.data && data.data.components) || {};
+                    const overall = comps.overall || {};
+                    const status = overall.status || 'unknown';
+                    const el = document.getElementById('kpi-health');
+                    el.textContent = status.toUpperCase();
+                    el.className = 'kpi-value ' + (status === 'healthy' ? 'ok' : status === 'degraded' ? 'warn' : 'err');
+                })
+                .catch(() => {});
+            // Load win rate
+            fetch('/api/trading/winrate')
+                .then(r => r.json())
+                .then(data => {
+                    const el = document.getElementById('kpi-winrate');
+                    if (data.win_rate != null) el.textContent = (data.win_rate * 100).toFixed(0) + '%';
+                })
+                .catch(() => {});
+            // Load active positions count
+            fetch('/api/trading/positions')
+                .then(r => r.json())
+                .then(data => {
+                    const positions = data.data || [];
+                    document.getElementById('kpi-positions').textContent = positions.length;
+                })
+                .catch(() => {});
+            // Load alerts count
+            fetch('/api/monitoring/alerts?limit=50')
+                .then(r => r.json())
+                .then(data => {
+                    const alerts = data.data || [];
+                    document.getElementById('kpi-alerts').textContent = alerts.length;
+                })
+                .catch(() => {});
+            // Model accuracy
+            fetch('/api/monitoring/performance?hours=24')
+                .then(r => r.json())
+                .then(data => {
+                    const models = (data.data && data.data.model_performance) || [];
+                    if (models.length > 0) {
+                        const latest = models[0];
+                        document.getElementById('kpi-model').textContent = latest.accuracy != null ? (latest.accuracy * 100).toFixed(1) + '%' : '--';
+                    }
+                })
+                .catch(() => {});
+            // Data quality (placeholder)
+            document.getElementById('kpi-data-quality').textContent = 'OK';
+            document.getElementById('kpi-data-quality').className = 'kpi-value ok';
+            document.getElementById('kpi-last-update').textContent = new Date().toLocaleTimeString();
         }
 
         window.addEventListener('DOMContentLoaded', init);

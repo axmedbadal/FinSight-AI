@@ -10,11 +10,19 @@ export class DataBridge {
   connect() {
     return new Promise((resolve) => {
       try {
-        this.socket = io();
+        if (typeof io === 'undefined') {
+          console.warn('Socket.IO library not loaded — running in REST-only mode');
+          this._notifyStatus(false);
+          resolve();
+          return;
+        }
+        this.socket = io({ transports: ['websocket', 'polling'], reconnection: true, reconnectionAttempts: 10, reconnectionDelay: 2000 });
+        let resolved = false;
+        const safeResolve = () => { if (!resolved) { resolved = true; resolve(); } };
         this.socket.on('connect', () => {
           this.connected = true;
           this._notifyStatus(true);
-          resolve();
+          safeResolve();
         });
         this.socket.on('disconnect', () => {
           this.connected = false;
@@ -23,12 +31,14 @@ export class DataBridge {
         this.socket.on('connect_error', () => {
           this.connected = false;
           this._notifyStatus(false);
-          resolve();
+          safeResolve();
         });
         this.socket.on('metric', (data) => {
-          this.cache.set('metric:' + data.data.name, data.data);
-          this._notify('metric', data.data);
-          this._notify('metric:' + data.data.name, data.data);
+          if (data && data.data) {
+            this.cache.set('metric:' + data.data.name, data.data);
+            this._notify('metric', data.data);
+            this._notify('metric:' + data.data.name, data.data);
+          }
         });
         this.socket.on('alert', (data) => {
           this.cache.set('alert:' + data.id, data);
@@ -41,8 +51,10 @@ export class DataBridge {
         this.socket.on('connected', (data) => {
           this._notify('connected', data);
         });
+        setTimeout(safeResolve, 5000);
       } catch (e) {
         console.warn('Socket.IO failed:', e);
+        this._notifyStatus(false);
         resolve();
       }
     });
