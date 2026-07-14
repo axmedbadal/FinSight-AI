@@ -676,9 +676,9 @@ class SystemHealthMonitor(RealTimeMonitor):
         
         # Aggregate System Health
         overall_severity = "normal"
-        if cpu_percent > 95 or memory.percent > 95:
+        if cpu_percent > 99 or memory.percent > 95:
             overall_severity = "critical"
-        elif cpu_percent > 80 or memory.percent > 80:
+        elif cpu_percent > 90 or memory.percent > 90:
             overall_severity = "warning"
             
         self.log_metric(MonitoringMetric(

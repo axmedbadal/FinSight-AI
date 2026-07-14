@@ -1,1785 +1,1808 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
-    <meta name="description" content="FinSight AI ΓÇö Real-time crypto trading intelligence dashboard">
-    <meta name="theme-color" content="#0d1117">
-    <title>FinSight AI ΓÇö Trading Intelligence Dashboard</title>
-
-    <!-- Accessibility: skip link -->
-    <link rel="stylesheet" href="/static/css/bootstrap.min.css">
-
-    <!-- uPlot: WebGL-accelerated time-series charts (60 FPS) ΓÇö critical, load immediately -->
-    <script src="/static/js/uPlot.min.js"></script>
-    <link rel="stylesheet" href="/static/css/uPlot.min.css">
-
-    <!-- Socket.IO for real-time push ΓÇö critical, load immediately -->
-    <script src="/static/js/socket.io.min.js"></script>
-
-    <!-- Font Awesome: lazy loaded after initial render -->
-    <link rel="stylesheet" href="/static/css/all.min.css" media="print" onload="this.media='all'">
-
-    <style>
-        /* ========== CSS Reset + Design System ========== */
-        :root {
-            --bg-primary: #0d1117;
-            --bg-secondary: #161b22;
-            --bg-card: #1c2128;
-            --bg-hover: #262d36;
-            --border: #30363d;
-            --text-primary: #e6edf3;
-            --text-secondary: #8b949e;
-            --text-muted: #6e7681;
-            --accent-blue: #58a6ff;
-            --accent-green: #3fb950;
-            --accent-red: #f85149;
-            --accent-yellow: #d29922;
-            --accent-purple: #bc8cff;
-            --shadow: 0 2px 8px rgba(0,0,0,0.3);
-            --radius: 8px;
-            --transition: 150ms ease;
-        }
-
-        [data-theme="light"] {
-            --bg-primary: #ffffff;
-            --bg-secondary: #f6f8fa;
-            --bg-card: #ffffff;
-            --bg-hover: #f0f0f0;
-            --border: #d0d7de;
-            --text-primary: #1f2328;
-            --text-secondary: #656d76;
-            --text-muted: #8c959f;
-            --shadow: 0 2px 8px rgba(0,0,0,0.1);
-        }
-
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-
-        html { scroll-behavior: smooth; }
-
-        body {
-            background: var(--bg-primary);
-            color: var(--text-primary);
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            font-size: 14px;
-            line-height: 1.5;
-            -webkit-font-smoothing: antialiased;
-        }
-
-        /* ========== Skip Link (Accessibility) ========== */
-        .skip-link {
-            position: absolute;
-            top: -40px;
-            left: 0;
-            background: var(--accent-blue);
-            color: white;
-            padding: 8px 16px;
-            z-index: 1000;
-            border-radius: 0 0 var(--radius) 0;
-        }
-        .skip-link:focus { top: 0; }
-
-        /* ========== Header ========== */
-        .dashboard-header {
-            background: var(--bg-secondary);
-            border-bottom: 1px solid var(--border);
-            padding: 12px 20px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 12px;
-            position: sticky;
-            top: 0;
-            z-index: 100;
-        }
-
-        .dashboard-header h1 {
-            font-size: 1.25rem;
-            font-weight: 600;
-            color: var(--text-primary);
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .header-controls {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            flex-wrap: wrap;
-        }
-
-        /* ========== Asset Selector (6 pairs only, alphabetical) ========== */
-        .watchlist-pills {
-            display: flex;
-            gap: 4px;
-            flex-wrap: wrap;
-        }
-        .watchlist-pill {
-            padding: 4px 12px;
-            border-radius: 20px;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            cursor: pointer;
-            font-size: 0.8rem;
-            font-weight: 500;
-            color: var(--text-secondary);
-            transition: var(--transition);
-        }
-        .watchlist-pill:hover { background: var(--bg-hover); color: var(--text-primary); }
-        .watchlist-pill.active {
-            background: var(--accent-blue);
-            color: white;
-            border-color: var(--accent-blue);
-        }
-        .watchlist-pill:focus-visible {
-            outline: 2px solid var(--accent-blue);
-            outline-offset: 2px;
-        }
-
-        /* ========== Timeframe Toggles (5 TFs only) ========== */
-        .tf-group {
-            display: flex;
-            gap: 2px;
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 2px;
-        }
-        .tf-btn {
-            padding: 4px 10px;
-            border: none;
-            background: transparent;
-            color: var(--text-secondary);
-            font-size: 0.8rem;
-            cursor: pointer;
-            border-radius: 6px;
-            transition: var(--transition);
-        }
-        .tf-btn:hover { color: var(--text-primary); }
-        .tf-btn.active { background: var(--accent-blue); color: white; }
-        .tf-btn:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
-
-        /* ========== SocketIO Status ========== */
-        .socket-status {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            font-size: 0.8rem;
-            color: var(--text-secondary);
-        }
-        .socket-indicator {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: var(--accent-red);
-            transition: var(--transition);
-        }
-        .socket-indicator.connected { background: var(--accent-green); }
-
-        /* ========== Nav Tabs (8 tabs) ========== */
-        .nav-tabs-container {
-            background: var(--bg-secondary);
-            border-bottom: 1px solid var(--border);
-            padding: 0 20px;
-            overflow-x: auto;
-        }
-        .nav-tabs {
-            display: flex;
-            gap: 0;
-            list-style: none;
-            border: none;
-            flex-wrap: nowrap;
-        }
-        .nav-tab-btn {
-            padding: 10px 16px;
-            border: none;
-            background: transparent;
-            color: var(--text-secondary);
-            font-size: 0.85rem;
-            font-weight: 500;
-            cursor: pointer;
-            border-bottom: 2px solid transparent;
-            transition: var(--transition);
-            white-space: nowrap;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-        .nav-tab-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
-        .nav-tab-btn.active {
-            color: var(--accent-blue);
-            border-bottom-color: var(--accent-blue);
-        }
-        .nav-tab-btn:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
-
-        /* ========== Cards ========== */
-        .card {
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 16px;
-            margin-bottom: 16px;
-        }
-        .card-title {
-            font-size: 0.9rem;
-            font-weight: 600;
-            color: var(--text-secondary);
-            margin-bottom: 12px;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        /* ========== KPI Strip ========== */
-        .kpi-strip {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-            gap: 8px;
-            margin-bottom: 16px;
-        }
-        .kpi-item {
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 10px 12px;
-        }
-        .kpi-label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; }
-        .kpi-value { font-size: 1.1rem; font-weight: 600; color: var(--text-primary); }
-        .kpi-value.ok { color: var(--accent-green); }
-        .kpi-value.warn { color: var(--accent-yellow); }
-        .kpi-value.err { color: var(--accent-red); }
-
-        /* ========== Tables ========== */
-        .data-table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 0.82rem;
-        }
-        .data-table th {
-            text-align: left;
-            padding: 8px 10px;
-            color: var(--text-muted);
-            font-weight: 500;
-            border-bottom: 1px solid var(--border);
-            position: sticky;
-            top: 0;
-            background: var(--bg-card);
-        }
-        .data-table td {
-            padding: 8px 10px;
-            border-bottom: 1px solid var(--border);
-            color: var(--text-primary);
-        }
-        .data-table tr:hover td { background: var(--bg-hover); }
-
-        /* ========== Virtual Scrolling Container ========== */
-        .virtual-scroll-container {
-            max-height: 400px;
-            overflow-y: auto;
-        }
-        .virtual-scroll-container::-webkit-scrollbar { width: 6px; }
-        .virtual-scroll-container::-webkit-scrollbar-track { background: var(--bg-secondary); }
-        .virtual-scroll-container::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
-
-        /* ========== MTF Alignment Badges ========== */
-        .mtf-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 2px;
-            padding: 2px 6px;
-            border-radius: 4px;
-            font-size: 0.7rem;
-            font-weight: 600;
-            margin: 0 1px;
-        }
-        .mtf-badge.ok { background: rgba(63,185,80,0.15); color: var(--accent-green); }
-        .mtf-badge.fail { background: rgba(248,81,73,0.15); color: var(--accent-red); }
-        .mtf-badge.neutral { background: rgba(139,148,158,0.15); color: var(--text-secondary); }
-
-        /* ========== Meta-Labeler Confidence ========== */
-        .meta-conf {
-            display: inline-block;
-            padding: 2px 8px;
-            border-radius: 4px;
-            font-size: 0.75rem;
-            font-weight: 600;
-        }
-        .meta-conf.high { background: rgba(63,185,80,0.15); color: var(--accent-green); }
-        .meta-conf.medium { background: rgba(210,153,34,0.15); color: var(--accent-yellow); }
-        .meta-conf.low { background: rgba(248,81,73,0.15); color: var(--accent-red); }
-
-        /* ========== Signal Direction ========== */
-        .signal-buy { color: var(--accent-green); font-weight: 600; }
-        .signal-sell { color: var(--accent-red); font-weight: 600; }
-        .signal-neutral { color: var(--text-secondary); }
-
-        /* ========== uPlot Container ========== */
-        .uplot-container { width: 100%; }
-
-        /* ========== Genealogy Panel ========== */
-        .genealogy-step {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 6px 0;
-        }
-        .genealogy-arrow { color: var(--text-muted); font-size: 0.7rem; }
-        .genealogy-node {
-            background: var(--bg-secondary);
-            border: 1px solid var(--border);
-            border-radius: 4px;
-            padding: 4px 8px;
-            font-size: 0.75rem;
-        }
-
-        /* ========== SHAP Bar Chart ========== */
-        .shap-bar-container {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin: 4px 0;
-        }
-        .shap-bar-bg {
-            flex: 1;
-            height: 20px;
-            background: var(--bg-secondary);
-            border-radius: 4px;
-            position: relative;
-            overflow: hidden;
-        }
-        .shap-bar-fill {
-            height: 100%;
-            border-radius: 4px;
-            transition: width 300ms ease;
-        }
-        .shap-bar-fill.positive { background: var(--accent-green); }
-        .shap-bar-fill.negative { background: var(--accent-red); }
-        .shap-feature-name { width: 120px; font-size: 0.75rem; color: var(--text-secondary); }
-        .shap-value { width: 60px; text-align: right; font-size: 0.75rem; font-weight: 600; }
-
-        /* ========== Rejected Signal Forensics ========== */
-        .rejection-code {
-            display: inline-block;
-            padding: 2px 6px;
-            border-radius: 3px;
-            font-size: 0.7rem;
-            font-weight: 600;
-            background: rgba(248,81,73,0.1);
-            color: var(--accent-red);
-            border: 1px solid rgba(248,81,73,0.2);
-        }
-        .gate-detail {
-            font-size: 0.75rem;
-            color: var(--text-muted);
-            margin-top: 4px;
-            padding-left: 16px;
-        }
-
-        /* ========== Loading Spinner ========== */
-        .spinner {
-            display: inline-block;
-            width: 16px;
-            height: 16px;
-            border: 2px solid var(--border);
-            border-top-color: var(--accent-blue);
-            border-radius: 50%;
-            animation: spin 0.8s linear infinite;
-        }
-        @keyframes spin { to { transform: rotate(360deg); } }
-
-        /* ========== Empty State ========== */
-        .empty-state {
-            text-align: center;
-            padding: 40px 20px;
-            color: var(--text-muted);
-        }
-        .empty-state i { font-size: 2rem; margin-bottom: 8px; display: block; }
-
-        /* ========== Mobile Responsive ========== */
-        @media (max-width: 768px) {
-            .dashboard-header { padding: 8px 12px; }
-            .dashboard-header h1 { font-size: 1rem; }
-            .header-controls { width: 100%; justify-content: space-between; }
-            .watchlist-pills { gap: 2px; }
-            .watchlist-pill { padding: 3px 8px; font-size: 0.72rem; }
-            .kpi-strip { grid-template-columns: repeat(2, 1fr); }
-            .nav-tab-btn { padding: 8px 10px; font-size: 0.78rem; }
-            .card { padding: 12px; margin-bottom: 12px; }
-            .data-table { font-size: 0.75rem; }
-            .data-table th, .data-table td { padding: 6px; }
-        }
-
-        @media (max-width: 480px) {
-            .kpi-strip { grid-template-columns: 1fr 1fr; }
-            .nav-tab-btn span { display: none; }
-            .nav-tab-btn i { font-size: 1.1rem; }
-        }
-
-        /* ========== Theme Toggle ========== */
-        .theme-toggle {
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 4px 8px;
-            cursor: pointer;
-            color: var(--text-secondary);
-        }
-        .theme-toggle:hover { color: var(--text-primary); }
-
-        /* ========== Tab Content ========== */
-        .tab-content { padding: 16px 20px; }
-        .tab-pane { display: none; }
-        .tab-pane.active { display: block; }
-
-        /* ========== Form Controls ========== */
-        .form-control, .form-select {
-            background: var(--bg-secondary);
-            border: 1px solid var(--border);
-            color: var(--text-primary);
-            border-radius: 6px;
-            padding: 6px 10px;
-            font-size: 0.85rem;
-        }
-        .form-control:focus, .form-select:focus {
-            background: var(--bg-secondary);
-            border-color: var(--accent-blue);
-            color: var(--text-primary);
-            box-shadow: 0 0 0 2px rgba(88,166,255,0.2);
-        }
-
-        /* ========== Buttons ========== */
-        .btn-primary {
-            background: var(--accent-blue);
-            border: none;
-            color: white;
-            padding: 8px 16px;
-            border-radius: 6px;
-            cursor: pointer;
-            font-size: 0.85rem;
-            transition: var(--transition);
-        }
-        .btn-primary:hover { opacity: 0.9; }
-        .btn-primary:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
-
-        /* ========== Plotly Chart Container ========== */
-        .plotly-chart { width: 100%; min-height: 300px; }
-    </style>
-</head>
-<body>
-    <!-- Accessibility: Skip to main content -->
-    <a href="#main-content" class="skip-link">Skip to main content</a>
-
-    <!-- ========== Header ========== -->
-    <header class="dashboard-header" role="banner">
-        <h1><i class="fas fa-chart-line"></i> FinSight AI</h1>
-
-        <div class="header-controls">
-            <!-- Asset Selector: 6 pairs only, alphabetical -->
-            <nav aria-label="Asset selector" class="watchlist-pills" id="watchlist-pills" role="navigation">
-                <span class="watchlist-pill" data-symbol="ADAUSDT" onclick="switchSymbol('ADAUSDT')" tabindex="0" role="button" aria-label="Select ADAUSDT">ADA</span>
-                <span class="watchlist-pill" data-symbol="DOTUSDT" onclick="switchSymbol('DOTUSDT')" tabindex="0" role="button" aria-label="Select DOTUSDT">DOT</span>
-                <span class="watchlist-pill active" data-symbol="SOLUSDT" onclick="switchSymbol('SOLUSDT')" tabindex="0" role="button" aria-label="Select SOLUSDT">SOL</span>
-                <span class="watchlist-pill" data-symbol="SUIUSDT" onclick="switchSymbol('SUIUSDT')" tabindex="0" role="button" aria-label="Select SUIUSDT">SUI</span>
-                <span class="watchlist-pill" data-symbol="XLMUSDT" onclick="switchSymbol('XLMUSDT')" tabindex="0" role="button" aria-label="Select XLMUSDT">XLM</span>
-                <span class="watchlist-pill" data-symbol="XRPUSDT" onclick="switchSymbol('XRPUSDT')" tabindex="0" role="button" aria-label="Select XRPUSDT">XRP</span>
-            </nav>
-
-            <!-- Timeframe Toggles: 5 TFs only -->
-            <div class="tf-group" role="group" aria-label="Timeframe selector">
-                <button class="tf-btn" onclick="setTF('5m')" aria-label="5 minute timeframe">5m</button>
-                <button class="tf-btn" onclick="setTF('15m')" aria-label="15 minute timeframe">15m</button>
-                <button class="tf-btn active" onclick="setTF('1h')" aria-label="1 hour timeframe">1h</button>
-                <button class="tf-btn" onclick="setTF('4h')" aria-label="4 hour timeframe">4h</button>
-                <button class="tf-btn" onclick="setTF('1d')" aria-label="1 day timeframe">1d</button>
-            </div>
-
-            <!-- SocketIO Status -->
-            <div class="socket-status" role="status" aria-live="polite">
-                <span class="socket-indicator" id="socket-indicator"></span>
-                <span id="socket-status-text">Connecting...</span>
-            </div>
-
-            <!-- Theme Toggle -->
-            <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle light/dark theme">
-                <i class="fas fa-moon" id="theme-icon"></i>
-            </button>
-        </div>
-    </header>
-
-    <!-- ========== Nav Tabs (8 tabs per v5.1 Section 7) ========== -->
-    <nav class="nav-tabs-container" role="tablist" aria-label="Dashboard sections">
-        <ul class="nav-tabs" role="tablist">
-            <li role="presentation"><button class="nav-tab-btn active" id="tab-live" onclick="switchTab('live')" role="tab" aria-selected="true" aria-controls="content-live"><i class="fas fa-desktop"></i><span>Live Dashboard</span></button></li>
-            <li role="presentation"><button class="nav-tab-btn" id="tab-trading" onclick="switchTab('trading')" role="tab" aria-selected="false" aria-controls="content-trading"><i class="fas fa-exchange-alt"></i><span>Paper Trading</span></button></li>
-            <li role="presentation"><button class="nav-tab-btn" id="tab-forensics" onclick="switchTab('forensics')" role="tab" aria-selected="false" aria-controls="content-forensics"><i class="fas fa-search"></i><span>Signal Forensics</span></button></li>
-            <li role="presentation"><button class="nav-tab-btn" id="tab-backtest" onclick="switchTab('backtest')" role="tab" aria-selected="false" aria-controls="content-backtest"><i class="fas fa-history"></i><span>Backtesting Studio</span></button></li>
-            <li role="presentation"><button class="nav-tab-btn" id="tab-intelligence" onclick="switchTab('intelligence')" role="tab" aria-selected="false" aria-controls="content-intelligence"><i class="fas fa-rocket"></i><span>Intelligence Hub</span></button></li>
-            <li role="presentation"><button class="nav-tab-btn" id="tab-agents" onclick="switchTab('agents')" role="tab" aria-selected="false" aria-controls="content-agents"><i class="fas fa-users"></i><span>Agent Management</span></button></li>
-            <li role="presentation"><button class="nav-tab-btn" id="tab-settings" onclick="switchTab('settings')" role="tab" aria-selected="false" aria-controls="content-settings"><i class="fas fa-cog"></i><span>Settings</span></button></li>
-            <li role="presentation"><button class="nav-tab-btn" id="tab-reports" onclick="switchTab('reports')" role="tab" aria-selected="false" aria-controls="content-reports"><i class="fas fa-file-alt"></i><span>Reports</span></button></li>
-        </ul>
-    </nav>
-
-    <!-- ========== Main Content ========== -->
-    <main id="main-content" class="tab-content" role="main">
-
-        <!-- ===== Tab 1: Live Dashboard ===== -->
-        <div class="tab-pane active" id="content-live" role="tabpanel" aria-labelledby="tab-live">
-            <!-- KPI Strip -->
-            <div class="kpi-strip" role="region" aria-label="Key Performance Indicators">
-                <div class="kpi-item"><div class="kpi-label">System Health</div><div class="kpi-value" id="kpi-health">--</div></div>
-                <div class="kpi-item"><div class="kpi-label">Data Quality</div><div class="kpi-value" id="kpi-data-quality">--</div></div>
-                <div class="kpi-item"><div class="kpi-label">Model Accuracy</div><div class="kpi-value" id="kpi-model">--</div></div>
-                <div class="kpi-item"><div class="kpi-label">Active Alerts</div><div class="kpi-value" id="kpi-alerts">0</div></div>
-                <div class="kpi-item"><div class="kpi-label">Open Positions</div><div class="kpi-value" id="kpi-positions">0</div></div>
-                <div class="kpi-item"><div class="kpi-label">Win Rate</div><div class="kpi-value" id="kpi-winrate">--</div></div>
-                <div class="kpi-item"><div class="kpi-label">Last Update</div><div class="kpi-value" id="kpi-last-update" style="font-size:0.85rem">--</div></div>
-            </div>
-
-            <div class="row">
-                <div class="col-lg-8">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-chart-candlestick"></i> Price Chart ΓÇö <span id="current-symbol-display">SOLUSDT</span></div>
-                        <div id="price-chart" class="uplot-container" style="height:350px" role="img" aria-label="Price candlestick chart"></div>
-                    </div>
-                </div>
-                <div class="col-lg-4">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-tachometer-alt"></i> System Resources</div>
-                        <div id="resource-chart" class="uplot-container" style="height:160px" role="img" aria-label="System resource usage chart"></div>
-                    </div>
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-bell"></i> Recent Alerts</div>
-                        <div class="virtual-scroll-container" id="alerts-list" style="max-height:160px">
-                            <div class="empty-state"><i class="fas fa-bell-slash"></i>No alerts</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="row">
-                <div class="col-lg-6">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-signal"></i> Recent Signals</div>
-                        <div class="virtual-scroll-container" id="signals-list-live" style="max-height:250px">
-                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-lg-6">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-chart-area"></i> Equity Curve</div>
-                        <div id="equity-chart" class="uplot-container" style="height:250px" role="img" aria-label="Equity curve chart"></div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ===== Tab 2: Paper Trading ===== -->
-        <div class="tab-pane" id="content-trading" role="tabpanel" aria-labelledby="tab-trading">
-            <div class="kpi-strip">
-                <div class="kpi-item"><div class="kpi-label">Equity</div><div class="kpi-value" id="pt-equity">--</div></div>
-                <div class="kpi-item"><div class="kpi-label">Win Rate</div><div class="kpi-value" id="pt-winrate">--</div></div>
-                <div class="kpi-item"><div class="kpi-label">Sharpe</div><div class="kpi-value" id="pt-sharpe">--</div></div>
-                <div class="kpi-item"><div class="kpi-label">Max DD</div><div class="kpi-value" id="pt-maxdd">--</div></div>
-                <div class="kpi-item"><div class="kpi-label">Profit Factor</div><div class="kpi-value" id="pt-pf">--</div></div>
-            </div>
-
-            <div class="row">
-                <div class="col-lg-7">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-book"></i> Trade Journal</div>
-                        <div class="virtual-scroll-container" id="trade-journal" style="max-height:400px">
-                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-lg-5">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-layer-group"></i> Active Positions</div>
-                        <div class="virtual-scroll-container" id="active-positions" style="max-height:180px">
-                            <div class="empty-state"><i class="fas fa-inbox"></i>No open positions</div>
-                        </div>
-                    </div>
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-history"></i> Trade History</div>
-                        <div class="virtual-scroll-container" id="trade-history" style="max-height:180px">
-                            <div class="empty-state"><i class="fas fa-inbox"></i>No completed trades</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ===== Tab 3: Signal Forensics ===== -->
-        <div class="tab-pane" id="content-forensics" role="tabpanel" aria-labelledby="tab-forensics">
-            <div class="row">
-                <div class="col-lg-7">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-ban"></i> Rejected Signal Forensics</div>
-                        <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:10px">Signals rejected by the Signal Integrity Gate with reason codes and gate failure details.</p>
-                        <div class="virtual-scroll-container" id="rejected-forensics" style="max-height:450px">
-                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-lg-5">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-project-diagram"></i> Signal Genealogy</div>
-                        <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:10px">Trace a signal from raw data through features, agent votes, consensus, to execution.</p>
-                        <div id="signal-genealogy">
-                            <div class="empty-state"><i class="fas fa-mouse-pointer"></i>Select a signal to view genealogy</div>
-                        </div>
-                    </div>
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-list-ol"></i> Gate Failure Breakdown</div>
-                        <div id="gate-failure-breakdown">
-                            <div class="empty-state"><i class="fas fa-chart-pie"></i>No data</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ===== Tab 4: Backtesting Studio ===== -->
-        <div class="tab-pane" id="content-backtest" role="tabpanel" aria-labelledby="tab-backtest">
-            <div class="row">
-                <div class="col-lg-4">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-play"></i> Backtest Configuration</div>
-                        <form id="backtest-form" onsubmit="runBacktest(event)" role="form">
-                            <div class="mb-2">
-                                <label class="form-label" for="bt-symbol">Symbol</label>
-                                <select class="form-select" id="bt-symbol" aria-label="Backtest symbol">
-                                    <option value="ADAUSDT">ADA/USDT</option>
-                                    <option value="DOTUSDT">DOT/USDT</option>
-                                    <option value="SOLUSDT" selected>SOL/USDT</option>
-                                    <option value="SUIUSDT">SUI/USDT</option>
-                                    <option value="XLMUSDT">XLM/USDT</option>
-                                    <option value="XRPUSDT">XRP/USDT</option>
-                                </select>
-                            </div>
-                            <div class="mb-2">
-                                <label class="form-label" for="bt-timeframe">Timeframe</label>
-                                <select class="form-select" id="bt-timeframe" aria-label="Backtest timeframe">
-                                    <option value="5m">5 Minutes</option>
-                                    <option value="15m">15 Minutes</option>
-                                    <option value="1h" selected>1 Hour</option>
-                                    <option value="4h">4 Hours</option>
-                                    <option value="1d">1 Day</option>
-                                </select>
-                            </div>
-                            <div class="mb-2">
-                                <label class="form-label" for="bt-strategy">Strategy</label>
-                                <select class="form-select" id="bt-strategy" aria-label="Backtest strategy">
-                                    <option value="SMA">SMA Crossover</option>
-                                    <option value="MACD">MACD Momentum</option>
-                                    <option value="AI">AI Signal Strategy</option>
-                                </select>
-                            </div>
-                            <div class="mb-2">
-                                <label class="form-label" for="bt-capital">Initial Capital ($)</label>
-                                <input type="number" class="form-control" id="bt-capital" value="100000" aria-label="Initial capital">
-                            </div>
-                            <button type="submit" class="btn-primary w-100" id="bt-run-btn"><i class="fas fa-play me-1"></i>Run Backtest</button>
-                        </form>
-                    </div>
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-chart-bar"></i> Walk-Forward Validation</div>
-                        <div id="wf-validation-status">
-                            <div class="empty-state"><i class="fas fa-check-circle"></i>Run a backtest to see validation</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-lg-8">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-chart-line"></i> Backtest Results</div>
-                        <div id="bt-equity-chart" class="uplot-container" style="height:300px" role="img" aria-label="Backtest equity curve"></div>
-                    </div>
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-table"></i> Performance Metrics</div>
-                        <div id="bt-metrics">
-                            <div class="empty-state"><i class="fas fa-chart-bar"></i>Run a backtest to see metrics</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ===== Tab 5: Intelligence Hub ===== -->
-        <div class="tab-pane" id="content-intelligence" role="tabpanel" aria-labelledby="tab-intelligence">
-            <div class="row">
-                <div class="col-lg-6">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-radar"></i> Council Consensus Radar</div>
-                        <div id="radar-chart" class="plotly-chart" style="height:300px" role="img" aria-label="Council consensus radar chart"></div>
-                    </div>
-                </div>
-                <div class="col-lg-6">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-th"></i> Pair Correlation Heatmap (6├ù6)</div>
-                        <div id="correlation-heatmap" class="plotly-chart" style="height:300px" role="img" aria-label="6 by 6 pair correlation heatmap"></div>
-                    </div>
-                </div>
-            </div>
-            <div class="row">
-                <div class="col-lg-6">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-brain"></i> ML/DL Ensemble Status</div>
-                        <div id="ensemble-status">
-                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-lg-6">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-chart-scatter"></i> Efficient Frontier</div>
-                        <div id="frontier-chart" class="plotly-chart" style="height:300px" role="img" aria-label="Efficient frontier scatter plot"></div>
-                    </div>
-                </div>
-            </div>
-            <div class="row">
-                <div class="col-12">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-lightbulb"></i> SHAP Explainability</div>
-                        <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:10px">Per-feature SHAP attributions for the selected signal from the heterogeneous ensemble.</p>
-                        <div id="shap-display">
-                            <div class="empty-state"><i class="fas fa-mouse-pointer"></i>Select a signal to view SHAP values</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ===== Tab 6: Agent Management ===== -->
-        <div class="tab-pane" id="content-agents" role="tabpanel" aria-labelledby="tab-agents">
-            <div class="row">
-                <div class="col-lg-8">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-users"></i> Agent Performance</div>
-                        <div class="virtual-scroll-container" id="agent-performance" style="max-height:400px">
-                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-lg-4">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-toggle-on"></i> Auto-Disable Status</div>
-                        <div id="agent-disable-status">
-                            <div class="empty-state"><i class="fas fa-toggle-off"></i>No agents disabled</div>
-                        </div>
-                    </div>
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-shield-alt"></i> Walk-Forward Stability</div>
-                        <div id="wf-stability-status">
-                            <div class="empty-state"><i class="fas fa-check-shield"></i>No data</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ===== Tab 7: Settings ===== -->
-        <div class="tab-pane" id="content-settings" role="tabpanel" aria-labelledby="tab-settings">
-            <div class="row">
-                <div class="col-lg-6">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-sliders"></i> Trading Configuration</div>
-                        <form id="settings-form" onsubmit="saveSettings(event)" role="form">
-                            <div class="mb-2">
-                                <label class="form-label" for="set-risk">Risk Per Trade (%)</label>
-                                <input type="number" class="form-control" id="set-risk" step="0.1" aria-label="Risk per trade percent">
-                            </div>
-                            <div class="mb-2">
-                                <label class="form-label" for="set-kelly">Kelly Fraction</label>
-                                <input type="number" class="form-control" id="set-kelly" step="0.1" aria-label="Kelly fraction">
-                            </div>
-                            <div class="mb-2">
-                                <label class="form-label" for="set-cb-loss">Daily Loss Halt (%)</label>
-                                <input type="number" class="form-control" id="set-cb-loss" step="0.1" aria-label="Daily loss halt percent">
-                            </div>
-                            <div class="mb-2">
-                                <label class="form-label" for="set-cb-consec">Consecutive Losses Halt</label>
-                                <input type="number" class="form-control" id="set-cb-consec" aria-label="Consecutive losses halt">
-                            </div>
-                            <div class="mb-2">
-                                <label class="form-label" for="set-wf-rounds">Walk-Forward Rounds</label>
-                                <input type="number" class="form-control" id="set-wf-rounds" value="30" aria-label="Walk-forward rounds">
-                            </div>
-                            <button type="submit" class="btn-primary"><i class="fas fa-save me-1"></i>Save Settings</button>
-                        </form>
-                    </div>
-                </div>
-                <div class="col-lg-6">
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-database"></i> Database Status</div>
-                        <div id="db-status">
-                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
-                        </div>
-                    </div>
-                    <div class="card">
-                        <div class="card-title"><i class="fas fa-plug"></i> Sentiment Providers</div>
-                        <div id="provider-status">
-                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- ===== Tab 8: Reports ===== -->
-        <div class="tab-pane" id="content-reports" role="tabpanel" aria-labelledby="tab-reports">
-            <div class="card">
-                <div class="card-title"><i class="fas fa-file-alt"></i> Generated Reports</div>
-                <div class="virtual-scroll-container" id="reports-list" style="max-height:500px">
-                    <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
-                </div>
-            </div>
-        </div>
-
-    </main>
-
-    <!-- ========== Web Worker for heavy data processing ========== -->
-    <script id="data-worker-script" type="text/javascript">
-        // Web Worker: processes large datasets off the main thread
-        // Used for virtual scrolling calculations, correlation matrix computation, etc.
-        self.onmessage = function(e) {
-            var msg = e.data;
-            if (msg.type === 'computeCorrelation') {
-                var data = msg.data;
-                var n = data.length;
-                var labels = msg.labels;
-                var matrix = [];
-                for (var i = 0; i < n; i++) {
-                    matrix[i] = [];
-                    for (var j = 0; j < n; j++) {
-                        if (i === j) { matrix[i][j] = 1.0; continue; }
-                        var corr = computePearson(data[i], data[j]);
-                        matrix[i][j] = corr;
-                    }
-                }
-                self.postMessage({ type: 'correlationResult', matrix: matrix, labels: labels });
-            }
-            if (msg.type === 'virtualSlice') {
-                var items = msg.items, start = msg.start, end = msg.end;
-                self.postMessage({ type: 'sliceResult', items: items.slice(start, end), start: start, end: end });
-            }
-        };
-
-        function computePearson(a, b) {
-            var n = Math.min(a.length, b.length);
-            if (n < 2) return 0;
-            var sumA = 0, sumB = 0, sumAB = 0, sumA2 = 0, sumB2 = 0;
-            for (var i = 0; i < n; i++) {
-                sumA += a[i]; sumB += b[i]; sumAB += a[i]*b[i];
-                sumA2 += a[i]*a[i]; sumB2 += b[i]*b[i];
-            }
-            var num = n * sumAB - sumA * sumB;
-            var den = Math.sqrt((n*sumA2 - sumA*sumA) * (n*sumB2 - sumB*sumB));
-            return den === 0 ? 0 : num / den;
-        }
-    </script>
-
-    <!-- ========== Main Dashboard JavaScript ========== -->
-    <script>
-        // ===== Global State =====
-        const APPROVED_PAIRS = ["ADAUSDT", "DOTUSDT", "SOLUSDT", "SUIUSDT", "XLMUSDT", "XRPUSDT"];
-        const APPROVED_TFS = ["5m", "15m", "1h", "4h", "1d"];
-        const MTF_RULES = { "5m": ["15m","1h"], "15m": ["1h","4h"], "1h": ["4h","1d"], "4h": ["1d"], "1d": [] };
-        let currentSymbol = "SOLUSDT";
-        let currentTF = "1h";
-        let socket = null;
-        let priceChart = null;
-        let resourceChart = null;
-        let equityChart = null;
-        let radarChart = null;
-        let correlationChart = null;
-        let frontierChart = null;
-        let worker = null;
-        let metricsBuffer = [];
-        let signalsData = [];
-        let rejectedData = [];
-
-        // ===== XSS Sanitization =====
-        function esc(str) {
-            if (str === null || str === undefined) return '';
-            return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
-        }
-
-        // ===== Initialize Web Worker =====
-        function initWorker() {
-            const blob = new Blob([document.getElementById('data-worker-script').textContent], { type: 'application/javascript' });
-            worker = new Worker(URL.createObjectURL(blob));
-            worker.onmessage = function(e) {
-                if (e.data.type === 'correlationResult') updateCorrelationHeatmap(e.data.matrix, e.data.labels);
-            };
-        }
-
-        // ===== Socket.IO Connection =====
-        function initSocket() {
-            socket = io({ transports: ['polling', 'websocket'] });
-            socket.on('connect', () => {
-                document.getElementById('socket-indicator').classList.add('connected');
-                document.getElementById('socket-status-text').textContent = 'Connected';
-            });
-            socket.on('disconnect', () => {
-                document.getElementById('socket-indicator').classList.remove('connected');
-                document.getElementById('socket-status-text').textContent = 'Disconnected';
-            });
-            socket.on('metric', (data) => {
-                if (data && data.data) handleMetricPush(data.data);
-            });
-            socket.on('alert', (data) => handleAlertPush(data));
-            socket.on('trade_executed', (data) => {
-                loadTradeJournal(); loadActivePositions(); loadTradeHistory();
-            });
-        }
-
-        // ===== Metric Push Handler (throttled) =====
-        function handleMetricPush(metric) {
-            // Only buffer system metrics for the resource chart; skip market_data
-            if (metric.metric_type === 'market_data') return;
-
-            metricsBuffer.push(metric);
-            if (metricsBuffer.length > 500) metricsBuffer.splice(0, 50);  // batch splice vs O(n) shift
-            document.getElementById('kpi-last-update').textContent = new Date().toLocaleTimeString();
-
-            if (metric.metric_type === 'system') {
-                updateResourceChart(metric);
-            }
-            if (metric.name === 'system_health') {
-                const el = document.getElementById('kpi-health');
-                el.textContent = metric.value > 0.8 ? 'OK' : metric.value > 0.5 ? 'WARN' : 'ERR';
-                el.className = 'kpi-value ' + (metric.value > 0.8 ? 'ok' : metric.value > 0.5 ? 'warn' : 'err');
-            }
-        }
-
-        function handleAlertPush(alert) {
-            const list = document.getElementById('alerts-list');
-            if (list.querySelector('.empty-state')) list.innerHTML = '';
-            const div = document.createElement('div');
-            div.className = 'card';
-            div.style.marginBottom = '4px';
-            div.style.padding = '6px 10px';
-            div.innerHTML = '<strong>' + esc(alert.title || 'Alert') + '</strong><br><span style="font-size:0.75rem;color:var(--text-muted)">' + esc(alert.description || '') + '</span>';
-            list.prepend(div);
-            // Keep only last 20 alerts in view
-            while (list.children.length > 20) list.removeChild(list.lastChild);
-            document.getElementById('kpi-alerts').textContent = list.querySelectorAll('.card').length;
-        }
-
-        // ===== Tab Switching =====
-        let _plotlyLoaded = false;
-        function loadPlotly() {
-            if (_plotlyLoaded || typeof Plotly !== 'undefined') { _plotlyLoaded = true; return Promise.resolve(); }
-            return new Promise((resolve) => {
-                const s = document.createElement('script');
-                s.src = '/static/js/plotly.min.js';
-                s.onload = () => { _plotlyLoaded = true; resolve(); };
-                s.onerror = () => resolve();
-                document.head.appendChild(s);
-            });
-        }
-
-        function switchTab(tabId) {
-            document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
-            document.querySelectorAll('.nav-tab-btn').forEach(b => { b.classList.remove('active'); b.setAttribute('aria-selected','false'); });
-            document.getElementById('content-' + tabId).classList.add('active');
-            document.getElementById('tab-' + tabId).classList.add('active');
-            document.getElementById('tab-' + tabId).setAttribute('aria-selected','true');
-
-            // Load data for the tab
-            if (tabId === 'trading') { loadTradeJournal(); loadActivePositions(); loadTradeHistory(); loadTradingStats(); }
-            if (tabId === 'forensics') { loadRejectedSignals(); }
-            if (tabId === 'intelligence') { loadPlotly().then(() => { loadCouncilState(); loadCorrelationHeatmap(); loadEnsembleStatus(); loadFrontier(); loadSHAP(); }); }
-            if (tabId === 'agents') { loadAgentPerformance(); }
-            if (tabId === 'settings') { loadSettings(); loadDBStatus(); loadProviderStatus(); }
-            if (tabId === 'reports') { loadReports(); }
-        }
-
-        // ===== Symbol/TF Switching =====
-        function switchSymbol(symbol) {
-            if (!APPROVED_PAIRS.includes(symbol)) return;
-            currentSymbol = symbol;
-            document.querySelectorAll('.watchlist-pill').forEach(p => {
-                p.classList.toggle('active', p.dataset.symbol === symbol);
-            });
-            document.getElementById('current-symbol-display').textContent = symbol;
-            loadPriceChart();
-            loadRecentSignals();
-        }
-
-        function setTF(tf) {
-            if (!APPROVED_TFS.includes(tf)) return;
-            currentTF = tf;
-            document.querySelectorAll('.tf-btn').forEach(b => {
-                b.classList.toggle('active', b.textContent.trim() === tf);
-            });
-            loadPriceChart();
-        }
-
-        // ===== Theme Toggle =====
-        function toggleTheme() {
-            const isLight = document.documentElement.getAttribute('data-theme') === 'light';
-            document.documentElement.setAttribute('data-theme', isLight ? 'dark' : 'light');
-            document.getElementById('theme-icon').className = isLight ? 'fas fa-moon' : 'fas fa-sun';
-        }
-
-        // ===== uPlot Candlestick Chart =====
-        function _drawCandles(u) {
-            const ctx = u.ctx;
-            const xdata  = u.data[0];
-            const opens  = u.data[1];
-            const highs  = u.data[2];
-            const lows   = u.data[3];
-            const closes = u.data[4];
-            const i0 = u.data[0].length ? 0 : 0;
-            const i1 = xdata.length - 1;
-            if (i1 < 0) return;
-            const bodyW = Math.max(1, Math.min(10, u.bbox.width / Math.max(1, i1 - i0) * 0.5));
-            const bull = '#26a69a';
-            const bear = '#ef5350';
-            for (let i = 0; i <= i1; i++) {
-                const x  = u.valToPos(xdata[i], 'x', true);
-                const yO = u.valToPos(opens[i], 'y', true);
-                const yH = u.valToPos(highs[i], 'y', true);
-                const yL = u.valToPos(lows[i], 'y', true);
-                const yC = u.valToPos(closes[i], 'y', true);
-                if (isNaN(x) || isNaN(yO)) continue;
-                const bullish = closes[i] >= opens[i];
-                const col = bullish ? bull : bear;
-                ctx.beginPath();
-                ctx.strokeStyle = col;
-                ctx.lineWidth = 1;
-                ctx.moveTo(x + 0.5, yH);
-                ctx.lineTo(x + 0.5, yL);
-                ctx.stroke();
-                const top = Math.min(yO, yC);
-                const bot = Math.max(yO, yC);
-                const h   = Math.max(bot - top, 1);
-                ctx.beginPath();
-                ctx.fillStyle = col;
-                ctx.fillRect(x - bodyW / 2, top, bodyW, h);
-            }
-        }
-
-        function loadPriceChart() {
-            fetch('/api/market/data/' + currentSymbol + '?timeframe=' + currentTF)
-                .then(r => r.json())
-                .then(data => {
-                    const candles = data.data || data || [];
-                    if (!candles.length) return;
-                    const ts = candles.map(c => Math.floor(new Date(c.x).getTime() / 1000));
-                    const o = candles.map(c => c.o);
-                    const h = candles.map(c => c.h);
-                    const l = candles.map(c => c.l);
-                    const c = candles.map(c => c.c);
-                    const opts = {
-                        width: document.getElementById('price-chart').offsetWidth,
-                        height: 350,
-                        series: [
-                            { label: 'Time' },
-                            { label: 'Open',  show: false },
-                            { label: 'High',  show: false },
-                            { label: 'Low',   show: false },
-                            { label: 'Close', show: false },
-                        ],
-                        scales: { x: { time: true } },
-                        hooks: {
-                            drawSeries: [
-                                (u, sIdx) => { if (sIdx === 1) _drawCandles(u); }
-                            ]
-                        }
-                    };
-                    if (priceChart) priceChart.destroy();
-                    priceChart = new uPlot(opts, [ts, o, h, l, c], document.getElementById('price-chart'));
-                })
-                .catch(err => console.error('Price chart load failed:', err));
-        }
-
-        function updateResourceChart(metric) {
-            // Simplified: just track CPU and memory values over time
-            if (!resourceChart) {
-                const opts = {
-                    width: document.getElementById('resource-chart').offsetWidth,
-                    height: 160,
-                    series: [
-                        { label: 'Time' },
-                        { label: 'CPU %', stroke: 'var(--accent-blue)', width: 1.5 },
-                        { label: 'Mem %', stroke: 'var(--accent-purple)', width: 1.5 },
-                    ],
-                    scales: { x: { time: true }, y: { range: [0, 100] } },
-                };
-                resourceChart = new uPlot(opts, [[],[],[]], document.getElementById('resource-chart'));
-            }
-            // Append data point
-            const ts = Math.floor(Date.now() / 1000);
-            const cpu = metric.name === 'cpu_usage' ? metric.value : 0;
-            const mem = metric.name === 'memory_usage' ? metric.value : 0;
-            if (cpu > 0 || mem > 0) {
-                const data = resourceChart.data;
-                data[0].push(ts);
-                data[1].push(cpu);
-                data[2].push(mem);
-                if (data[0].length > 100) { data[0].shift(); data[1].shift(); data[2].shift(); }
-                resourceChart.setData(data);
-            }
-        }
-
-        // ===== Recent Signals with MTF Badges =====
-        function loadRecentSignals() {
-            fetch('/api/monitoring/signals?limit=20')
-                .then(r => r.json())
-                .then(data => {
-                    signalsData = data.signals || data.data || [];
-                    renderSignals(signalsData, 'signals-list-live');
-                })
-                .catch(() => {});
-        }
-
-        function renderSignals(signals, containerId) {
-            const container = document.getElementById(containerId);
-            if (!signals || !signals.length) {
-                container.innerHTML = '<div class="empty-state"><i class="fas fa-inbox"></i>No signals</div>';
-                return;
-            }
-            let html = '<table class="data-table"><thead><tr><th>Time</th><th>Symbol</th><th>Dir</th><th>Conf</th><th>MTF</th><th>Meta-Label</th></tr></thead><tbody>';
-            signals.forEach(s => {
-                const dir = (s.signal_type || s.type || '').toUpperCase();
-                const dirClass = dir === 'BUY' ? 'signal-buy' : dir === 'SELL' ? 'signal-sell' : 'signal-neutral';
-                const mtfBadges = renderMTFBadges(s.metadata || {});
-                const metaConf = renderMetaLabelConf(s.metadata || s);
-                html += '<tr style="cursor:pointer" onclick="showGenealogy(' + (s.id !== undefined ? s.id : 'null') + ')">' +
-                    '<td>' + esc((s.timestamp || '').substring(11,19)) + '</td>' +
-                    '<td>' + esc(s.symbol || '') + '</td>' +
-                    '<td class="' + dirClass + '">' + esc(dir) + '</td>' +
-                    '<td>' + ((s.confidence || 0) * 100).toFixed(0) + '%</td>' +
-                    '<td>' + mtfBadges + '</td>' +
-                    '<td>' + metaConf + '</td>' +
-                    '</tr>';
-            });
-            html += '</tbody></table>';
-            container.innerHTML = html;
-        }
-
-        // MTF Alignment Badges: Γ£à15m Γ£à1h Γ¥î4h
-        function renderMTFBadges(meta) {
-            const tfs = meta.mtf_alignment || meta.mtf || {};
-            if (!Object.keys(tfs).length) return '<span class="mtf-badge neutral">--</span>';
-            let html = '';
-            for (const tf of APPROVED_TFS) {
-                const status = tfs[tf];
-                if (status === undefined || status === null) continue;
-                const ok = status === true || status === 'aligned' || status === 1;
-                html += '<span class="mtf-badge ' + (ok ? 'ok' : 'fail') + '" title="MTF ' + tf + ' alignment">' + (ok ? 'Γ£ô' : 'Γ£ù') + tf + '</span>';
-            }
-            return html || '<span class="mtf-badge neutral">--</span>';
-        }
-
-        // Meta-Labeler Confidence: green >0.85, yellow 0.75-0.84, red <0.75
-        function renderMetaLabelConf(meta) {
-            const prob = meta.meta_prob_success || meta.meta_label_prob || meta.prob_success;
-            if (prob === undefined || prob === null) return '<span class="meta-conf low">--</span>';
-            const p = parseFloat(prob);
-            const cls = p > 0.85 ? 'high' : p >= 0.75 ? 'medium' : 'low';
-            return '<span class="meta-conf ' + cls + '" title="Meta-labeler probability of success">' + (p * 100).toFixed(0) + '%</span>';
-        }
-
-        // ===== Signal Genealogy =====
-        function showGenealogy(signalId) {
-            if (signalId === null || signalId === undefined) return;
-            fetch('/api/signals/' + signalId + '/explain')
-                .then(r => r.json())
-                .then(data => {
-                    const container = document.getElementById('signal-genealogy');
-                    if (!data.success) { container.innerHTML = '<div class="empty-state">No data</div>'; return; }
-                    const s = data.signal || {};
-                    let html = '<div style="font-size:0.8rem">';
-                    html += '<div class="genealogy-step"><span class="genealogy-node">Raw Data</span><span class="genealogy-arrow">ΓåÆ</span></div>';
-                    html += '<div class="genealogy-step"><span class="genealogy-node">Features (114 indicators)</span><span class="genealogy-arrow">ΓåÆ</span></div>';
-                    html += '<div class="genealogy-step"><span class="genealogy-node">Agent Votes</span><span class="genealogy-arrow">ΓåÆ</span></div>';
-                    if (data.council_state) {
-                        const agents = data.council_state.agent_signals || data.council_state.agents || [];
-                        agents.forEach(a => {
-                            html += '<div class="genealogy-step" style="padding-left:20px"><span class="genealogy-node">' + esc(a.agent_name || a.name) + ': ' + esc(a.direction || a.signal_type) + ' (' + ((a.confidence||0)*100).toFixed(0) + '%)</span></div>';
-                        });
-                    }
-                    html += '<div class="genealogy-step"><span class="genealogy-arrow">Γåô</span><span class="genealogy-node">Consensus</span><span class="genealogy-arrow">ΓåÆ</span></div>';
-                    html += '<div class="genealogy-step"><span class="genealogy-node">Signal Integrity Gate</span><span class="genealogy-arrow">ΓåÆ</span></div>';
-                    html += '<div class="genealogy-step"><span class="genealogy-node">Execution</span></div>';
-                    html += '</div>';
-
-                    // SHAP values
-                    if (data.shap && data.shap.available) {
-                        html += '<hr style="border-color:var(--border);margin:10px 0">';
-                        html += '<div style="font-size:0.8rem"><strong>SHAP Feature Attributions:</strong></div>';
-                        html += '<div id="shap-bars"></div>';
-                    }
-
-                    container.innerHTML = html;
-                })
-                .catch(() => {});
-        }
-
-        // ===== Trade Journal =====
-        function loadTradeJournal() {
-            fetch('/api/trading/journal?limit=100')
-                .then(r => r.json())
-                .then(data => {
-                    const items = data.journal || data.data || [];
-                    const container = document.getElementById('trade-journal');
-                    if (!items.length) { container.innerHTML = '<div class="empty-state"><i class="fas fa-inbox"></i>No journal entries</div>'; return; }
-                    let html = '<table class="data-table"><thead><tr><th>Time</th><th>Type</th><th>Symbol</th><th>Dir</th><th>Conf</th><th>Detail</th></tr></thead><tbody>';
-                    items.forEach(j => {
-                        const dir = (j.signal_type || j.type || '').toUpperCase();
-                        const dirClass = dir === 'BUY' ? 'signal-buy' : dir === 'SELL' ? 'signal-sell' : 'signal-neutral';
-                        const icon = j.entry_type === 'rejected' ? '<i class="fas fa-ban" style="color:var(--accent-red)"></i>' :
-                                     j.entry_type === 'trade' ? '<i class="fas fa-check" style="color:var(--accent-green)"></i>' :
-                                     '<i class="fas fa-signal" style="color:var(--accent-blue)"></i>';
-                        html += '<tr><td>' + esc((j.timestamp||'').substring(11,19)) + '</td><td>' + icon + '</td><td>' + esc(j.symbol||'') + '</td><td class="' + dirClass + '">' + esc(dir) + '</td><td>' + ((j.confidence||0)*100).toFixed(0) + '%</td><td style="font-size:0.75rem;color:var(--text-muted)">' + esc(j.rejection_reason || j.detail || '') + '</td></tr>';
-                    });
-                    html += '</tbody></table>';
-                    container.innerHTML = html;
-                })
-                .catch(() => {});
-        }
-
-        function loadActivePositions() {
-            fetch('/api/trading/positions')
-                .then(r => r.json())
-                .then(data => {
-                    const positions = data.positions || data.data || [];
-                    const container = document.getElementById('active-positions');
-                    if (!positions.length) { container.innerHTML = '<div class="empty-state"><i class="fas fa-inbox"></i>No open positions</div>'; return; }
-                    let html = '<table class="data-table"><thead><tr><th>Symbol</th><th>Side</th><th>Qty</th><th>Entry</th><th>PnL</th></tr></thead><tbody>';
-                    positions.forEach(p => {
-                        const pnl = p.unrealized_pnl || p.pnl || 0;
-                        const pnlClass = pnl >= 0 ? 'signal-buy' : 'signal-sell';
-                        html += '<tr><td>' + esc(p.symbol||'') + '</td><td>' + esc(p.position_type||p.side||'') + '</td><td>' + (p.quantity||0).toFixed(4) + '</td><td>$' + (p.entry_price||0).toFixed(2) + '</td><td class="' + pnlClass + '">' + (pnl>=0?'+':'') + pnl.toFixed(2) + '</td></tr>';
-                    });
-                    html += '</tbody></table>';
-                    container.innerHTML = html;
-                    document.getElementById('kpi-positions').textContent = positions.length;
-                })
-                .catch(() => {});
-        }
-
-        function loadTradeHistory() {
-            fetch('/api/trading/history?limit=50')
-                .then(r => r.json())
-                .then(data => {
-                    const trades = data.trades || data.data || [];
-                    const container = document.getElementById('trade-history');
-                    if (!trades.length) { container.innerHTML = '<div class="empty-state"><i class="fas fa-inbox"></i>No completed trades</div>'; return; }
-                    let html = '<table class="data-table"><thead><tr><th>Time</th><th>Symbol</th><th>PnL</th></tr></thead><tbody>';
-                    trades.forEach(t => {
-                        const pnl = t.realized_pnl || t.pnl || 0;
-                        html += '<tr><td>' + esc((t.timestamp||'').substring(0,16)) + '</td><td>' + esc(t.symbol||'') + '</td><td class="' + (pnl>=0?'signal-buy':'signal-sell') + '">' + (pnl>=0?'+':'') + pnl.toFixed(2) + '</td></tr>';
-                    });
-                    html += '</tbody></table>';
-                    container.innerHTML = html;
-                })
-                .catch(() => {});
-        }
-
-        function loadTradingStats() {
-            fetch('/api/trading/stats')
-                .then(r => r.json())
-                .then(data => {
-                    const s = data.stats || data.data || {};
-                    document.getElementById('pt-equity').textContent = '$' + (s.equity || s.portfolio_value || 100000).toFixed(0);
-                    document.getElementById('pt-sharpe').textContent = (s.sharpe_ratio || 0).toFixed(2);
-                    document.getElementById('pt-maxdd').textContent = ((s.max_drawdown || 0) * 100).toFixed(1) + '%';
-                    document.getElementById('kpi-winrate').textContent = ((s.win_rate || 0) * 100).toFixed(0) + '%';
-                    document.getElementById('pt-winrate').textContent = ((s.win_rate || 0) * 100).toFixed(0) + '%';
-                })
-                .catch(() => {});
-            fetch('/api/trading/profit_factor')
-                .then(r => r.json())
-                .then(data => {
-                    const pf = data.profit_factor || (data.data && data.data.profit_factor) || 0;
-                    document.getElementById('pt-pf').textContent = pf.toFixed(2);
-                })
-                .catch(() => {});
-        }
-
-        // ===== Rejected Signal Forensics =====
-        function loadRejectedSignals() {
-            fetch('/api/monitoring/rejected_signals?limit=50')
-                .then(r => r.json())
-                .then(data => {
-                    rejectedData = data.signals || data.data || [];
-                    const container = document.getElementById('rejected-forensics');
-                    if (!rejectedData.length) { container.innerHTML = '<div class="empty-state"><i class="fas fa-check-circle"></i>No rejected signals ΓÇö all signals passed the gate!</div>'; return; }
-                    let html = '<table class="data-table"><thead><tr><th>Time</th><th>Symbol</th><th>Dir</th><th>Reason Code</th><th>Gate Detail</th></tr></thead><tbody>';
-                    rejectedData.forEach(r => {
-                        const reason = r.rejection_reason || r.reason || 'UNKNOWN';
-                        const gate = r.gate_detail || r.metadata || {};
-                        let gateStr = '';
-                        if (gate.correlation) gateStr += 'Correlation: ' + gate.correlation.toFixed(2) + ' ';
-                        if (gate.volume_ratio) gateStr += 'VolRatio: ' + gate.volume_ratio.toFixed(2) + ' ';
-                        if (gate.mtf_alignment) gateStr += 'MTF: ' + JSON.stringify(gate.mtf_alignment);
-                        if (!gateStr && typeof gate === 'object') gateStr = Object.entries(gate).slice(0,3).map(([k,v]) => k + ': ' + v).join(', ');
-                        html += '<tr><td>' + esc((r.timestamp||'').substring(11,19)) + '</td><td>' + esc(r.symbol||'') + '</td><td>' + esc(r.signal_type||'') + '</td><td><span class="rejection-code">' + esc(reason) + '</span></td><td><div class="gate-detail">' + esc(gateStr) + '</div></td></tr>';
-                    });
-                    html += '</tbody></table>';
-                    container.innerHTML = html;
-
-                    // Gate failure breakdown
-                    renderGateBreakdown(rejectedData);
-                })
-                .catch(() => {});
-        }
-
-        function renderGateBreakdown(rejected) {
-            const counts = {};
-            rejected.forEach(r => {
-                const reason = r.rejection_reason || r.reason || 'UNKNOWN';
-                counts[reason] = (counts[reason] || 0) + 1;
-            });
-            const container = document.getElementById('gate-failure-breakdown');
-            let html = '<table class="data-table"><thead><tr><th>Gate</th><th>Count</th></tr></thead><tbody>';
-            Object.entries(counts).sort((a,b) => b[1]-a[1]).forEach(([gate, count]) => {
-                html += '<tr><td><span class="rejection-code">' + esc(gate) + '</span></td><td>' + count + '</td></tr>';
-            });
-            html += '</tbody></table>';
-            container.innerHTML = html;
-        }
-
-        // ===== Council Radar Chart (Plotly) =====
-        function loadCouncilState() {
-            fetch('/api/monitoring/council-state')
-                .then(r => r.json())
-                .then(data => {
-                    const state = data.council_state || data.data || {};
-                    const agents = state.agent_signals || state.agents || [];
-                    const categories = ['Trend', 'Mean Reversion', 'Volatility', 'ML', 'Sentiment', 'Macro', 'Seasonality'];
-                    const values = categories.map(cat => {
-                        const a = agents.find(ag => (ag.agent_name||ag.name||'').includes(cat)) || {};
-                        return (a.confidence || 0) * 100;
-                    });
-                    const trace = {
-                        type: 'scatterpolar',
-                        r: values.concat([values[0]]),
-                        theta: categories.concat([categories[0]]),
-                        fill: 'toself',
-                        fillcolor: 'rgba(88,166,255,0.2)',
-                        line: { color: 'var(--accent-blue)', width: 2 },
-                        name: 'Council',
-                    };
-                    const layout = {
-                        polar: { radialaxis: { range: [0, 100], tickfont: { size: 9 } } },
-                        paper_bgcolor: 'rgba(0,0,0,0)',
-                        plot_bgcolor: 'rgba(0,0,0,0)',
-                        font: { color: '#8b949e', size: 10 },
-                        margin: { l: 40, r: 40, t: 20, b: 20 },
-                    };
-                    Plotly.newPlot('radar-chart', [trace], layout, { responsive: true });
-                })
-                .catch(() => {});
-        }
-
-        // ===== Correlation Heatmap (6x6, Plotly) =====
-        function loadCorrelationHeatmap() {
-            // Fetch price data for all 6 pairs, compute correlation matrix
-            const promises = APPROVED_PAIRS.map(s =>
-                fetch('/api/market/data/' + s + '?timeframe=1d').then(r => r.json())
-            );
-            Promise.all(promises)
-                .then(results => {
-                    const priceSeries = results.map(r => {
-                        const candles = r.data || r || [];
-                        return candles.map(c => c.c);
-                    });
-                    // Send to Web Worker for correlation computation
-                    if (worker) {
-                        worker.postMessage({
-                            type: 'computeCorrelation',
-                            data: priceSeries,
-                            labels: APPROVED_PAIRS,
-                        });
-                    } else {
-                        // Fallback: compute on main thread
-                        const matrix = computeCorrelationMatrix(priceSeries);
-                        updateCorrelationHeatmap(matrix, APPROVED_PAIRS);
-                    }
-                })
-                .catch(() => {
-                    // Show identity matrix as placeholder
-                    const n = APPROVED_PAIRS.length;
-                    const matrix = Array(n).fill(0).map((_,i) => Array(n).fill(0).map((_,j) => i===j?1:0));
-                    updateCorrelationHeatmap(matrix, APPROVED_PAIRS);
-                });
-        }
-
-        function computeCorrelationMatrix(data) {
-            const n = data.length;
-            const matrix = [];
-            for (let i = 0; i < n; i++) {
-                matrix[i] = [];
-                for (let j = 0; j < n; j++) {
-                    if (i === j) { matrix[i][j] = 1.0; continue; }
-                    const a = data[i], b = data[j];
-                    const len = Math.min(a.length, b.length);
-                    if (len < 2) { matrix[i][j] = 0; continue; }
-                    let sA=0, sB=0, sAB=0, sA2=0, sB2=0;
-                    for (let k = 0; k < len; k++) { sA+=a[k]; sB+=b[k]; sAB+=a[k]*b[k]; sA2+=a[k]*a[k]; sB2+=b[k]*b[k]; }
-                    const num = len*sAB - sA*sB;
-                    const den = Math.sqrt((len*sA2-sA*sA)*(len*sB2-sB*sB));
-                    matrix[i][j] = den === 0 ? 0 : num / den;
-                }
-            }
-            return matrix;
-        }
-
-        function updateCorrelationHeatmap(matrix, labels) {
-            const trace = {
-                z: matrix,
-                x: labels,
-                y: labels,
-                type: 'heatmap',
-                colorscale: [[0,'#f85149'],[0.5,'#1c2128'],[1,'#3fb950']],
-                showscale: true,
-                text: matrix.map(row => row.map(v => v.toFixed(2))),
-                texttemplate: '%{text}',
-                textfont: { size: 10 },
-            };
-            const layout = {
-                paper_bgcolor: 'rgba(0,0,0,0)',
-                plot_bgcolor: 'rgba(0,0,0,0)',
-                font: { color: '#8b949e', size: 10 },
-                margin: { l: 60, r: 40, t: 10, b: 40 },
-            };
-            Plotly.newPlot('correlation-heatmap', [trace], layout, { responsive: true });
-        }
-
-        // ===== Ensemble Status =====
-        function loadEnsembleStatus() {
-            fetch('/api/models/ensemble/status')
-                .then(r => r.json())
-                .then(data => {
-                    const container = document.getElementById('ensemble-status');
-                    if (!data.trained) {
-                        container.innerHTML = '<div class="empty-state"><i class="fas fa-brain"></i>Ensemble not trained. Base learners available: LSTM=' + esc(data.available_base_learners?.LSTM) + ', XGBoost=' + esc(data.available_base_learners?.XGBoost) + ', TabNet=' + esc(data.available_base_learners?.TabNet) + '</div>';
-                        return;
-                    }
-                    let html = '<table class="data-table"><tbody>';
-                    html += '<tr><td>Version</td><td>v' + esc(data.version) + '</td></tr>';
-                    html += '<tr><td>Base Learners</td><td>' + esc((data.base_learners || []).join(', ')) + '</td></tr>';
-                    html += '<tr><td>Meta-Learner</td><td>' + esc(data.meta_learner || 'Ridge') + '</td></tr>';
-                    html += '<tr><td>Walk-Forward Rounds</td><td>' + esc(data.walk_forward_rounds) + '</td></tr>';
-                    html += '<tr><td>Calibration Size</td><td>' + esc(data.calibration_size) + ' samples</td></tr>';
-                    html += '<tr><td>Confidence Level</td><td>' + (data.confidence_level * 100) + '%</td></tr>';
-                    html += '</tbody></table>';
-                    if (data.meta_weights) {
-                        html += '<div style="margin-top:8px;font-size:0.8rem"><strong>Meta-Learner Weights:</strong><br>';
-                        Object.entries(data.meta_weights).forEach(([k,v]) => {
-                            html += esc(k) + ': ' + v.toFixed(4) + '<br>';
-                        });
-                        html += '</div>';
-                    }
-                    container.innerHTML = html;
-                })
-                .catch(() => {});
-        }
-
-        // ===== Efficient Frontier (Plotly) =====
-        function loadFrontier() {
-            fetch('/api/portfolio/frontier?symbols=' + APPROVED_PAIRS.join(','))
-                .then(r => r.json())
-                .then(data => {
-                    const points = data.frontier || data.data || [];
-                    if (!points.length) return;
-                    const trace = {
-                        x: points.map(p => p.volatility || p.std),
-                        y: points.map(p => p.return || p.mean),
-                        mode: 'markers',
-                        marker: { size: 6, color: points.map(p => p.sharpe || 0), colorscale: 'Viridis', showscale: true },
-                        type: 'scatter',
-                        name: 'Portfolio',
-                    };
-                    const layout = {
-                        xaxis: { title: 'Volatility' },
-                        yaxis: { title: 'Return' },
-                        paper_bgcolor: 'rgba(0,0,0,0)',
-                        plot_bgcolor: 'rgba(0,0,0,0)',
-                        font: { color: '#8b949e', size: 10 },
-                        margin: { l: 50, r: 40, t: 10, b: 40 },
-                    };
-                    Plotly.newPlot('frontier-chart', [trace], layout, { responsive: true });
-                })
-                .catch(() => {});
-        }
-
-        // ===== SHAP Display =====
-        function loadSHAP() {
-            // SHAP data is loaded per-signal via the genealogy panel
-            // This is a placeholder that explains the feature
-            const container = document.getElementById('shap-display');
-            container.innerHTML = '<div class="empty-state"><i class="fas fa-lightbulb"></i>Click a signal in the Signal Forensics tab to view SHAP feature attributions from the heterogeneous ensemble.</div>';
-        }
-
-        function renderSHAPValues(shapData) {
-            const container = document.getElementById('shap-display');
-            if (!shapData || !shapData.all_values) {
-                container.innerHTML = '<div class="empty-state"><i class="fas fa-lightbulb"></i>No SHAP values available</div>';
-                return;
-            }
-            const entries = Object.entries(shapData.all_values).sort((a,b) => Math.abs(b[1]) - Math.abs(a[1]));
-            let html = '';
-            entries.forEach(([feature, value]) => {
-                const pct = Math.abs(value) * 100;
-                const cls = value > 0 ? 'positive' : 'negative';
-                html += '<div class="shap-bar-container">';
-                html += '<span class="shap-feature-name">' + esc(feature) + '</span>';
-                html += '<div class="shap-bar-bg"><div class="shap-bar-fill ' + cls + '" style="width:' + pct + '%"></div></div>';
-                html += '<span class="shap-value">' + value.toFixed(4) + '</span>';
-                html += '</div>';
-            });
-            if (shapData.summary) {
-                html = '<div style="margin-bottom:8px;font-size:0.8rem;color:var(--text-secondary)"><strong>' + esc(shapData.summary) + '</strong></div>' + html;
-            }
-            container.innerHTML = html;
-        }
-
-        // ===== Agent Performance =====
-        function loadAgentPerformance() {
-            fetch('/api/monitoring/council-state')
-                .then(r => r.json())
-                .then(data => {
-                    const state = data.council_state || data.data || {};
-                    const agents = state.agent_signals || state.agents || [];
-                    const container = document.getElementById('agent-performance');
-                    if (!agents.length) { container.innerHTML = '<div class="empty-state"><i class="fas fa-users"></i>No agent data</div>'; return; }
-                    let html = '<table class="data-table"><thead><tr><th>Agent</th><th>Direction</th><th>Confidence</th><th>Status</th><th>Win Rate</th></tr></thead><tbody>';
-                    agents.forEach(a => {
-                        const dir = a.direction || a.signal_type || 'NEUTRAL';
-                        const dirClass = dir === 'BUY' ? 'signal-buy' : dir === 'SELL' ? 'signal-sell' : 'signal-neutral';
-                        const disabled = a.disabled || false;
-                        const wr = a.win_rate || 0;
-                        const wrClass = wr >= 0.68 ? 'ok' : 'err';
-                        html += '<tr><td>' + esc(a.agent_name || a.name) + '</td><td class="' + dirClass + '">' + esc(dir) + '</td><td>' + ((a.confidence||0)*100).toFixed(0) + '%</td><td>' + (disabled ? '<span style="color:var(--accent-red)">Disabled</span>' : '<span style="color:var(--accent-green)">Active</span>') + '</td><td class="' + wrClass + '">' + (wr*100).toFixed(0) + '%</td></tr>';
-                    });
-                    html += '</tbody></table>';
-                    container.innerHTML = html;
-                })
-                .catch(() => {});
-        }
-
-        // ===== Settings =====
-        function loadSettings() {
-            fetch('/api/settings')
-                .then(r => r.json())
-                .then(data => {
-                    const cfg = data.config || data.data || {};
-                    const rm = cfg.risk_management || {};
-                    const cb = cfg.circuit_breakers || {};
-                    const ml = cfg.meta_labeler || {};
-                    document.getElementById('set-risk').value = (rm.max_risk_per_trade_pct || 0.5) * 100;
-                    document.getElementById('set-kelly').value = rm.kelly_fraction || 0.5;
-                    document.getElementById('set-cb-loss').value = (cb.daily_loss_halt_pct || 3) * 100;
-                    document.getElementById('set-cb-consec').value = cb.consecutive_losses_halt || 5;
-                    document.getElementById('set-wf-rounds').value = ml.walk_forward_rounds || 30;
-                })
-                .catch(() => {});
-        }
-
-        function saveSettings(event) {
-            event.preventDefault();
-            const config = {
-                risk_management: {
-                    max_risk_per_trade_pct: parseFloat(document.getElementById('set-risk').value) / 100,
-                    kelly_fraction: parseFloat(document.getElementById('set-kelly').value),
-                },
-                circuit_breakers: {
-                    daily_loss_halt_pct: parseFloat(document.getElementById('set-cb-loss').value) / 100,
-                    consecutive_losses_halt: parseInt(document.getElementById('set-cb-consec').value),
-                },
-                meta_labeler: {
-                    walk_forward_rounds: parseInt(document.getElementById('set-wf-rounds').value),
-                },
-            };
-            fetch('/api/settings', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(config),
-            })
-                .then(r => r.json())
-                .then(data => alert('Settings saved!'))
-                .catch(err => alert('Failed to save: ' + err));
-        }
-
-        function loadDBStatus() {
-            const container = document.getElementById('db-status');
-            container.innerHTML = '<table class="data-table"><tbody>' +
-                '<tr><td>Backend</td><td>SQLite (TimescaleDB layer available)</td></tr>' +
-                '<tr><td>Connection Pool</td><td>asyncpg ready (install asyncpg to enable)</td></tr>' +
-                '<tr><td>Hypertables</td><td>11 tables defined</td></tr>' +
-                '</tbody></table>';
-        }
-
-        function loadProviderStatus() {
-            const container = document.getElementById('provider-status');
-            container.innerHTML = '<table class="data-table"><tbody>' +
-                '<tr><td>LunarCrush</td><td><span style="color:var(--text-muted)">Disabled (needs API key)</span></td></tr>' +
-                '<tr><td>Santiment</td><td><span style="color:var(--text-muted)">Disabled (needs API key)</span></td></tr>' +
-                '<tr><td>CryptoPanic</td><td><span style="color:var(--text-muted)">Disabled (needs auth token)</span></td></tr>' +
-                '</tbody></table>';
-        }
-
-        // ===== Reports =====
-        function loadReports() {
-            fetch('/api/reports/list')
-                .then(r => r.json())
-                .then(data => {
-                    const reports = data.files || data.data || [];
-                    const container = document.getElementById('reports-list');
-                    if (!reports.length) { container.innerHTML = '<div class="empty-state"><i class="fas fa-file"></i>No reports generated</div>'; return; }
-                    let html = '<table class="data-table"><thead><tr><th>Name</th><th>Size</th><th>Modified</th><th>Action</th></tr></thead><tbody>';
-                    reports.forEach(r => {
-                        html += '<tr><td>' + esc(r.name || '') + '</td><td>' + ((r.size||0)/1024).toFixed(1) + ' KB</td><td>' + esc((r.modified||'').substring(0,19)) + '</td><td><a href="/' + esc(r.path || r.name) + '" target="_blank" style="color:var(--accent-blue)">View</a></td></tr>';
-                    });
-                    html += '</tbody></table>';
-                    container.innerHTML = html;
-                })
-                .catch(() => {});
-        }
-
-        // ===== Backtest =====
-        function runBacktest(event) {
-            event.preventDefault();
-            const btn = document.getElementById('bt-run-btn');
-            btn.innerHTML = '<span class="spinner"></span> Running...';
-            btn.disabled = true;
-
-            const payload = {
-                strategy: document.getElementById('bt-strategy').value,
-                symbol: document.getElementById('bt-symbol').value,
-                timeframe: document.getElementById('bt-timeframe').value,
-                initialCapital: parseFloat(document.getElementById('bt-capital').value),
-            };
-
-            fetch('/api/backtest/run', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-            })
-                .then(r => r.json())
-                .then(data => {
-                    btn.innerHTML = '<i class="fas fa-play me-1"></i>Run Backtest';
-                    btn.disabled = false;
-
-                    const result = data.results || data.data || data;
-                    const metrics = result.metrics || result.performance_metrics || {};
-
-                    // Display metrics
-                    const mc = document.getElementById('bt-metrics');
-                    let mh = '<table class="data-table"><tbody>';
-                    if (metrics.total_return !== undefined) mh += '<tr><td>Total Return</td><td>' + (metrics.total_return * 100).toFixed(2) + '%</td></tr>';
-                    if (metrics.sharpe_ratio !== undefined) mh += '<tr><td>Sharpe Ratio</td><td>' + metrics.sharpe_ratio.toFixed(2) + '</td></tr>';
-                    if (metrics.max_drawdown !== undefined) mh += '<tr><td>Max Drawdown</td><td>' + (metrics.max_drawdown * 100).toFixed(2) + '%</td></tr>';
-                    if (metrics.win_rate !== undefined) mh += '<tr><td>Win Rate</td><td>' + (metrics.win_rate * 100).toFixed(1) + '%</td></tr>';
-                    mh += '</tbody></table>';
-                    mc.innerHTML = mh;
-
-                    // Walk-forward validation
-                    const wf = result.walk_forward_validation || {};
-                    const wfc = document.getElementById('wf-validation-status');
-                    if (wf.passed !== undefined) {
-                        wfc.innerHTML = '<div style="text-align:center;padding:10px">' +
-                            '<div class="kpi-value ' + (wf.passed ? 'ok' : 'err') + '" style="font-size:1.5rem">' + (wf.passed ? 'Γ£ô PASSED' : 'Γ£ù FAILED') + '</div>' +
-                            '<div style="font-size:0.8rem;color:var(--text-muted);margin-top:4px">' + esc(wf.reason || '') + '</div>' +
-                            '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px">Rounds: ' + (wf.num_rounds_configured || 30) + ' | Windows: ' + (wf.num_windows || 0) + '</div>' +
-                            '</div>';
-                    }
-                })
-                .catch(err => {
-                    btn.innerHTML = '<i class="fas fa-play me-1"></i>Run Backtest';
-                    btn.disabled = false;
-                    alert('Backtest failed: ' + err);
-                });
-        }
-
-        // ===== Equity Chart =====
-        function loadEquityChart() {
-            fetch('/api/trading/stats')
-                .then(r => r.json())
-                .then(data => {
-                    const stats = data.stats || data.data || {};
-                    const history = stats.equity_curve || [];
-                    if (!history.length) return;
-                    const ts = history.map(h => Math.floor(new Date(h.timestamp).getTime() / 1000));
-                    const vals = history.map(h => h.equity || h.value);
-                    const opts = {
-                        width: document.getElementById('equity-chart').offsetWidth,
-                        height: 250,
-                        series: [{ label: 'Time' }, { label: 'Equity', stroke: 'var(--accent-green)', width: 2, fill: 'rgba(63,185,80,0.1)' }],
-                        scales: { x: { time: true } },
-                    };
-                    if (equityChart) equityChart.destroy();
-                    equityChart = new uPlot(opts, [ts, vals], document.getElementById('equity-chart'));
-                })
-                .catch(() => {});
-        }
-
-        // ===== Keyboard Navigation (Accessibility) =====
-        document.addEventListener('keydown', (e) => {
-            // Arrow keys to switch tabs
-            if (e.target.classList.contains('nav-tab-btn') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
-                const tabs = Array.from(document.querySelectorAll('.nav-tab-btn'));
-                const current = tabs.indexOf(e.target);
-                const next = e.key === 'ArrowRight' ? (current + 1) % tabs.length : (current - 1 + tabs.length) % tabs.length;
-                tabs[next].focus();
-                tabs[next].click();
-            }
-            // Enter/Space on watchlist pill
-            if (e.target.classList.contains('watchlist-pill') && (e.key === 'Enter' || e.key === ' ')) {
-                e.preventDefault();
-                e.target.click();
-            }
-        });
-
-        // ===== Initialize =====
-        function init() {
-            initWorker();
-            initSocket();
-
-            // Stagger initial data loads to avoid request burst
-            loadPriceChart();
-            setTimeout(loadRecentSignals, 200);
-            setTimeout(loadEquityChart, 400);
-
-            // Periodic refresh ΓÇö pause when page is hidden
-            const POLL_INTERVAL = 10000;
-            let pollTimer = null;
-            function schedulePoll() {
-                if (pollTimer) clearTimeout(pollTimer);
-                pollTimer = setTimeout(() => {
-                    if (document.getElementById('content-live').classList.contains('active')) {
-                        loadRecentSignals();
-                    }
-                    schedulePoll();
-                }, POLL_INTERVAL);
-            }
-            schedulePoll();
-
-            // Pause/resume based on page visibility
-            document.addEventListener('visibilitychange', () => {
-                if (document.hidden && pollTimer) {
-                    clearTimeout(pollTimer);
-                    pollTimer = null;
-                } else if (!document.hidden && !pollTimer) {
-                    schedulePoll();
-                }
-            });
-        }
-
-        window.addEventListener('DOMContentLoaded', init);
-        window.addEventListener('resize', () => {
-            if (priceChart) priceChart.setSize({ width: document.getElementById('price-chart').offsetWidth, height: 350 });
-        });
-    </script>
-</body>
-</html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <meta name="description" content="FinSight AI ΓÇö Real-time crypto trading intelligence dashboard">
+    <meta name="theme-color" content="#0d1117">
+    <title>FinSight AI ΓÇö Trading Intelligence Dashboard</title>
+
+    <!-- Accessibility: skip link -->
+    <link rel="stylesheet" href="/static/css/bootstrap.min.css">
+
+    <!-- uPlot: WebGL-accelerated time-series charts (60 FPS) ΓÇö critical, load immediately -->
+    <script src="/static/js/uPlot.min.js"></script>
+    <link rel="stylesheet" href="/static/css/uPlot.min.css">
+
+    <!-- Socket.IO for real-time push ΓÇö critical, load immediately -->
+    <script src="/static/js/socket.io.min.js"></script>
+
+    <!-- Font Awesome: lazy loaded after initial render -->
+    <link rel="stylesheet" href="/static/css/all.min.css" media="print" onload="this.media='all'">
+
+    <style>
+        /* ========== CSS Reset + Design System ========== */
+        :root {
+            --bg-primary: #0d1117;
+            --bg-secondary: #161b22;
+            --bg-card: #1c2128;
+            --bg-hover: #262d36;
+            --border: #30363d;
+            --text-primary: #e6edf3;
+            --text-secondary: #8b949e;
+            --text-muted: #6e7681;
+            --accent-blue: #58a6ff;
+            --accent-green: #3fb950;
+            --accent-red: #f85149;
+            --accent-yellow: #d29922;
+            --accent-purple: #bc8cff;
+            --shadow: 0 2px 8px rgba(0,0,0,0.3);
+            --radius: 8px;
+            --transition: 150ms ease;
+        }
+
+        [data-theme="light"] {
+            --bg-primary: #ffffff;
+            --bg-secondary: #f6f8fa;
+            --bg-card: #ffffff;
+            --bg-hover: #f0f0f0;
+            --border: #d0d7de;
+            --text-primary: #1f2328;
+            --text-secondary: #656d76;
+            --text-muted: #8c959f;
+            --shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        html { scroll-behavior: smooth; overflow-x: hidden; }
+
+        body {
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            font-size: 14px;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* ========== Skip Link (Accessibility) ========== */
+        .skip-link {
+            position: absolute;
+            top: -40px;
+            left: 0;
+            background: var(--accent-blue);
+            color: white;
+            padding: 8px 16px;
+            z-index: 1000;
+            border-radius: 0 0 var(--radius) 0;
+        }
+        .skip-link:focus { top: 0; }
+
+        /* ========== Header ========== */
+        .dashboard-header {
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            padding: 12px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .dashboard-header h1 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .header-controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        /* ========== Asset Selector (6 pairs only, alphabetical) ========== */
+        .watchlist-pills {
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+        }
+        .watchlist-pill {
+            padding: 4px 12px;
+            border-radius: 20px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            cursor: pointer;
+            font-size: 0.8rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            transition: var(--transition);
+        }
+        .watchlist-pill:hover { background: var(--bg-hover); color: var(--text-primary); }
+        .watchlist-pill.active {
+            background: var(--accent-blue);
+            color: white;
+            border-color: var(--accent-blue);
+        }
+        .watchlist-pill:focus-visible {
+            outline: 2px solid var(--accent-blue);
+            outline-offset: 2px;
+        }
+
+        /* ========== Timeframe Toggles (5 TFs only) ========== */
+        .tf-group {
+            display: flex;
+            gap: 2px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 2px;
+        }
+        .tf-btn {
+            padding: 4px 10px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 0.8rem;
+            cursor: pointer;
+            border-radius: 6px;
+            transition: var(--transition);
+        }
+        .tf-btn:hover { color: var(--text-primary); }
+        .tf-btn.active { background: var(--accent-blue); color: white; }
+        .tf-btn:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+
+        /* ========== SocketIO Status ========== */
+        .socket-status {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+        .socket-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent-red);
+            transition: var(--transition);
+        }
+        .socket-indicator.connected { background: var(--accent-green); }
+
+        /* ========== Nav Tabs (8 tabs) ========== */
+        .nav-tabs-container {
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            padding: 0 20px;
+            overflow-x: auto;
+        }
+        .nav-tabs {
+            display: flex;
+            gap: 0;
+            list-style: none;
+            border: none;
+            flex-wrap: nowrap;
+        }
+        .nav-tab-btn {
+            padding: 10px 16px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+            font-weight: 500;
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            transition: var(--transition);
+            white-space: nowrap;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .nav-tab-btn:hover { color: var(--text-primary); background: var(--bg-hover); }
+        .nav-tab-btn.active {
+            color: var(--accent-blue);
+            border-bottom-color: var(--accent-blue);
+        }
+        .nav-tab-btn:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: -2px; }
+
+        /* ========== Cards ========== */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+        .card-title {
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* ========== KPI Strip ========== */
+        .kpi-strip {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+        .kpi-item {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 10px 12px;
+        }
+        .kpi-label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; }
+        .kpi-value { font-size: 1.1rem; font-weight: 600; color: var(--text-primary); }
+        .kpi-value.ok { color: var(--accent-green); }
+        .kpi-value.warn { color: var(--accent-yellow); }
+        .kpi-value.err { color: var(--accent-red); }
+
+        /* ========== Tables ========== */
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.82rem;
+        }
+        .data-table th {
+            text-align: left;
+            padding: 8px 10px;
+            color: var(--text-muted);
+            font-weight: 500;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            background: var(--bg-card);
+        }
+        .data-table td {
+            padding: 8px 10px;
+            border-bottom: 1px solid var(--border);
+            color: var(--text-primary);
+        }
+        .data-table tr:hover td { background: var(--bg-hover); }
+
+        /* ========== Virtual Scrolling Container ========== */
+        .virtual-scroll-container {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .virtual-scroll-container::-webkit-scrollbar { width: 6px; }
+        .virtual-scroll-container::-webkit-scrollbar-track { background: var(--bg-secondary); }
+        .virtual-scroll-container::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+        /* ========== MTF Alignment Badges ========== */
+        .mtf-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            margin: 0 1px;
+        }
+        .mtf-badge.ok { background: rgba(63,185,80,0.15); color: var(--accent-green); }
+        .mtf-badge.fail { background: rgba(248,81,73,0.15); color: var(--accent-red); }
+        .mtf-badge.neutral { background: rgba(139,148,158,0.15); color: var(--text-secondary); }
+
+        /* ========== Meta-Labeler Confidence ========== */
+        .meta-conf {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+        .meta-conf.high { background: rgba(63,185,80,0.15); color: var(--accent-green); }
+        .meta-conf.medium { background: rgba(210,153,34,0.15); color: var(--accent-yellow); }
+        .meta-conf.low { background: rgba(248,81,73,0.15); color: var(--accent-red); }
+
+        /* ========== Signal Direction ========== */
+        .signal-buy { color: var(--accent-green); font-weight: 600; }
+        .signal-sell { color: var(--accent-red); font-weight: 600; }
+        .signal-neutral { color: var(--text-secondary); }
+
+        /* ========== uPlot Container ========== */
+        .uplot-container { width: 100%; }
+
+        /* ========== Genealogy Panel ========== */
+        .genealogy-step {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 0;
+        }
+        .genealogy-arrow { color: var(--text-muted); font-size: 0.7rem; }
+        .genealogy-node {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 4px 8px;
+            font-size: 0.75rem;
+        }
+
+        /* ========== SHAP Bar Chart ========== */
+        .shap-bar-container {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 4px 0;
+        }
+        .shap-bar-bg {
+            flex: 1;
+            height: 20px;
+            background: var(--bg-secondary);
+            border-radius: 4px;
+            position: relative;
+            overflow: hidden;
+        }
+        .shap-bar-fill {
+            height: 100%;
+            border-radius: 4px;
+            transition: width 300ms ease;
+        }
+        .shap-bar-fill.positive { background: var(--accent-green); }
+        .shap-bar-fill.negative { background: var(--accent-red); }
+        .shap-feature-name { width: 120px; font-size: 0.75rem; color: var(--text-secondary); }
+        .shap-value { width: 60px; text-align: right; font-size: 0.75rem; font-weight: 600; }
+
+        /* ========== Rejected Signal Forensics ========== */
+        .rejection-code {
+            display: inline-block;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            background: rgba(248,81,73,0.1);
+            color: var(--accent-red);
+            border: 1px solid rgba(248,81,73,0.2);
+        }
+        .gate-detail {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-top: 4px;
+            padding-left: 16px;
+        }
+
+        /* ========== Loading Spinner ========== */
+        .spinner {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border: 2px solid var(--border);
+            border-top-color: var(--accent-blue);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ========== Empty State ========== */
+        .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+            color: var(--text-muted);
+        }
+        .empty-state i { font-size: 2rem; margin-bottom: 8px; display: block; }
+
+        /* ========== Mobile Responsive ========== */
+        @media (max-width: 768px) {
+            .dashboard-header { padding: 8px 12px; }
+            .dashboard-header h1 { font-size: 1rem; }
+            .header-controls { width: 100%; justify-content: space-between; }
+            .watchlist-pills { gap: 2px; }
+            .watchlist-pill { padding: 3px 8px; font-size: 0.72rem; }
+            .kpi-strip { grid-template-columns: repeat(2, 1fr); }
+            .nav-tab-btn { padding: 8px 10px; font-size: 0.78rem; }
+            .card { padding: 12px; margin-bottom: 12px; }
+            .data-table { font-size: 0.75rem; }
+            .data-table th, .data-table td { padding: 6px; }
+        }
+
+        @media (max-width: 480px) {
+            .kpi-strip { grid-template-columns: 1fr 1fr; }
+            .nav-tab-btn span { display: none; }
+            .nav-tab-btn i { font-size: 1.1rem; }
+        }
+
+        /* ========== Theme Toggle ========== */
+        .theme-toggle {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 4px 8px;
+            cursor: pointer;
+            color: var(--text-secondary);
+        }
+        .theme-toggle:hover { color: var(--text-primary); }
+
+        /* ========== Tab Content ========== */
+        .tab-content { padding: 16px 20px; }
+        .tab-pane { display: none; }
+        .tab-pane.active { display: block; }
+
+        /* ========== Form Controls ========== */
+        .form-control, .form-select {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            border-radius: 6px;
+            padding: 6px 10px;
+            font-size: 0.85rem;
+        }
+        .form-control:focus, .form-select:focus {
+            background: var(--bg-secondary);
+            border-color: var(--accent-blue);
+            color: var(--text-primary);
+            box-shadow: 0 0 0 2px rgba(88,166,255,0.2);
+        }
+
+        /* ========== Buttons ========== */
+        .btn-primary {
+            background: var(--accent-blue);
+            border: none;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            transition: var(--transition);
+        }
+        .btn-primary:hover { opacity: 0.9; }
+        .btn-primary:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+
+        /* ========== Plotly Chart Container ========== */
+        .plotly-chart { width: 100%; min-height: 300px; }
+    </style>
+</head>
+<body>
+    <!-- Accessibility: Skip to main content -->
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <!-- ========== Header ========== -->
+    <header class="dashboard-header" role="banner">
+        <h1><i class="fas fa-chart-line"></i> FinSight AI</h1>
+
+        <div class="header-controls">
+            <!-- Asset Selector: 6 pairs only, alphabetical -->
+            <nav aria-label="Asset selector" class="watchlist-pills" id="watchlist-pills" role="navigation">
+                <span class="watchlist-pill" data-symbol="ADAUSDT" onclick="switchSymbol('ADAUSDT')" tabindex="0" role="button" aria-label="Select ADAUSDT">ADA</span>
+                <span class="watchlist-pill" data-symbol="DOTUSDT" onclick="switchSymbol('DOTUSDT')" tabindex="0" role="button" aria-label="Select DOTUSDT">DOT</span>
+                <span class="watchlist-pill active" data-symbol="SOLUSDT" onclick="switchSymbol('SOLUSDT')" tabindex="0" role="button" aria-label="Select SOLUSDT">SOL</span>
+                <span class="watchlist-pill" data-symbol="SUIUSDT" onclick="switchSymbol('SUIUSDT')" tabindex="0" role="button" aria-label="Select SUIUSDT">SUI</span>
+                <span class="watchlist-pill" data-symbol="XLMUSDT" onclick="switchSymbol('XLMUSDT')" tabindex="0" role="button" aria-label="Select XLMUSDT">XLM</span>
+                <span class="watchlist-pill" data-symbol="XRPUSDT" onclick="switchSymbol('XRPUSDT')" tabindex="0" role="button" aria-label="Select XRPUSDT">XRP</span>
+            </nav>
+
+            <!-- Timeframe Toggles: 5 TFs only -->
+            <div class="tf-group" role="group" aria-label="Timeframe selector">
+                <button class="tf-btn" onclick="setTF('5m')" aria-label="5 minute timeframe">5m</button>
+                <button class="tf-btn" onclick="setTF('15m')" aria-label="15 minute timeframe">15m</button>
+                <button class="tf-btn active" onclick="setTF('1h')" aria-label="1 hour timeframe">1h</button>
+                <button class="tf-btn" onclick="setTF('4h')" aria-label="4 hour timeframe">4h</button>
+                <button class="tf-btn" onclick="setTF('1d')" aria-label="1 day timeframe">1d</button>
+            </div>
+
+            <!-- SocketIO Status -->
+            <div class="socket-status" role="status" aria-live="polite">
+                <span class="socket-indicator" id="socket-indicator"></span>
+                <span id="socket-status-text">Connecting...</span>
+            </div>
+
+            <!-- Theme Toggle -->
+            <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle light/dark theme">
+                <i class="fas fa-moon" id="theme-icon"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- ========== Nav Tabs (8 tabs per v5.1 Section 7) ========== -->
+    <nav class="nav-tabs-container" role="tablist" aria-label="Dashboard sections">
+        <ul class="nav-tabs" role="tablist">
+            <li role="presentation"><button class="nav-tab-btn active" id="tab-live" onclick="switchTab('live')" role="tab" aria-selected="true" aria-controls="content-live"><i class="fas fa-desktop"></i><span>Live Dashboard</span></button></li>
+            <li role="presentation"><button class="nav-tab-btn" id="tab-trading" onclick="switchTab('trading')" role="tab" aria-selected="false" aria-controls="content-trading"><i class="fas fa-exchange-alt"></i><span>Paper Trading</span></button></li>
+            <li role="presentation"><button class="nav-tab-btn" id="tab-forensics" onclick="switchTab('forensics')" role="tab" aria-selected="false" aria-controls="content-forensics"><i class="fas fa-search"></i><span>Signal Forensics</span></button></li>
+            <li role="presentation"><button class="nav-tab-btn" id="tab-backtest" onclick="switchTab('backtest')" role="tab" aria-selected="false" aria-controls="content-backtest"><i class="fas fa-history"></i><span>Backtesting Studio</span></button></li>
+            <li role="presentation"><button class="nav-tab-btn" id="tab-intelligence" onclick="switchTab('intelligence')" role="tab" aria-selected="false" aria-controls="content-intelligence"><i class="fas fa-rocket"></i><span>Intelligence Hub</span></button></li>
+            <li role="presentation"><button class="nav-tab-btn" id="tab-agents" onclick="switchTab('agents')" role="tab" aria-selected="false" aria-controls="content-agents"><i class="fas fa-users"></i><span>Agent Management</span></button></li>
+            <li role="presentation"><button class="nav-tab-btn" id="tab-settings" onclick="switchTab('settings')" role="tab" aria-selected="false" aria-controls="content-settings"><i class="fas fa-cog"></i><span>Settings</span></button></li>
+            <li role="presentation"><button class="nav-tab-btn" id="tab-reports" onclick="switchTab('reports')" role="tab" aria-selected="false" aria-controls="content-reports"><i class="fas fa-file-alt"></i><span>Reports</span></button></li>
+        </ul>
+    </nav>
+
+    <!-- ========== Main Content ========== -->
+    <main id="main-content" class="tab-content" role="main">
+
+        <!-- ===== Tab 1: Live Dashboard ===== -->
+        <div class="tab-pane active" id="content-live" role="tabpanel" aria-labelledby="tab-live">
+            <!-- KPI Strip -->
+            <div class="kpi-strip" role="region" aria-label="Key Performance Indicators">
+                <div class="kpi-item"><div class="kpi-label">System Health</div><div class="kpi-value" id="kpi-health">--</div></div>
+                <div class="kpi-item"><div class="kpi-label">Data Quality</div><div class="kpi-value" id="kpi-data-quality">--</div></div>
+                <div class="kpi-item"><div class="kpi-label">Model Accuracy</div><div class="kpi-value" id="kpi-model">--</div></div>
+                <div class="kpi-item"><div class="kpi-label">Active Alerts</div><div class="kpi-value" id="kpi-alerts">0</div></div>
+                <div class="kpi-item"><div class="kpi-label">Open Positions</div><div class="kpi-value" id="kpi-positions">0</div></div>
+                <div class="kpi-item"><div class="kpi-label">Win Rate</div><div class="kpi-value" id="kpi-winrate">--</div></div>
+                <div class="kpi-item"><div class="kpi-label">Last Update</div><div class="kpi-value" id="kpi-last-update" style="font-size:0.85rem">--</div></div>
+            </div>
+
+            <div class="row">
+                <div class="col-lg-8">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-chart-candlestick"></i> Price Chart ΓÇö <span id="current-symbol-display">SOLUSDT</span></div>
+                        <div id="price-chart" class="uplot-container" style="height:350px" role="img" aria-label="Price candlestick chart"></div>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-tachometer-alt"></i> System Resources</div>
+                        <div id="resource-chart" class="uplot-container" style="height:160px" role="img" aria-label="System resource usage chart"></div>
+                    </div>
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-bell"></i> Recent Alerts</div>
+                        <div class="virtual-scroll-container" id="alerts-list" style="max-height:160px">
+                            <div class="empty-state"><i class="fas fa-bell-slash"></i>No alerts</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-lg-6">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-signal"></i> Recent Signals</div>
+                        <div class="virtual-scroll-container" id="signals-list-live" style="max-height:250px">
+                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-chart-area"></i> Equity Curve</div>
+                        <div id="equity-chart" class="uplot-container" style="height:250px" role="img" aria-label="Equity curve chart"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== Tab 2: Paper Trading ===== -->
+        <div class="tab-pane" id="content-trading" role="tabpanel" aria-labelledby="tab-trading">
+            <div class="kpi-strip">
+                <div class="kpi-item"><div class="kpi-label">Equity</div><div class="kpi-value" id="pt-equity">--</div></div>
+                <div class="kpi-item"><div class="kpi-label">Win Rate</div><div class="kpi-value" id="pt-winrate">--</div></div>
+                <div class="kpi-item"><div class="kpi-label">Sharpe</div><div class="kpi-value" id="pt-sharpe">--</div></div>
+                <div class="kpi-item"><div class="kpi-label">Max DD</div><div class="kpi-value" id="pt-maxdd">--</div></div>
+                <div class="kpi-item"><div class="kpi-label">Profit Factor</div><div class="kpi-value" id="pt-pf">--</div></div>
+            </div>
+
+            <div class="row">
+                <div class="col-lg-7">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-book"></i> Trade Journal</div>
+                        <div class="virtual-scroll-container" id="trade-journal" style="max-height:400px">
+                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-5">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-layer-group"></i> Active Positions</div>
+                        <div class="virtual-scroll-container" id="active-positions" style="max-height:180px">
+                            <div class="empty-state"><i class="fas fa-inbox"></i>No open positions</div>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-history"></i> Trade History</div>
+                        <div class="virtual-scroll-container" id="trade-history" style="max-height:180px">
+                            <div class="empty-state"><i class="fas fa-inbox"></i>No completed trades</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== Tab 3: Signal Forensics ===== -->
+        <div class="tab-pane" id="content-forensics" role="tabpanel" aria-labelledby="tab-forensics">
+            <div class="row">
+                <div class="col-lg-7">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-ban"></i> Rejected Signal Forensics</div>
+                        <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:10px">Signals rejected by the Signal Integrity Gate with reason codes and gate failure details.</p>
+                        <div class="virtual-scroll-container" id="rejected-forensics" style="max-height:450px">
+                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-5">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-project-diagram"></i> Signal Genealogy</div>
+                        <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:10px">Trace a signal from raw data through features, agent votes, consensus, to execution.</p>
+                        <div id="signal-genealogy">
+                            <div class="empty-state"><i class="fas fa-mouse-pointer"></i>Select a signal to view genealogy</div>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-list-ol"></i> Gate Failure Breakdown</div>
+                        <div id="gate-failure-breakdown">
+                            <div class="empty-state"><i class="fas fa-chart-pie"></i>No data</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== Tab 4: Backtesting Studio ===== -->
+        <div class="tab-pane" id="content-backtest" role="tabpanel" aria-labelledby="tab-backtest">
+            <div class="row">
+                <div class="col-lg-4">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-play"></i> Backtest Configuration</div>
+                        <form id="backtest-form" onsubmit="runBacktest(event)" role="form">
+                            <div class="mb-2">
+                                <label class="form-label" for="bt-symbol">Symbol</label>
+                                <select class="form-select" id="bt-symbol" aria-label="Backtest symbol">
+                                    <option value="ADAUSDT">ADA/USDT</option>
+                                    <option value="DOTUSDT">DOT/USDT</option>
+                                    <option value="SOLUSDT" selected>SOL/USDT</option>
+                                    <option value="SUIUSDT">SUI/USDT</option>
+                                    <option value="XLMUSDT">XLM/USDT</option>
+                                    <option value="XRPUSDT">XRP/USDT</option>
+                                </select>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label" for="bt-timeframe">Timeframe</label>
+                                <select class="form-select" id="bt-timeframe" aria-label="Backtest timeframe">
+                                    <option value="5m">5 Minutes</option>
+                                    <option value="15m">15 Minutes</option>
+                                    <option value="1h" selected>1 Hour</option>
+                                    <option value="4h">4 Hours</option>
+                                    <option value="1d">1 Day</option>
+                                </select>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label" for="bt-strategy">Strategy</label>
+                                <select class="form-select" id="bt-strategy" aria-label="Backtest strategy">
+                                    <option value="SMA">SMA Crossover</option>
+                                    <option value="MACD">MACD Momentum</option>
+                                    <option value="AI">AI Signal Strategy</option>
+                                </select>
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label" for="bt-capital">Initial Capital ($)</label>
+                                <input type="number" class="form-control" id="bt-capital" value="100000" aria-label="Initial capital">
+                            </div>
+                            <button type="submit" class="btn-primary w-100" id="bt-run-btn"><i class="fas fa-play me-1"></i>Run Backtest</button>
+                        </form>
+                    </div>
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-chart-bar"></i> Walk-Forward Validation</div>
+                        <div id="wf-validation-status">
+                            <div class="empty-state"><i class="fas fa-check-circle"></i>Run a backtest to see validation</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-8">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-chart-line"></i> Backtest Results</div>
+                        <div id="bt-equity-chart" class="uplot-container" style="height:300px" role="img" aria-label="Backtest equity curve"></div>
+                    </div>
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-table"></i> Performance Metrics</div>
+                        <div id="bt-metrics">
+                            <div class="empty-state"><i class="fas fa-chart-bar"></i>Run a backtest to see metrics</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== Tab 5: Intelligence Hub ===== -->
+        <div class="tab-pane" id="content-intelligence" role="tabpanel" aria-labelledby="tab-intelligence">
+            <div class="row">
+                <div class="col-lg-6">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-radar"></i> Council Consensus Radar</div>
+                        <div id="radar-chart" class="plotly-chart" style="height:300px" role="img" aria-label="Council consensus radar chart"></div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-th"></i> Pair Correlation Heatmap (6├ù6)</div>
+                        <div id="correlation-heatmap" class="plotly-chart" style="height:300px" role="img" aria-label="6 by 6 pair correlation heatmap"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-lg-6">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-brain"></i> ML/DL Ensemble Status</div>
+                        <div id="ensemble-status">
+                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-chart-scatter"></i> Efficient Frontier</div>
+                        <div id="frontier-chart" class="plotly-chart" style="height:300px" role="img" aria-label="Efficient frontier scatter plot"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-12">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-lightbulb"></i> SHAP Explainability</div>
+                        <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:10px">Per-feature SHAP attributions for the selected signal from the heterogeneous ensemble.</p>
+                        <div id="shap-display">
+                            <div class="empty-state"><i class="fas fa-mouse-pointer"></i>Select a signal to view SHAP values</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== Tab 6: Agent Management ===== -->
+        <div class="tab-pane" id="content-agents" role="tabpanel" aria-labelledby="tab-agents">
+            <div class="row">
+                <div class="col-lg-8">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-users"></i> Agent Performance</div>
+                        <div class="virtual-scroll-container" id="agent-performance" style="max-height:400px">
+                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-toggle-on"></i> Auto-Disable Status</div>
+                        <div id="agent-disable-status">
+                            <div class="empty-state"><i class="fas fa-toggle-off"></i>No agents disabled</div>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-shield-alt"></i> Walk-Forward Stability</div>
+                        <div id="wf-stability-status">
+                            <div class="empty-state"><i class="fas fa-check-shield"></i>No data</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== Tab 7: Settings ===== -->
+        <div class="tab-pane" id="content-settings" role="tabpanel" aria-labelledby="tab-settings">
+            <div class="row">
+                <div class="col-lg-6">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-sliders"></i> Trading Configuration</div>
+                        <form id="settings-form" onsubmit="saveSettings(event)" role="form">
+                            <div class="mb-2">
+                                <label class="form-label" for="set-risk">Risk Per Trade (%)</label>
+                                <input type="number" class="form-control" id="set-risk" step="0.1" aria-label="Risk per trade percent">
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label" for="set-kelly">Kelly Fraction</label>
+                                <input type="number" class="form-control" id="set-kelly" step="0.1" aria-label="Kelly fraction">
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label" for="set-cb-loss">Daily Loss Halt (%)</label>
+                                <input type="number" class="form-control" id="set-cb-loss" step="0.1" aria-label="Daily loss halt percent">
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label" for="set-cb-consec">Consecutive Losses Halt</label>
+                                <input type="number" class="form-control" id="set-cb-consec" aria-label="Consecutive losses halt">
+                            </div>
+                            <div class="mb-2">
+                                <label class="form-label" for="set-wf-rounds">Walk-Forward Rounds</label>
+                                <input type="number" class="form-control" id="set-wf-rounds" value="30" aria-label="Walk-forward rounds">
+                            </div>
+                            <button type="submit" class="btn-primary"><i class="fas fa-save me-1"></i>Save Settings</button>
+                        </form>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-database"></i> Database Status</div>
+                        <div id="db-status">
+                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
+                        </div>
+                    </div>
+                    <div class="card">
+                        <div class="card-title"><i class="fas fa-plug"></i> Sentiment Providers</div>
+                        <div id="provider-status">
+                            <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===== Tab 8: Reports ===== -->
+        <div class="tab-pane" id="content-reports" role="tabpanel" aria-labelledby="tab-reports">
+            <div class="card">
+                <div class="card-title"><i class="fas fa-file-alt"></i> Generated Reports</div>
+                <div class="virtual-scroll-container" id="reports-list" style="max-height:500px">
+                    <div class="empty-state"><i class="fas fa-spinner"></i>Loading...</div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- ========== Web Worker for heavy data processing ========== -->
+    <script id="data-worker-script" type="text/javascript">
+        // Web Worker: processes large datasets off the main thread
+        // Used for virtual scrolling calculations, correlation matrix computation, etc.
+        self.onmessage = function(e) {
+            var msg = e.data;
+            if (msg.type === 'computeCorrelation') {
+                var data = msg.data;
+                var n = data.length;
+                var labels = msg.labels;
+                var matrix = [];
+                for (var i = 0; i < n; i++) {
+                    matrix[i] = [];
+                    for (var j = 0; j < n; j++) {
+                        if (i === j) { matrix[i][j] = 1.0; continue; }
+                        var corr = computePearson(data[i], data[j]);
+                        matrix[i][j] = corr;
+                    }
+                }
+                self.postMessage({ type: 'correlationResult', matrix: matrix, labels: labels });
+            }
+            if (msg.type === 'virtualSlice') {
+                var items = msg.items, start = msg.start, end = msg.end;
+                self.postMessage({ type: 'sliceResult', items: items.slice(start, end), start: start, end: end });
+            }
+        };
+
+        function computePearson(a, b) {
+            var n = Math.min(a.length, b.length);
+            if (n < 2) return 0;
+            var sumA = 0, sumB = 0, sumAB = 0, sumA2 = 0, sumB2 = 0;
+            for (var i = 0; i < n; i++) {
+                sumA += a[i]; sumB += b[i]; sumAB += a[i]*b[i];
+                sumA2 += a[i]*a[i]; sumB2 += b[i]*b[i];
+            }
+            var num = n * sumAB - sumA * sumB;
+            var den = Math.sqrt((n*sumA2 - sumA*sumA) * (n*sumB2 - sumB*sumB));
+            return den === 0 ? 0 : num / den;
+        }
+    </script>
+
+    <!-- ========== Main Dashboard JavaScript ========== -->
+    <script>
+        // ===== Global State =====
+        const APPROVED_PAIRS = ["ADAUSDT", "DOTUSDT", "SOLUSDT", "SUIUSDT", "XLMUSDT", "XRPUSDT"];
+        const APPROVED_TFS = ["5m", "15m", "1h", "4h", "1d"];
+        const MTF_RULES = { "5m": ["15m","1h"], "15m": ["1h","4h"], "1h": ["4h","1d"], "4h": ["1d"], "1d": [] };
+        let currentSymbol = "SOLUSDT";
+        let currentTF = "1h";
+        let socket = null;
+        let priceChart = null;
+        let resourceChart = null;
+        let equityChart = null;
+        let radarChart = null;
+        let correlationChart = null;
+        let frontierChart = null;
+        let worker = null;
+        let metricsBuffer = [];
+        let signalsData = [];
+        let rejectedData = [];
+
+        // ===== XSS Sanitization =====
+        function esc(str) {
+            if (str === null || str === undefined) return '';
+            return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+        }
+
+        // ===== Initialize Web Worker =====
+        function initWorker() {
+            const blob = new Blob([document.getElementById('data-worker-script').textContent], { type: 'application/javascript' });
+            worker = new Worker(URL.createObjectURL(blob));
+            worker.onmessage = function(e) {
+                if (e.data.type === 'correlationResult') updateCorrelationHeatmap(e.data.matrix, e.data.labels);
+            };
+        }
+
+        // ===== Socket.IO Connection =====
+        function initSocket() {
+            socket = io({ transports: ['polling', 'websocket'] });
+            socket.on('connect', () => {
+                document.getElementById('socket-indicator').classList.add('connected');
+                document.getElementById('socket-status-text').textContent = 'Connected';
+            });
+            socket.on('disconnect', () => {
+                document.getElementById('socket-indicator').classList.remove('connected');
+                document.getElementById('socket-status-text').textContent = 'Disconnected';
+            });
+            socket.on('metric', (data) => {
+                if (data && data.data) handleMetricPush(data.data);
+            });
+            socket.on('alert', (data) => handleAlertPush(data));
+            socket.on('trade_executed', (data) => {
+                loadTradeJournal(); loadActivePositions(); loadTradeHistory();
+            });
+        }
+
+        // ===== Metric Push Handler (throttled) =====
+        function handleMetricPush(metric) {
+            // Only buffer system metrics for the resource chart; skip market_data
+            if (metric.metric_type === 'market_data') return;
+
+            metricsBuffer.push(metric);
+            if (metricsBuffer.length > 500) metricsBuffer.splice(0, 50);  // batch splice vs O(n) shift
+            document.getElementById('kpi-last-update').textContent = new Date().toLocaleTimeString();
+
+            if (metric.metric_type === 'system') {
+                updateResourceChart(metric);
+            }
+            if (metric.name === 'system_health') {
+                const el = document.getElementById('kpi-health');
+                var label = metric.value > 0.8 ? 'OK' : metric.value > 0.5 ? 'WARN' : 'CPU HIGH';
+                var cls = metric.value > 0.8 ? 'ok' : metric.value > 0.5 ? 'warn' : 'err';
+                el.textContent = label;
+                el.className = 'kpi-value ' + cls;
+            }
+        }
+
+        function handleAlertPush(alert) {
+            const list = document.getElementById('alerts-list');
+            if (list.querySelector('.empty-state')) list.innerHTML = '';
+            const div = document.createElement('div');
+            div.className = 'card';
+            div.style.marginBottom = '4px';
+            div.style.padding = '6px 10px';
+            div.innerHTML = '<strong>' + esc(alert.title || 'Alert') + '</strong><br><span style="font-size:0.75rem;color:var(--text-muted)">' + esc(alert.description || '') + '</span>';
+            list.prepend(div);
+            // Keep only last 20 alerts in view
+            while (list.children.length > 20) list.removeChild(list.lastChild);
+            document.getElementById('kpi-alerts').textContent = list.querySelectorAll('.card').length;
+        }
+
+        // ===== Tab Switching =====
+        let _plotlyLoaded = false;
+        function loadPlotly() {
+            if (_plotlyLoaded || typeof Plotly !== 'undefined') { _plotlyLoaded = true; return Promise.resolve(); }
+            return new Promise((resolve) => {
+                const s = document.createElement('script');
+                s.src = '/static/js/plotly.min.js';
+                s.onload = () => { _plotlyLoaded = true; resolve(); };
+                s.onerror = () => resolve();
+                document.head.appendChild(s);
+            });
+        }
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.nav-tab-btn').forEach(b => { b.classList.remove('active'); b.setAttribute('aria-selected','false'); });
+            document.getElementById('content-' + tabId).classList.add('active');
+            document.getElementById('tab-' + tabId).classList.add('active');
+            document.getElementById('tab-' + tabId).setAttribute('aria-selected','true');
+
+            // Load data for the tab
+            if (tabId === 'trading') { loadTradeJournal(); loadActivePositions(); loadTradeHistory(); loadTradingStats(); }
+            if (tabId === 'forensics') { loadRejectedSignals(); }
+            if (tabId === 'intelligence') { loadPlotly().then(() => { loadCouncilState(); loadCorrelationHeatmap(); loadEnsembleStatus(); loadFrontier(); loadSHAP(); }); }
+            if (tabId === 'agents') { loadAgentPerformance(); }
+            if (tabId === 'settings') { loadSettings(); loadDBStatus(); loadProviderStatus(); }
+            if (tabId === 'reports') { loadReports(); }
+        }
+
+        // ===== Symbol/TF Switching =====
+        function switchSymbol(symbol) {
+            if (!APPROVED_PAIRS.includes(symbol)) return;
+            currentSymbol = symbol;
+            document.querySelectorAll('.watchlist-pill').forEach(p => {
+                p.classList.toggle('active', p.dataset.symbol === symbol);
+            });
+            document.getElementById('current-symbol-display').textContent = symbol;
+            loadPriceChart();
+            loadRecentSignals();
+        }
+
+        function setTF(tf) {
+            if (!APPROVED_TFS.includes(tf)) return;
+            currentTF = tf;
+            document.querySelectorAll('.tf-btn').forEach(b => {
+                b.classList.toggle('active', b.textContent.trim() === tf);
+            });
+            loadPriceChart();
+        }
+
+        // ===== Theme Toggle =====
+        function toggleTheme() {
+            const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+            document.documentElement.setAttribute('data-theme', isLight ? 'dark' : 'light');
+            document.getElementById('theme-icon').className = isLight ? 'fas fa-moon' : 'fas fa-sun';
+        }
+
+        // ===== uPlot Candlestick Chart =====
+        function _drawCandles(u) {
+            const ctx = u.ctx;
+            const xdata  = u.data[0];
+            const opens  = u.data[1];
+            const highs  = u.data[2];
+            const lows   = u.data[3];
+            const closes = u.data[4];
+            const i0 = u.data[0].length ? 0 : 0;
+            const i1 = xdata.length - 1;
+            if (i1 < 0) return;
+            const bodyW = Math.max(1, Math.min(10, u.bbox.width / Math.max(1, i1 - i0) * 0.5));
+            const bull = '#26a69a';
+            const bear = '#ef5350';
+            for (let i = 0; i <= i1; i++) {
+                const x  = u.valToPos(xdata[i], 'x', true);
+                const yO = u.valToPos(opens[i], 'y', true);
+                const yH = u.valToPos(highs[i], 'y', true);
+                const yL = u.valToPos(lows[i], 'y', true);
+                const yC = u.valToPos(closes[i], 'y', true);
+                if (isNaN(x) || isNaN(yO)) continue;
+                const bullish = closes[i] >= opens[i];
+                const col = bullish ? bull : bear;
+                ctx.beginPath();
+                ctx.strokeStyle = col;
+                ctx.lineWidth = 1;
+                ctx.moveTo(x + 0.5, yH);
+                ctx.lineTo(x + 0.5, yL);
+                ctx.stroke();
+                const top = Math.min(yO, yC);
+                const bot = Math.max(yO, yC);
+                const h   = Math.max(bot - top, 1);
+                ctx.beginPath();
+                ctx.fillStyle = col;
+                ctx.fillRect(x - bodyW / 2, top, bodyW, h);
+            }
+        }
+
+        function loadPriceChart() {
+            fetch('/api/market/data/' + currentSymbol + '?timeframe=' + currentTF)
+                .then(r => r.json())
+                .then(data => {
+                    const candles = data.data || data || [];
+                    if (!candles.length) return;
+                    const ts = candles.map(c => Math.floor(new Date(c.x).getTime() / 1000));
+                    const o = candles.map(c => c.o);
+                    const h = candles.map(c => c.h);
+                    const l = candles.map(c => c.l);
+                    const c = candles.map(c => c.c);
+                    const opts = {
+                        width: document.getElementById('price-chart').offsetWidth,
+                        height: 350,
+                        series: [
+                            { label: 'Time' },
+                            { label: 'Open',  show: false },
+                            { label: 'High',  show: false },
+                            { label: 'Low',   show: false },
+                            { label: 'Close', show: false },
+                        ],
+                        scales: { x: { time: true } },
+                        hooks: {
+                            drawSeries: [
+                                (u, sIdx) => { if (sIdx === 1) _drawCandles(u); }
+                            ]
+                        }
+                    };
+                    if (priceChart) priceChart.destroy();
+                    priceChart = new uPlot(opts, [ts, o, h, l, c], document.getElementById('price-chart'));
+                })
+                .catch(err => console.error('Price chart load failed:', err));
+        }
+
+        function updateResourceChart(metric) {
+            // Simplified: just track CPU and memory values over time
+            if (!resourceChart) {
+                const opts = {
+                    width: document.getElementById('resource-chart').offsetWidth,
+                    height: 160,
+                    series: [
+                        { label: 'Time' },
+                        { label: 'CPU %', stroke: 'var(--accent-blue)', width: 1.5 },
+                        { label: 'Mem %', stroke: 'var(--accent-purple)', width: 1.5 },
+                    ],
+                    scales: { x: { time: true }, y: { range: [0, 100] } },
+                };
+                resourceChart = new uPlot(opts, [[],[],[]], document.getElementById('resource-chart'));
+            }
+            // Append data point
+            const ts = Math.floor(Date.now() / 1000);
+            const cpu = metric.name === 'cpu_usage' ? metric.value : 0;
+            const mem = metric.name === 'memory_usage' ? metric.value : 0;
+            if (cpu > 0 || mem > 0) {
+                const data = resourceChart.data;
+                data[0].push(ts);
+                data[1].push(cpu);
+                data[2].push(mem);
+                if (data[0].length > 100) { data[0].shift(); data[1].shift(); data[2].shift(); }
+                resourceChart.setData(data);
+            }
+        }
+
+        // ===== Recent Signals with MTF Badges =====
+        function loadRecentSignals() {
+            fetch('/api/monitoring/signals?limit=20')
+                .then(r => r.json())
+                .then(data => {
+                    var raw = data.signals || data.data || [];
+                    var seen = {};
+                    signalsData = raw.filter(function(s) {
+                        var key = (s.symbol||'') + ':' + (s.signal_type||s.type||'') + ':' + (s.timestamp||'');
+                        if (seen[key]) return false;
+                        seen[key] = true;
+                        return true;
+                    });
+                    renderSignals(signalsData, 'signals-list-live');
+                })
+                .catch(function() {});
+        }
+
+        function formatTs(ts) {
+            if (!ts) return '--';
+            try {
+                var d = new Date(ts);
+                if (isNaN(d.getTime())) return esc(String(ts).substring(0,19));
+                var pad = function(n) { return String(n).padStart(2, '0'); };
+                return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+            } catch(e) { return esc(String(ts).substring(0,19)); }
+        }
+        function renderSignals(signals, containerId) {
+            const container = document.getElementById(containerId);
+            if (!signals || !signals.length) {
+                container.innerHTML = '<div class="empty-state"><i class="fas fa-inbox"></i>No signals</div>';
+                return;
+            }
+            let html = '<table class="data-table"><thead><tr><th>Time</th><th>Symbol</th><th>Dir</th><th>Conf</th><th>MTF</th><th>Meta-Label</th></tr></thead><tbody>';
+            signals.forEach(s => {
+                const dir = (s.signal_type || s.type || '').toUpperCase();
+                const dirClass = dir === 'BUY' ? 'signal-buy' : dir === 'SELL' ? 'signal-sell' : 'signal-neutral';
+                const mtfBadges = renderMTFBadges(s.metadata || {});
+                const metaConf = renderMetaLabelConf(s.metadata || s);
+                html += '<tr style="cursor:pointer" onclick="showGenealogy(' + (s.id !== undefined ? s.id : 'null') + ')">' +
+                    '<td style="font-family:monospace;font-size:0.75rem">' + formatTs(s.timestamp) + '</td>' +
+                    '<td>' + esc(s.symbol || '') + '</td>' +
+                    '<td class="' + dirClass + '">' + esc(dir) + '</td>' +
+                    '<td>' + ((s.confidence || 0) * 100).toFixed(0) + '%</td>' +
+                    '<td>' + mtfBadges + '</td>' +
+                    '<td>' + metaConf + '</td>' +
+                    '</tr>';
+            });
+            html += '</tbody></table>';
+            container.innerHTML = html;
+        }
+
+        // MTF Alignment Badges: Γ£à15m Γ£à1h Γ¥î4h
+        function renderMTFBadges(meta) {
+            const tfs = meta.mtf_alignment || meta.mtf || {};
+            if (!Object.keys(tfs).length) return '<span class="mtf-badge neutral">--</span>';
+            let html = '';
+            for (const tf of APPROVED_TFS) {
+                const status = tfs[tf];
+                if (status === undefined || status === null) continue;
+                const ok = status === true || status === 'aligned' || status === 1;
+                html += '<span class="mtf-badge ' + (ok ? 'ok' : 'fail') + '" title="MTF ' + tf + ' alignment">' + (ok ? 'Γ£ô' : 'Γ£ù') + tf + '</span>';
+            }
+            return html || '<span class="mtf-badge neutral">--</span>';
+        }
+
+        // Meta-Labeler Confidence: green >0.85, yellow 0.75-0.84, red <0.75
+        function renderMetaLabelConf(meta) {
+            const prob = meta.meta_prob_success || meta.meta_label_prob || meta.prob_success;
+            if (prob === undefined || prob === null) return '<span class="meta-conf low">--</span>';
+            const p = parseFloat(prob);
+            const cls = p > 0.85 ? 'high' : p >= 0.75 ? 'medium' : 'low';
+            return '<span class="meta-conf ' + cls + '" title="Meta-labeler probability of success">' + (p * 100).toFixed(0) + '%</span>';
+        }
+
+        // ===== Signal Genealogy =====
+        function showGenealogy(signalId) {
+            if (signalId === null || signalId === undefined) return;
+            fetch('/api/signals/' + signalId + '/explain')
+                .then(r => r.json())
+                .then(data => {
+                    const container = document.getElementById('signal-genealogy');
+                    if (!data.success) { container.innerHTML = '<div class="empty-state">No data</div>'; return; }
+                    const s = data.signal || {};
+                    let html = '<div style="font-size:0.8rem">';
+                    html += '<div class="genealogy-step"><span class="genealogy-node">Raw Data</span><span class="genealogy-arrow">ΓåÆ</span></div>';
+                    html += '<div class="genealogy-step"><span class="genealogy-node">Features (114 indicators)</span><span class="genealogy-arrow">ΓåÆ</span></div>';
+                    html += '<div class="genealogy-step"><span class="genealogy-node">Agent Votes</span><span class="genealogy-arrow">ΓåÆ</span></div>';
+                    if (data.council_state) {
+                        const agents = data.council_state.agent_signals || data.council_state.agents || [];
+                        agents.forEach(a => {
+                            html += '<div class="genealogy-step" style="padding-left:20px"><span class="genealogy-node">' + esc(a.agent_name || a.name) + ': ' + esc(a.direction || a.signal_type) + ' (' + ((a.confidence||0)*100).toFixed(0) + '%)</span></div>';
+                        });
+                    }
+                    html += '<div class="genealogy-step"><span class="genealogy-arrow">Γåô</span><span class="genealogy-node">Consensus</span><span class="genealogy-arrow">ΓåÆ</span></div>';
+                    html += '<div class="genealogy-step"><span class="genealogy-node">Signal Integrity Gate</span><span class="genealogy-arrow">ΓåÆ</span></div>';
+                    html += '<div class="genealogy-step"><span class="genealogy-node">Execution</span></div>';
+                    html += '</div>';
+
+                    // SHAP values
+                    if (data.shap && data.shap.available) {
+                        html += '<hr style="border-color:var(--border);margin:10px 0">';
+                        html += '<div style="font-size:0.8rem"><strong>SHAP Feature Attributions:</strong></div>';
+                        html += '<div id="shap-bars"></div>';
+                    }
+
+                    container.innerHTML = html;
+                })
+                .catch(() => {});
+        }
+
+        // ===== Trade Journal =====
+        function loadTradeJournal() {
+            fetch('/api/trading/journal?limit=100')
+                .then(r => r.json())
+                .then(data => {
+                    const items = data.journal || data.data || [];
+                    const container = document.getElementById('trade-journal');
+                    if (!items.length) { container.innerHTML = '<div class="empty-state"><i class="fas fa-inbox"></i>No journal entries</div>'; return; }
+                    let html = '<table class="data-table"><thead><tr><th>Time</th><th>Type</th><th>Symbol</th><th>Dir</th><th>Conf</th><th>Detail</th></tr></thead><tbody>';
+                    items.forEach(j => {
+                        const dir = (j.signal_type || j.type || '').toUpperCase();
+                        const dirClass = dir === 'BUY' ? 'signal-buy' : dir === 'SELL' ? 'signal-sell' : 'signal-neutral';
+                        const icon = j.entry_type === 'rejected' ? '<i class="fas fa-ban" style="color:var(--accent-red)"></i>' :
+                                     j.entry_type === 'trade' ? '<i class="fas fa-check" style="color:var(--accent-green)"></i>' :
+                                     '<i class="fas fa-signal" style="color:var(--accent-blue)"></i>';
+                        html += '<tr><td style="font-family:monospace;font-size:0.75rem">' + formatTs(j.timestamp) + '</td><td>' + icon + '</td><td>' + esc(j.symbol||'') + '</td><td class="' + dirClass + '">' + esc(dir) + '</td><td>' + ((j.confidence||0)*100).toFixed(0) + '%</td><td style="font-size:0.75rem;color:var(--text-muted)">' + esc(j.rejection_reason || j.detail || '') + '</td></tr>';
+                    });
+                    html += '</tbody></table>';
+                    container.innerHTML = html;
+                })
+                .catch(() => {});
+        }
+
+        function loadActivePositions() {
+            fetch('/api/trading/positions')
+                .then(r => r.json())
+                .then(data => {
+                    const positions = data.positions || data.data || [];
+                    const container = document.getElementById('active-positions');
+                    if (!positions.length) { container.innerHTML = '<div class="empty-state"><i class="fas fa-inbox"></i>No open positions</div>'; return; }
+                    let html = '<table class="data-table"><thead><tr><th>Symbol</th><th>Side</th><th>Qty</th><th>Entry</th><th>PnL</th></tr></thead><tbody>';
+                    positions.forEach(p => {
+                        const pnl = p.unrealized_pnl || p.pnl || 0;
+                        const pnlClass = pnl >= 0 ? 'signal-buy' : 'signal-sell';
+                        html += '<tr><td>' + esc(p.symbol||'') + '</td><td>' + esc(p.position_type||p.side||'') + '</td><td>' + (p.quantity||0).toFixed(4) + '</td><td>$' + (p.entry_price||0).toFixed(2) + '</td><td class="' + pnlClass + '">' + (pnl>=0?'+':'') + pnl.toFixed(2) + '</td></tr>';
+                    });
+                    html += '</tbody></table>';
+                    container.innerHTML = html;
+                    document.getElementById('kpi-positions').textContent = positions.length;
+                })
+                .catch(() => {});
+        }
+
+        function loadTradeHistory() {
+            fetch('/api/trading/history?limit=50')
+                .then(r => r.json())
+                .then(data => {
+                    const trades = data.trades || data.data || [];
+                    const container = document.getElementById('trade-history');
+                    if (!trades.length) { container.innerHTML = '<div class="empty-state"><i class="fas fa-inbox"></i>No completed trades</div>'; return; }
+                    let html = '<table class="data-table"><thead><tr><th>Time</th><th>Symbol</th><th>PnL</th></tr></thead><tbody>';
+                    trades.forEach(t => {
+                        const pnl = t.realized_pnl || t.pnl || 0;
+                        html += '<tr><td style="font-family:monospace;font-size:0.75rem">' + formatTs(t.timestamp) + '</td><td>' + esc(t.symbol||'') + '</td><td class="' + (pnl>=0?'signal-buy':'signal-sell') + '">' + (pnl>=0?'+':'') + pnl.toFixed(2) + '</td></tr>';
+                    });
+                    html += '</tbody></table>';
+                    container.innerHTML = html;
+                })
+                .catch(() => {});
+        }
+
+        function loadTradingStats() {
+            fetch('/api/trading/stats')
+                .then(r => r.json())
+                .then(data => {
+                    const s = data.stats || data.data || {};
+                    document.getElementById('pt-equity').textContent = '$' + (s.equity || s.portfolio_value || 100000).toFixed(0);
+                    document.getElementById('pt-sharpe').textContent = (s.sharpe_ratio || 0).toFixed(2);
+                    document.getElementById('pt-maxdd').textContent = ((s.max_drawdown || 0) * 100).toFixed(1) + '%';
+                    document.getElementById('kpi-winrate').textContent = ((s.win_rate || 0) * 100).toFixed(0) + '%';
+                    document.getElementById('pt-winrate').textContent = ((s.win_rate || 0) * 100).toFixed(0) + '%';
+                })
+                .catch(() => {});
+            fetch('/api/trading/profit_factor')
+                .then(r => r.json())
+                .then(data => {
+                    const pf = data.profit_factor || (data.data && data.data.profit_factor) || 0;
+                    document.getElementById('pt-pf').textContent = pf.toFixed(2);
+                })
+                .catch(() => {});
+        }
+
+        // ===== Rejected Signal Forensics =====
+        function loadRejectedSignals() {
+            fetch('/api/monitoring/rejected_signals?limit=50')
+                .then(r => r.json())
+                .then(data => {
+                    rejectedData = data.signals || data.data || [];
+                    const container = document.getElementById('rejected-forensics');
+                    if (!rejectedData.length) { container.innerHTML = '<div class="empty-state"><i class="fas fa-check-circle"></i>No rejected signals ΓÇö all signals passed the gate!</div>'; return; }
+                    let html = '<table class="data-table"><thead><tr><th>Time</th><th>Symbol</th><th>Dir</th><th>Reason Code</th><th>Gate Detail</th></tr></thead><tbody>';
+                    rejectedData.forEach(r => {
+                        const reason = r.rejection_reason || r.reason || 'UNKNOWN';
+                        const gate = r.gate_detail || r.metadata || {};
+                        let gateStr = '';
+                        if (gate.correlation) gateStr += 'Correlation: ' + gate.correlation.toFixed(2) + ' ';
+                        if (gate.volume_ratio) gateStr += 'VolRatio: ' + gate.volume_ratio.toFixed(2) + ' ';
+                        if (gate.mtf_alignment) gateStr += 'MTF: ' + JSON.stringify(gate.mtf_alignment);
+                        if (!gateStr && typeof gate === 'object') gateStr = Object.entries(gate).slice(0,3).map(([k,v]) => k + ': ' + v).join(', ');
+                        html += '<tr><td style="font-family:monospace;font-size:0.75rem">' + formatTs(r.timestamp) + '</td><td>' + esc(r.symbol||'') + '</td><td>' + esc(r.signal_type||'') + '</td><td><span class="rejection-code">' + esc(reason) + '</span></td><td><div class="gate-detail">' + esc(gateStr) + '</div></td></tr>';
+                    });
+                    html += '</tbody></table>';
+                    container.innerHTML = html;
+
+                    // Gate failure breakdown
+                    renderGateBreakdown(rejectedData);
+                })
+                .catch(() => {});
+        }
+
+        function renderGateBreakdown(rejected) {
+            const counts = {};
+            rejected.forEach(r => {
+                const reason = r.rejection_reason || r.reason || 'UNKNOWN';
+                counts[reason] = (counts[reason] || 0) + 1;
+            });
+            const container = document.getElementById('gate-failure-breakdown');
+            let html = '<table class="data-table"><thead><tr><th>Gate</th><th>Count</th></tr></thead><tbody>';
+            Object.entries(counts).sort((a,b) => b[1]-a[1]).forEach(([gate, count]) => {
+                html += '<tr><td><span class="rejection-code">' + esc(gate) + '</span></td><td>' + count + '</td></tr>';
+            });
+            html += '</tbody></table>';
+            container.innerHTML = html;
+        }
+
+        // ===== Council Radar Chart (Plotly) =====
+        function loadCouncilState() {
+            fetch('/api/monitoring/council-state')
+                .then(r => r.json())
+                .then(data => {
+                    const state = data.council_state || data.data || {};
+                    const agents = state.agent_signals || state.agents || [];
+                    const categories = ['Trend', 'Mean Reversion', 'Volatility', 'ML', 'Sentiment', 'Macro', 'Seasonality'];
+                    const values = categories.map(cat => {
+                        const a = agents.find(ag => (ag.agent_name||ag.name||'').includes(cat)) || {};
+                        return (a.confidence || 0) * 100;
+                    });
+                    const trace = {
+                        type: 'scatterpolar',
+                        r: values.concat([values[0]]),
+                        theta: categories.concat([categories[0]]),
+                        fill: 'toself',
+                        fillcolor: 'rgba(88,166,255,0.2)',
+                        line: { color: 'var(--accent-blue)', width: 2 },
+                        name: 'Council',
+                    };
+                    const layout = {
+                        polar: { radialaxis: { range: [0, 100], tickfont: { size: 9 } } },
+                        paper_bgcolor: 'rgba(0,0,0,0)',
+                        plot_bgcolor: 'rgba(0,0,0,0)',
+                        font: { color: '#8b949e', size: 10 },
+                        margin: { l: 40, r: 40, t: 20, b: 20 },
+                    };
+                    Plotly.newPlot('radar-chart', [trace], layout, { responsive: true });
+                })
+                .catch(() => {});
+        }
+
+        // ===== Correlation Heatmap (6x6, Plotly) =====
+        function loadCorrelationHeatmap() {
+            // Fetch price data for all 6 pairs, compute correlation matrix
+            const promises = APPROVED_PAIRS.map(s =>
+                fetch('/api/market/data/' + s + '?timeframe=1d').then(r => r.json())
+            );
+            Promise.all(promises)
+                .then(results => {
+                    const priceSeries = results.map(r => {
+                        const candles = r.data || r || [];
+                        return candles.map(c => c.c);
+                    });
+                    // Send to Web Worker for correlation computation
+                    if (worker) {
+                        worker.postMessage({
+                            type: 'computeCorrelation',
+                            data: priceSeries,
+                            labels: APPROVED_PAIRS,
+                        });
+                    } else {
+                        // Fallback: compute on main thread
+                        const matrix = computeCorrelationMatrix(priceSeries);
+                        updateCorrelationHeatmap(matrix, APPROVED_PAIRS);
+                    }
+                })
+                .catch(() => {
+                    // Show identity matrix as placeholder
+                    const n = APPROVED_PAIRS.length;
+                    const matrix = Array(n).fill(0).map((_,i) => Array(n).fill(0).map((_,j) => i===j?1:0));
+                    updateCorrelationHeatmap(matrix, APPROVED_PAIRS);
+                });
+        }
+
+        function computeCorrelationMatrix(data) {
+            const n = data.length;
+            const matrix = [];
+            for (let i = 0; i < n; i++) {
+                matrix[i] = [];
+                for (let j = 0; j < n; j++) {
+                    if (i === j) { matrix[i][j] = 1.0; continue; }
+                    const a = data[i], b = data[j];
+                    const len = Math.min(a.length, b.length);
+                    if (len < 2) { matrix[i][j] = 0; continue; }
+                    let sA=0, sB=0, sAB=0, sA2=0, sB2=0;
+                    for (let k = 0; k < len; k++) { sA+=a[k]; sB+=b[k]; sAB+=a[k]*b[k]; sA2+=a[k]*a[k]; sB2+=b[k]*b[k]; }
+                    const num = len*sAB - sA*sB;
+                    const den = Math.sqrt((len*sA2-sA*sA)*(len*sB2-sB*sB));
+                    matrix[i][j] = den === 0 ? 0 : num / den;
+                }
+            }
+            return matrix;
+        }
+
+        function updateCorrelationHeatmap(matrix, labels) {
+            const trace = {
+                z: matrix,
+                x: labels,
+                y: labels,
+                type: 'heatmap',
+                colorscale: [[0,'#f85149'],[0.5,'#1c2128'],[1,'#3fb950']],
+                showscale: true,
+                text: matrix.map(row => row.map(v => v.toFixed(2))),
+                texttemplate: '%{text}',
+                textfont: { size: 10 },
+            };
+            const layout = {
+                paper_bgcolor: 'rgba(0,0,0,0)',
+                plot_bgcolor: 'rgba(0,0,0,0)',
+                font: { color: '#8b949e', size: 10 },
+                margin: { l: 60, r: 40, t: 10, b: 40 },
+            };
+            Plotly.newPlot('correlation-heatmap', [trace], layout, { responsive: true });
+        }
+
+        // ===== Ensemble Status =====
+        function loadEnsembleStatus() {
+            fetch('/api/models/ensemble/status')
+                .then(r => r.json())
+                .then(data => {
+                    const container = document.getElementById('ensemble-status');
+                    if (!data.trained) {
+                        container.innerHTML = '<div class="empty-state"><i class="fas fa-brain"></i>Ensemble not trained. Base learners available: LSTM=' + esc(data.available_base_learners?.LSTM) + ', XGBoost=' + esc(data.available_base_learners?.XGBoost) + ', TabNet=' + esc(data.available_base_learners?.TabNet) + '</div>';
+                        return;
+                    }
+                    let html = '<table class="data-table"><tbody>';
+                    html += '<tr><td>Version</td><td>v' + esc(data.version) + '</td></tr>';
+                    html += '<tr><td>Base Learners</td><td>' + esc((data.base_learners || []).join(', ')) + '</td></tr>';
+                    html += '<tr><td>Meta-Learner</td><td>' + esc(data.meta_learner || 'Ridge') + '</td></tr>';
+                    html += '<tr><td>Walk-Forward Rounds</td><td>' + esc(data.walk_forward_rounds) + '</td></tr>';
+                    html += '<tr><td>Calibration Size</td><td>' + esc(data.calibration_size) + ' samples</td></tr>';
+                    html += '<tr><td>Confidence Level</td><td>' + (data.confidence_level * 100) + '%</td></tr>';
+                    html += '</tbody></table>';
+                    if (data.meta_weights) {
+                        html += '<div style="margin-top:8px;font-size:0.8rem"><strong>Meta-Learner Weights:</strong><br>';
+                        Object.entries(data.meta_weights).forEach(([k,v]) => {
+                            html += esc(k) + ': ' + v.toFixed(4) + '<br>';
+                        });
+                        html += '</div>';
+                    }
+                    container.innerHTML = html;
+                })
+                .catch(() => {});
+        }
+
+        // ===== Efficient Frontier (Plotly) =====
+        function loadFrontier() {
+            fetch('/api/portfolio/frontier?symbols=' + APPROVED_PAIRS.join(','))
+                .then(r => r.json())
+                .then(data => {
+                    const points = data.frontier || data.data || [];
+                    if (!points.length) return;
+                    const trace = {
+                        x: points.map(p => p.volatility || p.std),
+                        y: points.map(p => p.return || p.mean),
+                        mode: 'markers',
+                        marker: { size: 6, color: points.map(p => p.sharpe || 0), colorscale: 'Viridis', showscale: true },
+                        type: 'scatter',
+                        name: 'Portfolio',
+                    };
+                    const layout = {
+                        xaxis: { title: 'Volatility' },
+                        yaxis: { title: 'Return' },
+                        paper_bgcolor: 'rgba(0,0,0,0)',
+                        plot_bgcolor: 'rgba(0,0,0,0)',
+                        font: { color: '#8b949e', size: 10 },
+                        margin: { l: 50, r: 40, t: 10, b: 40 },
+                    };
+                    Plotly.newPlot('frontier-chart', [trace], layout, { responsive: true });
+                })
+                .catch(() => {});
+        }
+
+        // ===== SHAP Display =====
+        function loadSHAP() {
+            // SHAP data is loaded per-signal via the genealogy panel
+            // This is a placeholder that explains the feature
+            const container = document.getElementById('shap-display');
+            container.innerHTML = '<div class="empty-state"><i class="fas fa-lightbulb"></i>Click a signal in the Signal Forensics tab to view SHAP feature attributions from the heterogeneous ensemble.</div>';
+        }
+
+        function renderSHAPValues(shapData) {
+            const container = document.getElementById('shap-display');
+            if (!shapData || !shapData.all_values) {
+                container.innerHTML = '<div class="empty-state"><i class="fas fa-lightbulb"></i>No SHAP values available</div>';
+                return;
+            }
+            const entries = Object.entries(shapData.all_values).sort((a,b) => Math.abs(b[1]) - Math.abs(a[1]));
+            let html = '';
+            entries.forEach(([feature, value]) => {
+                const pct = Math.abs(value) * 100;
+                const cls = value > 0 ? 'positive' : 'negative';
+                html += '<div class="shap-bar-container">';
+                html += '<span class="shap-feature-name">' + esc(feature) + '</span>';
+                html += '<div class="shap-bar-bg"><div class="shap-bar-fill ' + cls + '" style="width:' + pct + '%"></div></div>';
+                html += '<span class="shap-value">' + value.toFixed(4) + '</span>';
+                html += '</div>';
+            });
+            if (shapData.summary) {
+                html = '<div style="margin-bottom:8px;font-size:0.8rem;color:var(--text-secondary)"><strong>' + esc(shapData.summary) + '</strong></div>' + html;
+            }
+            container.innerHTML = html;
+        }
+
+        // ===== Agent Performance =====
+        function loadAgentPerformance() {
+            fetch('/api/monitoring/council-state')
+                .then(r => r.json())
+                .then(data => {
+                    const state = data.council_state || data.data || {};
+                    const agents = state.agent_signals || state.agents || [];
+                    const container = document.getElementById('agent-performance');
+                    if (!agents.length) { container.innerHTML = '<div class="empty-state"><i class="fas fa-users"></i>No agent data</div>'; return; }
+                    let html = '<table class="data-table"><thead><tr><th>Agent</th><th>Direction</th><th>Confidence</th><th>Status</th><th>Win Rate</th></tr></thead><tbody>';
+                    agents.forEach(a => {
+                        const dir = a.direction || a.signal_type || 'NEUTRAL';
+                        const dirClass = dir === 'BUY' ? 'signal-buy' : dir === 'SELL' ? 'signal-sell' : 'signal-neutral';
+                        const disabled = a.disabled || false;
+                        const wr = a.win_rate || 0;
+                        const wrClass = wr >= 0.68 ? 'ok' : 'err';
+                        html += '<tr><td>' + esc(a.agent_name || a.name) + '</td><td class="' + dirClass + '">' + esc(dir) + '</td><td>' + ((a.confidence||0)*100).toFixed(0) + '%</td><td>' + (disabled ? '<span style="color:var(--accent-red)">Disabled</span>' : '<span style="color:var(--accent-green)">Active</span>') + '</td><td class="' + wrClass + '">' + (wr*100).toFixed(0) + '%</td></tr>';
+                    });
+                    html += '</tbody></table>';
+                    container.innerHTML = html;
+                })
+                .catch(() => {});
+        }
+
+        // ===== Settings =====
+        function loadSettings() {
+            fetch('/api/settings')
+                .then(r => r.json())
+                .then(data => {
+                    const cfg = data.config || data.data || {};
+                    const rm = cfg.risk_management || {};
+                    const cb = cfg.circuit_breakers || {};
+                    const ml = cfg.meta_labeler || {};
+                    document.getElementById('set-risk').value = (rm.max_risk_per_trade_pct || 0.5) * 100;
+                    document.getElementById('set-kelly').value = rm.kelly_fraction || 0.5;
+                    document.getElementById('set-cb-loss').value = (cb.daily_loss_halt_pct || 3) * 100;
+                    document.getElementById('set-cb-consec').value = cb.consecutive_losses_halt || 5;
+                    document.getElementById('set-wf-rounds').value = ml.walk_forward_rounds || 30;
+                })
+                .catch(() => {});
+        }
+
+        function saveSettings(event) {
+            event.preventDefault();
+            const config = {
+                risk_management: {
+                    max_risk_per_trade_pct: parseFloat(document.getElementById('set-risk').value) / 100,
+                    kelly_fraction: parseFloat(document.getElementById('set-kelly').value),
+                },
+                circuit_breakers: {
+                    daily_loss_halt_pct: parseFloat(document.getElementById('set-cb-loss').value) / 100,
+                    consecutive_losses_halt: parseInt(document.getElementById('set-cb-consec').value),
+                },
+                meta_labeler: {
+                    walk_forward_rounds: parseInt(document.getElementById('set-wf-rounds').value),
+                },
+            };
+            fetch('/api/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(config),
+            })
+                .then(r => r.json())
+                .then(data => alert('Settings saved!'))
+                .catch(err => alert('Failed to save: ' + err));
+        }
+
+        function loadDBStatus() {
+            const container = document.getElementById('db-status');
+            container.innerHTML = '<table class="data-table"><tbody>' +
+                '<tr><td>Backend</td><td>SQLite (TimescaleDB layer available)</td></tr>' +
+                '<tr><td>Connection Pool</td><td>asyncpg ready (install asyncpg to enable)</td></tr>' +
+                '<tr><td>Hypertables</td><td>11 tables defined</td></tr>' +
+                '</tbody></table>';
+        }
+
+        function loadProviderStatus() {
+            const container = document.getElementById('provider-status');
+            container.innerHTML = '<table class="data-table"><tbody>' +
+                '<tr><td>LunarCrush</td><td><span style="color:var(--text-muted)">Disabled (needs API key)</span></td></tr>' +
+                '<tr><td>Santiment</td><td><span style="color:var(--text-muted)">Disabled (needs API key)</span></td></tr>' +
+                '<tr><td>CryptoPanic</td><td><span style="color:var(--text-muted)">Disabled (needs auth token)</span></td></tr>' +
+                '</tbody></table>';
+        }
+
+        // ===== Reports =====
+        function loadReports() {
+            fetch('/api/reports/list')
+                .then(r => r.json())
+                .then(data => {
+                    const reports = data.files || data.data || [];
+                    const container = document.getElementById('reports-list');
+                    if (!reports.length) { container.innerHTML = '<div class="empty-state"><i class="fas fa-file"></i>No reports generated</div>'; return; }
+                    let html = '<table class="data-table"><thead><tr><th>Name</th><th>Size</th><th>Modified</th><th>Action</th></tr></thead><tbody>';
+                    reports.forEach(r => {
+                        html += '<tr><td>' + esc(r.name || '') + '</td><td>' + ((r.size||0)/1024).toFixed(1) + ' KB</td><td>' + esc((r.modified||'').substring(0,19)) + '</td><td><a href="/' + esc(r.path || r.name) + '" target="_blank" style="color:var(--accent-blue)">View</a></td></tr>';
+                    });
+                    html += '</tbody></table>';
+                    container.innerHTML = html;
+                })
+                .catch(() => {});
+        }
+
+        // ===== Backtest =====
+        function runBacktest(event) {
+            event.preventDefault();
+            const btn = document.getElementById('bt-run-btn');
+            btn.innerHTML = '<span class="spinner"></span> Running...';
+            btn.disabled = true;
+
+            const payload = {
+                strategy: document.getElementById('bt-strategy').value,
+                symbol: document.getElementById('bt-symbol').value,
+                timeframe: document.getElementById('bt-timeframe').value,
+                initialCapital: parseFloat(document.getElementById('bt-capital').value),
+            };
+
+            fetch('/api/backtest/run', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            })
+                .then(r => r.json())
+                .then(data => {
+                    btn.innerHTML = '<i class="fas fa-play me-1"></i>Run Backtest';
+                    btn.disabled = false;
+
+                    const result = data.results || data.data || data;
+                    const metrics = result.metrics || result.performance_metrics || {};
+
+                    // Display metrics
+                    const mc = document.getElementById('bt-metrics');
+                    let mh = '<table class="data-table"><tbody>';
+                    if (metrics.total_return !== undefined) mh += '<tr><td>Total Return</td><td>' + (metrics.total_return * 100).toFixed(2) + '%</td></tr>';
+                    if (metrics.sharpe_ratio !== undefined) mh += '<tr><td>Sharpe Ratio</td><td>' + metrics.sharpe_ratio.toFixed(2) + '</td></tr>';
+                    if (metrics.max_drawdown !== undefined) mh += '<tr><td>Max Drawdown</td><td>' + (metrics.max_drawdown * 100).toFixed(2) + '%</td></tr>';
+                    if (metrics.win_rate !== undefined) mh += '<tr><td>Win Rate</td><td>' + (metrics.win_rate * 100).toFixed(1) + '%</td></tr>';
+                    mh += '</tbody></table>';
+                    mc.innerHTML = mh;
+
+                    // Walk-forward validation
+                    const wf = result.walk_forward_validation || {};
+                    const wfc = document.getElementById('wf-validation-status');
+                    if (wf.passed !== undefined) {
+                        wfc.innerHTML = '<div style="text-align:center;padding:10px">' +
+                            '<div class="kpi-value ' + (wf.passed ? 'ok' : 'err') + '" style="font-size:1.5rem">' + (wf.passed ? 'Γ£ô PASSED' : 'Γ£ù FAILED') + '</div>' +
+                            '<div style="font-size:0.8rem;color:var(--text-muted);margin-top:4px">' + esc(wf.reason || '') + '</div>' +
+                            '<div style="font-size:0.75rem;color:var(--text-muted);margin-top:4px">Rounds: ' + (wf.num_rounds_configured || 30) + ' | Windows: ' + (wf.num_windows || 0) + '</div>' +
+                            '</div>';
+                    }
+                })
+                .catch(err => {
+                    btn.innerHTML = '<i class="fas fa-play me-1"></i>Run Backtest';
+                    btn.disabled = false;
+                    alert('Backtest failed: ' + err);
+                });
+        }
+
+        // ===== Equity Chart =====
+        function loadEquityChart() {
+            fetch('/api/trading/stats')
+                .then(r => r.json())
+                .then(data => {
+                    const stats = data.stats || data.data || {};
+                    const history = stats.equity_curve || [];
+                    if (!history.length) return;
+                    const ts = history.map(h => Math.floor(new Date(h.time || h.timestamp).getTime() / 1000));
+                    const vals = history.map(h => h.equity || h.value || 0);
+                    if (ts.some(v => isNaN(v))) return;
+                    const opts = {
+                        width: document.getElementById('equity-chart').offsetWidth,
+                        height: 250,
+                        series: [{ label: 'Time' }, { label: 'Equity', stroke: 'var(--accent-green)', width: 2, fill: 'rgba(63,185,80,0.1)' }],
+                        axes: [
+                            {},
+                            { values: function(u, vals) { return vals.map(function(v) { return '$' + Number(v).toLocaleString(undefined, {maximumFractionDigits:0}); }); } }
+                        ],
+                        scales: { x: { time: true } },
+                    };
+                    if (equityChart) equityChart.destroy();
+                    equityChart = new uPlot(opts, [ts, vals], document.getElementById('equity-chart'));
+                })
+                .catch(() => {});
+        }
+
+        // ===== Keyboard Navigation (Accessibility) =====
+        document.addEventListener('keydown', (e) => {
+            // Arrow keys to switch tabs
+            if (e.target.classList.contains('nav-tab-btn') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+                const tabs = Array.from(document.querySelectorAll('.nav-tab-btn'));
+                const current = tabs.indexOf(e.target);
+                const next = e.key === 'ArrowRight' ? (current + 1) % tabs.length : (current - 1 + tabs.length) % tabs.length;
+                tabs[next].focus();
+                tabs[next].click();
+            }
+            // Enter/Space on watchlist pill
+            if (e.target.classList.contains('watchlist-pill') && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                e.target.click();
+            }
+        });
+
+        // ===== Initialize =====
+        function init() {
+            initWorker();
+            initSocket();
+
+            // Stagger initial data loads to avoid request burst
+            loadPriceChart();
+            setTimeout(loadRecentSignals, 200);
+            setTimeout(loadEquityChart, 400);
+
+            // Periodic refresh ΓÇö pause when page is hidden
+            const POLL_INTERVAL = 10000;
+            let pollTimer = null;
+            function schedulePoll() {
+                if (pollTimer) clearTimeout(pollTimer);
+                pollTimer = setTimeout(() => {
+                    if (document.getElementById('content-live').classList.contains('active')) {
+                        loadRecentSignals();
+                    }
+                    schedulePoll();
+                }, POLL_INTERVAL);
+            }
+            schedulePoll();
+
+            // Pause/resume based on page visibility
+            document.addEventListener('visibilitychange', () => {
+                if (document.hidden && pollTimer) {
+                    clearTimeout(pollTimer);
+                    pollTimer = null;
+                } else if (!document.hidden && !pollTimer) {
+                    schedulePoll();
+                }
+            });
+        }
+
+        window.addEventListener('DOMContentLoaded', init);
+        window.addEventListener('resize', () => {
+            if (priceChart) priceChart.setSize({ width: document.getElementById('price-chart').offsetWidth, height: 350 });
+        });
+    </script>
+</body>
+</html>
