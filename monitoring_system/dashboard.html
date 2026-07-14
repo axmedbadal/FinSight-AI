@@ -1097,31 +1097,32 @@
                     }
                     var ts = candles.map(c => Math.floor(new Date(c.x).getTime() / 1000)).filter(v => !isNaN(v));
                     var o = candles.map(c => c.o || 0);
-                    var h = candles.map(c => c.h || 0);
-                    var l = candles.map(c => c.l || 0);
-                    var c = candles.map(c => c.c || 0);
+                    var ha = candles.map(c => c.h || 0);
+                    var lo = candles.map(c => c.l || 0);
+                    var cl = candles.map(c => c.c || 0);
                     if (!ts.length) return;
+                    var w = Math.max(container.offsetWidth || 600, 300);
                     var opts = {
-                        width: container.offsetWidth || 600,
+                        width: w,
                         height: 350,
                         series: [
                             { label: 'Time' },
                             { label: 'Open',  show: false },
                             { label: 'High',  show: false },
                             { label: 'Low',   show: false },
-                            { label: 'Close', show: false },
+                            { label: 'Close', show: true, stroke: 'transparent', width: 0 },
                         ],
                         scales: { x: { time: true } },
                         hooks: {
                             drawSeries: [
-                                (u, sIdx) => { if (sIdx === 1) _drawCandles(u); }
+                                function(u, sIdx) { if (sIdx === 4) _drawCandles(u); }
                             ]
                         }
                     };
                     if (priceChart) priceChart.destroy();
-                    priceChart = new uPlot(opts, [ts, o, h, l, c], container);
+                    priceChart = new uPlot(opts, [ts, o, ha, lo, cl], container);
                 })
-                .catch(err => { console.error('Price chart load failed:', err); });
+                .catch(function(err) {});
         }
 
         function updateResourceChart(metric) {
@@ -1778,21 +1779,28 @@
                     var stats = data?.stats || data?.data || {};
                     var history = stats?.equity_curve || [];
                     if (!Array.isArray(history) || !history.length) {
-                        safeHTML('equity-chart', '<div class="empty-state"><i class="fas fa-chart-area"></i>Waiting for live data connection...</div>');
+                        safeHTML('equity-chart', '<div class="empty-state"><i class="fas fa-chart-area"></i>Waiting for live data...</div>');
                         return;
                     }
                     var ts = history.map(function(h) { return Math.floor(new Date(h?.time || h?.timestamp).getTime() / 1000); }).filter(function(v) { return !isNaN(v); });
                     var vals = history.map(function(h) { return h?.equity || h?.value || 0; });
                     if (!ts.length) return;
+                    var w = Math.max(container.offsetWidth || 400, 300);
+                    var minVal = Math.min.apply(null, vals);
+                    var maxVal = Math.max.apply(null, vals);
+                    var pad = (maxVal - minVal) * 0.1 || 100;
                     var opts = {
-                        width: container.offsetWidth || 400,
+                        width: w,
                         height: 250,
-                        series: [{ label: 'Time' }, { label: 'Equity', stroke: '#3fb950', width: 2, fill: 'rgba(63,185,80,0.1)' }],
+                        series: [
+                            { label: 'Time' },
+                            { label: 'Equity', stroke: '#3fb950', width: 2, fill: 'rgba(63,185,80,0.1)' }
+                        ],
                         axes: [
                             {},
                             { values: function(u, vals) { return vals.map(function(v) { return '$' + Number(v).toLocaleString(undefined, {maximumFractionDigits:0}); }); } }
                         ],
-                        scales: { x: { time: true } },
+                        scales: { x: { time: true }, y: { range: [minVal - pad, maxVal + pad] } },
                     };
                     if (equityChart) equityChart.destroy();
                     equityChart = new uPlot(opts, [ts, vals], container);
@@ -1815,15 +1823,59 @@
             }
         });
 
+        // ===== Chart Rendering Helpers =====
+        var _chartResizeTimer = null;
+        function redrawAllCharts() {
+            try {
+                if ($('price-chart') && $('price-chart').offsetWidth > 0) {
+                    if (priceChart) { priceChart.destroy(); priceChart = null; }
+                    loadPriceChart();
+                }
+            } catch(e) {}
+            try {
+                if ($('equity-chart') && $('equity-chart').offsetWidth > 0) {
+                    if (equityChart) { equityChart.destroy(); equityChart = null; }
+                    loadEquityChart();
+                }
+            } catch(e) {}
+        }
+
+        function setupChartObserver() {
+            var target = $('main-content') || $('price-chart')?.parentElement || document.body;
+            if (typeof ResizeObserver !== 'undefined') {
+                var ro = new ResizeObserver(function() {
+                    if (_chartResizeTimer) clearTimeout(_chartResizeTimer);
+                    _chartResizeTimer = setTimeout(redrawAllCharts, 500);
+                });
+                try { ro.observe(target); } catch(e) {}
+                // Also trigger after layout stabilizes
+                setTimeout(redrawAllCharts, 1000);
+            } else {
+                setTimeout(redrawAllCharts, 1000);
+                window.addEventListener('resize', function() {
+                    if (_chartResizeTimer) clearTimeout(_chartResizeTimer);
+                    _chartResizeTimer = setTimeout(redrawAllCharts, 500);
+                });
+            }
+        }
+
         // ===== Initialize =====
         function init() {
-            try { initWorker(); } catch(e) { console.warn('Worker init failed:', e); }
-            try { initSocket(); } catch(e) { console.warn('Socket init failed:', e); }
+            try { initWorker(); } catch(e) {}
+            try { initSocket(); } catch(e) {}
 
-            // Stagger initial data loads to avoid request burst
-            try { loadPriceChart(); } catch(e) { console.warn('Price chart init failed:', e); }
-            setTimeout(function() { try { loadRecentSignals(); } catch(e) { console.warn('Signals init failed:', e); } }, 200);
-            setTimeout(function() { try { loadEquityChart(); } catch(e) { console.warn('Equity chart init failed:', e); } }, 400);
+            // Stagger initial data loads
+            try { loadPriceChart(); } catch(e) {}
+            setTimeout(function() { try { loadRecentSignals(); } catch(e) {} }, 200);
+            setTimeout(function() { try { loadEquityChart(); } catch(e) {} }, 400);
+
+            // Redraw charts once layout is fully settled
+            setTimeout(function() {
+                try {
+                    if (!priceChart || !$('price-chart')?.querySelector('canvas')) redrawAllCharts();
+                } catch(e) {}
+            }, 1500);
+            setupChartObserver();
 
             // Periodic refresh - pause when page is hidden
             var POLL_INTERVAL = 10000;
@@ -1856,8 +1908,12 @@
         window.addEventListener('DOMContentLoaded', init);
         window.addEventListener('resize', function() {
             try {
-                var el = $('price-chart');
-                if (priceChart && el) priceChart.setSize({ width: el.offsetWidth || 600, height: 350 });
+                var w = $('price-chart')?.offsetWidth;
+                if (w && priceChart) priceChart.setSize({ width: Math.max(w, 300), height: 350 });
+                var w2 = $('equity-chart')?.offsetWidth;
+                if (w2 && equityChart) equityChart.setSize({ width: Math.max(w2, 300), height: 250 });
+                var w3 = $('resource-chart')?.offsetWidth;
+                if (w3 && resourceChart) resourceChart.setSize({ width: Math.max(w3, 300), height: 160 });
             } catch(e) {}
         });
     </script>
