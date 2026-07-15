@@ -16,7 +16,7 @@ from pathlib import Path
 
 # DB abstraction layer — routes through db_layer for configurable backend
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from db_layer import get_sync_connection as _db_get_sync_connection
+from db_layer import get_sync_connection as _db_get_sync_connection, get_backend_name as _get_backend
 
 # Setup logging
 logger = logging.getLogger(__name__)
@@ -75,18 +75,31 @@ class ComponentIntegrator:
             return None  # Suppressed by cooldown
         self._last_alert_times[title] = now
 
-        alert_id = f"{category}_{int(now)}"
+        is_pg = _get_backend() == "timescaledb"
+        if is_pg:
+            alert_id = int(now)
+        else:
+            alert_id = f"{category}_{int(now)}"
         db = self.monitoring_system.db_manager
         conn = _db_get_sync_connection(db.db_path)
         cursor = conn.cursor()
         try:
-            cursor.execute('''
-                INSERT OR REPLACE INTO alerts
-                (id, title, description, severity, category, timestamp,
-                 acknowledged, escalation_level, resolved)
-                VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0)
-            ''', (alert_id, title, description, severity, category,
-                  datetime.now().isoformat()))
+            if is_pg:
+                cursor.execute('''
+                    INSERT INTO alerts
+                    (title, description, severity, category, timestamp,
+                     acknowledged, escalation_level, resolved)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ''', (title, description, severity, category,
+                      datetime.now().isoformat(), False, 0, False))
+            else:
+                cursor.execute('''
+                    INSERT OR REPLACE INTO alerts
+                    (id, title, description, severity, category, timestamp,
+                     acknowledged, escalation_level, resolved)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ''', (alert_id, title, description, severity, category,
+                      datetime.now().isoformat(), False, 0, False))
             conn.commit()
             logger.info(f"Alert created: {alert_id} - {title}")
         except Exception as exc:
@@ -585,12 +598,13 @@ class SignalGeneratorIntegrator(ComponentIntegrator):
             # Simulate recent signals
             current_time = datetime.now()
             for i in range(random.randint(0, 3)):  # 0-3 new signals
+                sym = random.choice(['SOLUSDT', 'XRPUSDT', 'SUIUSDT', 'DOTUSDT', 'ADAUSDT', 'XLMUSDT'])
                 signal = {
                     'timestamp': current_time,
-                    'symbol': random.choice(['SOLUSDT', 'XRPUSDT', 'SUIUSDT', 'DOTUSDT', 'ADAUSDT', 'XLMUSDT']),
+                    'symbol': sym,
                     'type': random.choice(['buy', 'sell', 'hold']),
                     'confidence': random.uniform(0.6, 0.95),
-                    'price': self._realistic_price(signal['symbol']),
+                    'price': self._realistic_price(sym),
                     'predicted_return': random.uniform(-0.1, 0.1)
                 }
                 self.signal_history.append(signal)

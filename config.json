@@ -11,6 +11,7 @@
     "database": {
         "backend": "timescaledb",
         "database_url": "postgresql://postgres:REDACTED@localhost:5432/finsight",
+        "db_path": "data/monitoring.db",
         "pool_min_size": 5,
         "pool_max_size": 20
     },

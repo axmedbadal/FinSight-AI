@@ -402,8 +402,9 @@ if not _DB_BACKEND or not _DATABASE_URL:
 if not _DB_BACKEND:
     _DB_BACKEND = "sqlite"
 
-# Module-level sync connection cache
+# Module-level sync connection cache and fallback flag
 _sync_conn: Optional[_sqlite3.Connection] = None
+_pg_fellback: bool = False
 
 
 class _Psycopg2Row:
@@ -586,9 +587,27 @@ def get_sync_connection(db_path: str = "") -> _sqlite3.Connection:
     All connections route through this function, making the backend switch
     a single config change (DB_BACKEND env var or config.json).
     """
-    global _sync_conn
+    global _sync_conn, _pg_fellback
 
     path = db_path or _DB_PATH
+
+    # If we already fell back to SQLite, reuse the cached SQLite connection
+    if _pg_fellback:
+        if _sync_conn is not None:
+            try:
+                _sync_conn.execute("SELECT 1")
+                return _sync_conn
+            except Exception:
+                _sync_conn = None
+        conn = _sqlite3.connect(path, timeout=30.0)
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            conn.execute("PRAGMA busy_timeout=5000")
+        except Exception:
+            pass
+        _sync_conn = conn
+        return conn
 
     if _DB_BACKEND == "timescaledb" and _DATABASE_URL:
         try:
@@ -600,10 +619,18 @@ def get_sync_connection(db_path: str = "") -> _sqlite3.Connection:
                 "TimescaleDB backend requested but psycopg2 not installed — "
                 "falling back to SQLite. Install with: pip install psycopg2-binary"
             )
+            _pg_fellback = True
         except Exception as e:
             logger.warning("TimescaleDB connection failed, falling back to SQLite: %s", e)
+            _pg_fellback = True
 
     # SQLite fallback (default)
+    if _sync_conn is not None:
+        try:
+            _sync_conn.execute("SELECT 1")
+            return _sync_conn
+        except Exception:
+            _sync_conn = None
     conn = _sqlite3.connect(path, timeout=30.0)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -611,6 +638,7 @@ def get_sync_connection(db_path: str = "") -> _sqlite3.Connection:
         conn.execute("PRAGMA busy_timeout=5000")
     except Exception:
         pass
+    _sync_conn = conn
     return conn
 
 
@@ -686,5 +714,7 @@ def get_db_path() -> str:
 
 
 def get_backend_name() -> str:
-    """Return the current backend name."""
+    """Return the effective backend name (reflecting fallbacks)."""
+    if _pg_fellback:
+        return "sqlite"
     return _DB_BACKEND
