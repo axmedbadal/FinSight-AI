@@ -1109,16 +1109,10 @@
                         select: { show: true },
                         series: [
                             { label: 'Time' },
-                            { label: 'Open',  show: false },
-                            { label: 'High',  show: false },
-                            { label: 'Low',   show: false },
-                            { label: 'Close', show: true, stroke: 'transparent', width: 0 },
+                            { label: 'Close', stroke: '#58a6ff', width: 2, fill: 'rgba(88,166,255,0.08)', points: { show: false } },
                         ],
                         scales: { x: { time: true } },
                         hooks: {
-                            drawSeries: [
-                                function(u, sIdx) { if (sIdx === 4) _drawCandles(u); }
-                            ],
                             setSelect: [
                                 function(u) {
                                     var min = u.posToVal(u.select.left, 'x');
@@ -1129,7 +1123,7 @@
                         }
                     };
                     if (priceChart) priceChart.destroy();
-                    priceChart = new uPlot(opts, [ts, o, ha, lo, cl], container);
+                    priceChart = new uPlot(opts, [ts, cl], container);
                     // Mouse wheel zoom
                     container.addEventListener('wheel', function(e) {
                         e.preventDefault();
@@ -1200,10 +1194,13 @@
         function formatTs(ts) {
             if (!ts) return '--';
             try {
+                var s = String(ts);
+                var m = s.match(/(\d{2}):(\d{2}):(\d{2})/);
+                if (m) return m[1] + ':' + m[2] + ':' + m[3];
                 var d = new Date(ts);
-                if (isNaN(d.getTime())) return esc(String(ts).substring(0,19));
+                if (isNaN(d.getTime())) return esc(s.substring(0,19));
                 var pad = function(n) { return String(n).padStart(2, '0'); };
-                return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+                return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
             } catch(e) { return esc(String(ts).substring(0,19)); }
         }
         function renderSignals(signals, containerId) {
