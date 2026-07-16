@@ -3,18 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
-    <meta name="description" content="FinSight AI ΓÇö Real-time crypto trading intelligence dashboard">
+    <meta name="description" content="FinSight AI - Real-time crypto trading intelligence dashboard">
     <meta name="theme-color" content="#0d1117">
-    <title>FinSight AI ΓÇö Trading Intelligence Dashboard</title>
+    <title>FinSight AI - Trading Intelligence Dashboard</title>
 
     <!-- Accessibility: skip link -->
     <link rel="stylesheet" href="/static/css/bootstrap.min.css">
 
-    <!-- uPlot: WebGL-accelerated time-series charts (60 FPS) ΓÇö critical, load immediately -->
+    <!-- uPlot: WebGL-accelerated time-series charts (60 FPS) - critical, load immediately -->
     <script src="/static/js/uPlot.min.js"></script>
     <link rel="stylesheet" href="/static/css/uPlot.min.css">
 
-    <!-- Socket.IO for real-time push ΓÇö critical, load immediately -->
+    <!-- Socket.IO for real-time push - critical, load immediately -->
     <script src="/static/js/socket.io.min.js"></script>
 
     <!-- Font Awesome: lazy loaded after initial render -->
@@ -541,7 +541,7 @@
             <div class="row">
                 <div class="col-lg-8">
                     <div class="card">
-                        <div class="card-title"><i class="fas fa-chart-candlestick"></i> Price Chart ΓÇö <span id="current-symbol-display">SOLUSDT</span></div>
+                        <div class="card-title"><i class="fas fa-chart-candlestick"></i> Price Chart - <span id="current-symbol-display">SOLUSDT</span></div>
                         <div id="price-chart" class="uplot-container" style="height:350px" role="img" aria-label="Price candlestick chart"></div>
                     </div>
                 </div>
@@ -719,7 +719,7 @@
                 </div>
                 <div class="col-lg-6">
                     <div class="card">
-                        <div class="card-title"><i class="fas fa-th"></i> Pair Correlation Heatmap (6├ù6)</div>
+                        <div class="card-title"><i class="fas fa-th"></i> Pair Correlation Heatmap (6x6)</div>
                         <div id="correlation-heatmap" class="plotly-chart" style="height:300px" role="img" aria-label="6 by 6 pair correlation heatmap"></div>
                     </div>
                 </div>
@@ -1047,40 +1047,41 @@
         }
 
         // ===== uPlot Candlestick Chart =====
-        function _drawCandles(u) {
-            const ctx = u.ctx;
-            const xdata  = u.data[0];
-            const opens  = u.data[1];
-            const highs  = u.data[2];
-            const lows   = u.data[3];
-            const closes = u.data[4];
-            const i0 = u.data[0].length ? 0 : 0;
-            const i1 = xdata.length - 1;
-            if (i1 < 0) return;
-            const bodyW = Math.max(1, Math.min(10, u.bbox.width / Math.max(1, i1 - i0) * 0.5));
-            const bull = '#26a69a';
-            const bear = '#ef5350';
-            for (let i = 0; i <= i1; i++) {
-                const x  = u.valToPos(xdata[i], 'x', true);
-                const yO = u.valToPos(opens[i], 'y', true);
-                const yH = u.valToPos(highs[i], 'y', true);
-                const yL = u.valToPos(lows[i], 'y', true);
-                const yC = u.valToPos(closes[i], 'y', true);
+        function _drawCandles(u, ohlc) {
+            var ctx = u.ctx;
+            var xdata = u.data[0];
+            var i1 = xdata.length - 1;
+            if (i1 < 0 || !ohlc || !ohlc.length) return;
+            var bodyW = Math.max(1, Math.min(10, u.bbox.width / Math.max(1, i1) * 0.5));
+            var bull = '#26a69a';
+            var bear = '#ef5350';
+            for (var i = 0; i <= i1; i++) {
+                var o = ohlc[i][0], h = ohlc[i][1], l = ohlc[i][2], c = ohlc[i][3];
+                var x  = u.valToPos(xdata[i], 'x', true);
+                var yO = u.valToPos(o, 'y', true);
+                var yH = u.valToPos(h, 'y', true);
+                var yL = u.valToPos(l, 'y', true);
+                var yC = u.valToPos(c, 'y', true);
                 if (isNaN(x) || isNaN(yO)) continue;
-                const bullish = closes[i] >= opens[i];
-                const col = bullish ? bull : bear;
+                var bullish = c >= o;
+                var col = bullish ? bull : bear;
+                // Wick
                 ctx.beginPath();
                 ctx.strokeStyle = col;
                 ctx.lineWidth = 1;
                 ctx.moveTo(x + 0.5, yH);
                 ctx.lineTo(x + 0.5, yL);
                 ctx.stroke();
-                const top = Math.min(yO, yC);
-                const bot = Math.max(yO, yC);
-                const h   = Math.max(bot - top, 1);
+                // Body
+                var top = Math.min(yO, yC);
+                var bot = Math.max(yO, yC);
+                var bh = Math.max(bot - top, 1);
                 ctx.beginPath();
-                ctx.fillStyle = col;
-                ctx.fillRect(x - bodyW / 2, top, bodyW, h);
+                ctx.fillStyle = bullish ? col : '#1c2128';
+                ctx.fillRect(x - bodyW / 2, top, bodyW, bh);
+                ctx.strokeStyle = col;
+                ctx.lineWidth = 1;
+                ctx.strokeRect(x - bodyW / 2, top, bodyW, bh);
             }
         }
 
@@ -1095,11 +1096,8 @@
                         safeHTML('price-chart', '<div class="empty-state"><i class="fas fa-chart-line"></i>Waiting for live data connection...</div>');
                         return;
                     }
-                    var ts = candles.map(c => Math.floor(new Date(c.x).getTime() / 1000)).filter(v => !isNaN(v));
-                    var o = candles.map(c => c.o || 0);
-                    var ha = candles.map(c => c.h || 0);
-                    var lo = candles.map(c => c.l || 0);
-                    var cl = candles.map(c => c.c || 0);
+                    var ts = candles.map(c => Math.floor(new Date(c.x).getTime() / 1000)).filter(function(v) { return !isNaN(v); });
+                    var ohlc = candles.map(function(c) { return [c.o || 0, c.h || 0, c.l || 0, c.c || 0]; });
                     if (!ts.length) return;
                     var w = Math.max(container.offsetWidth || 600, 300);
                     var opts = {
@@ -1109,10 +1107,13 @@
                         select: { show: true },
                         series: [
                             { label: 'Time' },
-                            { label: 'Close', stroke: '#58a6ff', width: 2, fill: 'rgba(88,166,255,0.08)', points: { show: false } },
+                            { label: 'Close', stroke: '#58a6ff', width: 0, points: { show: false }, fill: 'rgba(88,166,255,0.03)' },
                         ],
                         scales: { x: { time: true } },
                         hooks: {
+                            draw: [
+                                function(u) { _drawCandles(u, ohlc); }
+                            ],
                             setSelect: [
                                 function(u) {
                                     var min = u.posToVal(u.select.left, 'x');
@@ -1123,7 +1124,7 @@
                         }
                     };
                     if (priceChart) priceChart.destroy();
-                    priceChart = new uPlot(opts, [ts, cl], container);
+                    priceChart = new uPlot(opts, [ts, ohlc.map(function(x) { return x[3]; })], container);
                     // Mouse wheel zoom
                     container.addEventListener('wheel', function(e) {
                         e.preventDefault();
