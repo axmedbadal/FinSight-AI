@@ -200,7 +200,7 @@
                 <div class="col col-6">
                     <div class="card">
                         <div class="card-title"><i class="fas fa-chart-area"></i> Equity Curve</div>
-                        <div id="equity-chart" class="chart-box" style="height:280px"></div>
+                        <div id="equity-chart" style="width:100%;height:280px"></div>
                     </div>
                 </div>
             </div>
@@ -427,7 +427,10 @@
             var canvas = $('price-canvas');
             if (!canvas || !priceData.length) return;
             var dpr = window.devicePixelRatio || 1;
-            var w = canvas.offsetWidth, h = canvas.offsetHeight;
+            var w = canvas.offsetWidth || canvas.parentElement.offsetWidth || 800;
+            var h = canvas.offsetHeight || 350;
+            if (w < 10) w = 800;
+            if (h < 10) h = 350;
             canvas.width = w * dpr;
             canvas.height = h * dpr;
             var ctx = canvas.getContext('2d');
@@ -521,28 +524,77 @@
             ctx.fillText(lastC.c.toFixed(2), w - padR - 40, yLast - 4);
         }
 
-        // ===== EQUITY CHART (uPlot) =====
+        // ===== EQUITY CHART (Canvas) =====
+        var equityData = [];
         function loadEquityChart() {
             api('/api/trading/stats').then(function(data) {
                 var stats = data.data || {};
                 var history = stats.equity_curve || [];
                 if (!history.length) { $('equity-chart').innerHTML = '<div class="empty-state"><i class="fas fa-chart-area"></i>No equity data</div>'; return; }
-                var ts = history.map(function(h){ return Math.floor(new Date(h.time || h.timestamp).getTime() / 1000); }).filter(function(v){ return !isNaN(v); });
-                var vals = history.map(function(h){ return h.value || h.equity || 0; });
-                if (!ts.length) return;
-                var container = $('equity-chart');
-                var w = Math.max(container.offsetWidth || 400, 300);
-                var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
-                var pad = (mx - mn) * 0.1 || 100;
-                var opts = {
-                    width: w, height: 280,
-                    cursor: { show: true },
-                    series: [{},{ stroke: '#3fb950', width: 2, fill: 'rgba(63,185,80,0.1)' }],
-                    scales: { x: { time: true }, y: { range: [mn-pad, mx+pad] } },
-                };
-                if (equityChart) equityChart.destroy();
-                equityChart = new uPlot(opts, [ts, vals], container);
+                equityData = history.map(function(h){ return { t: h.time || h.timestamp, v: h.value || h.equity || 0 }; });
+                drawEquity();
             });
+        }
+
+        function drawEquity() {
+            var canvas = $('equity-chart');
+            if (!canvas || !equityData.length) return;
+            canvas.innerHTML = '';
+            canvas.innerHTML = '<canvas id="equity-canvas" style="width:100%;height:280px"></canvas>';
+            var c = $('equity-canvas');
+            var dpr = window.devicePixelRatio || 1;
+            var w = c.offsetWidth || c.parentElement.offsetWidth || 400;
+            var h = 280;
+            if (w < 10) w = 400;
+            c.width = w * dpr; c.height = h * dpr;
+            var ctx = c.getContext('2d');
+            ctx.scale(dpr, dpr);
+            ctx.clearRect(0, 0, w, h);
+
+            var n = equityData.length;
+            var vals = equityData.map(function(d){ return d.v; });
+            var mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+            var range = mx - mn || 1;
+            mn -= range * 0.1; mx += range * 0.1; range = mx - mn;
+            var padL = 60, padR = 10, padT = 15, padB = 25;
+            var plotW = w - padL - padR, plotH = h - padT - padB;
+
+            // Grid
+            ctx.strokeStyle = '#30363d'; ctx.lineWidth = 0.5; ctx.font = '10px sans-serif'; ctx.fillStyle = '#6e7681';
+            for (var g = 0; g <= 4; g++) {
+                var y = padT + (plotH / 4) * g;
+                ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+                var val = mx - (range / 4) * g;
+                ctx.textAlign = 'right'; ctx.fillText('$' + val.toFixed(0), padL - 4, y + 3);
+            }
+
+            // Line
+            ctx.strokeStyle = '#3fb950'; ctx.lineWidth = 2; ctx.beginPath();
+            for (var i = 0; i < n; i++) {
+                var x = padL + (i / (n - 1)) * plotW;
+                var y = padT + plotH - ((equityData[i].v - mn) / range) * plotH;
+                if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+
+            // Fill area under line
+            ctx.lineTo(padL + plotW, padT + plotH);
+            ctx.lineTo(padL, padT + plotH);
+            ctx.closePath();
+            ctx.fillStyle = 'rgba(63, 185, 80, 0.1)'; ctx.fill();
+
+            // Time labels
+            ctx.fillStyle = '#6e7681'; ctx.textAlign = 'center';
+            var step = Math.ceil(n / 5);
+            for (var t = 0; t < n; t += step) {
+                var tlbl = String(equityData[t].t).substring(5, 16);
+                ctx.fillText(tlbl, padL + (t / (n - 1)) * plotW, h - 6);
+            }
+
+            // Latest value label
+            var lastV = equityData[n - 1].v;
+            ctx.fillStyle = '#3fb950'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left';
+            ctx.fillText('$' + lastV.toFixed(2), padL + 4, padT + 12);
         }
 
         // ===== SIGNALS =====
@@ -806,7 +858,7 @@
         // ===== REDRAW CHART ON RESIZE =====
         window.addEventListener('resize', function(){
             try { drawCandles(); } catch(e){}
-            try { if (equityChart) equityChart.setSize({ width: Math.max($('equity-chart').offsetWidth, 300), height: 280 }); } catch(e){}
+            try { drawEquity(); } catch(e){}
         });
 
         // ===== INIT =====
@@ -815,6 +867,7 @@
             try { loadPriceChart(); } catch(e) {}
             try { setTimeout(loadSignals, 200); } catch(e) {}
             try { setTimeout(loadEquityChart, 400); } catch(e) {}
+            try { loadKPIs(); } catch(e) {}
             // Auto-refresh signals
             setInterval(function(){
                 if ($('tab-live').classList.contains('active')) loadSignals();
@@ -822,6 +875,36 @@
             // Redraw canvas after layout settles
             setTimeout(function(){ try { drawCandles(); } catch(e){} }, 500);
             setTimeout(function(){ try { drawCandles(); } catch(e){} }, 1500);
+            setTimeout(function(){ try { drawEquity(); } catch(e){} }, 1000);
+        }
+
+        // ===== KPI FETCH =====
+        function loadKPIs() {
+            // Data quality
+            api('/api/monitoring/metrics?type=data_quality&limit=1').then(function(data) {
+                var metrics = data.data || [];
+                if (metrics.length) $('kpi-data').textContent = metrics[0].value > 0 ? 'OK' : 'WARN';
+                else $('kpi-data').textContent = '--';
+            });
+            // Model accuracy
+            api('/api/monitoring/metrics?type=performance&limit=1').then(function(data) {
+                var metrics = data.data || [];
+                if (metrics.length) {
+                    var v = parseFloat(metrics[0].value) || 0;
+                    $('kpi-model').textContent = (v * 100).toFixed(0) + '%';
+                }
+            });
+            // Win rate from trading stats
+            api('/api/trading/stats').then(function(data) {
+                var s = data.data || {};
+                if (s.win_rate !== undefined) $('kpi-winrate').textContent = (s.win_rate * 100).toFixed(0) + '%';
+                else $('kpi-winrate').textContent = '0%';
+            });
+            // Recent alerts count
+            api('/api/monitoring/alerts?limit=5&unresolved=true').then(function(data) {
+                var alerts = data.data || data.alerts || [];
+                $('kpi-alerts').textContent = alerts.length;
+            });
         }
         window.addEventListener('DOMContentLoaded', init);
     </script>
