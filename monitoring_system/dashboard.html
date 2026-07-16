@@ -417,6 +417,7 @@
         function loadPriceChart() {
             api('/api/market/data/'+currentSym+'?timeframe='+currentTF).then(function(data) {
                 var candles = data.data || [];
+                console.log('Price chart: got ' + candles.length + ' candles for ' + currentSym);
                 if (!candles.length) { return; }
                 priceData = candles;
                 drawCandles();
@@ -425,14 +426,18 @@
 
         function drawCandles() {
             var canvas = $('price-canvas');
-            if (!canvas || !priceData.length) return;
+            if (!canvas || !priceData.length) { console.log('drawCandles: no canvas or data'); return; }
             var dpr = window.devicePixelRatio || 1;
-            var w = canvas.offsetWidth || canvas.parentElement.offsetWidth || 800;
-            var h = canvas.offsetHeight || 350;
+            var rect = canvas.getBoundingClientRect();
+            var w = rect.width || canvas.offsetWidth || canvas.parentElement.offsetWidth || 800;
+            var h = rect.height || canvas.offsetHeight || 350;
             if (w < 10) w = 800;
             if (h < 10) h = 350;
+            console.log('drawCandles: w=' + w + ' h=' + h + ' candles=' + priceData.length);
             canvas.width = w * dpr;
             canvas.height = h * dpr;
+            canvas.style.width = w + 'px';
+            canvas.style.height = h + 'px';
             var ctx = canvas.getContext('2d');
             ctx.scale(dpr, dpr);
             ctx.clearRect(0, 0, w, h);
@@ -538,14 +543,16 @@
 
         function drawEquity() {
             var canvas = $('equity-chart');
-            if (!canvas || !equityData.length) return;
+            if (!canvas || !equityData.length) { console.log('drawEquity: no canvas or data', !!canvas, equityData.length); return; }
             canvas.innerHTML = '';
             canvas.innerHTML = '<canvas id="equity-canvas" style="width:100%;height:280px"></canvas>';
             var c = $('equity-canvas');
             var dpr = window.devicePixelRatio || 1;
-            var w = c.offsetWidth || c.parentElement.offsetWidth || 400;
+            var rect = c.getBoundingClientRect();
+            var w = rect.width || c.offsetWidth || c.parentElement.offsetWidth || 400;
             var h = 280;
             if (w < 10) w = 400;
+            console.log('drawEquity: w=' + w + ' h=' + h + ' points=' + equityData.length);
             c.width = w * dpr; c.height = h * dpr;
             var ctx = c.getContext('2d');
             ctx.scale(dpr, dpr);
