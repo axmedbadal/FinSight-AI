@@ -412,19 +412,21 @@ class DatabaseManager:
         )
         self.writer_queue.enqueue(query, params)
 
-    def prune_old_data(self, metrics_hours: int = 24, equity_hours: int = 168, system_health_hours: int = 48):
+    def prune_old_data(self, metrics_hours: int = 24, equity_hours: int = 168, system_health_hours: int = 48, alerts_hours: int = 48):
         """Delete old rows from high-volume tables to prevent unbounded growth.
 
         Called periodically by the monitoring loop. Defaults keep:
         - metrics: last 24h
         - paper_equity_history: last 7 days
         - system_health: last 48h
+        - alerts: last 48h
         """
         is_pg = get_backend_name() == 'timescaledb'
         cutoffs = {
             'metrics': metrics_hours,
             'paper_equity_history': equity_hours,
             'system_health': system_health_hours,
+            'alerts': alerts_hours,
         }
         for table, hours in cutoffs.items():
             if is_pg:
