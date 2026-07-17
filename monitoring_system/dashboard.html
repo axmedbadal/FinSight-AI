@@ -86,6 +86,20 @@ body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,san
 .msg.success{border-left:3px solid var(--green)}
 .msg.info{border-left:3px solid var(--blue)}
 @keyframes fadeIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes shimmer{0%{background-position:-400px 0}100%{background-position:400px 0}}
+.skeleton{background:linear-gradient(90deg,var(--bg3) 25%,var(--bg2) 50%,var(--bg3) 75%);background-size:800px 100%;animation:shimmer 1.8s infinite;border-radius:4px;min-height:1em}
+.skeleton-line{height:14px;margin-bottom:8px;width:100%}
+.skeleton-line:last-child{width:60%}
+.skeleton-box{height:60px;width:100%;margin-bottom:8px}
+.retry-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;background:var(--bg2);border:1px solid var(--border);color:var(--text2);border-radius:var(--radius);cursor:pointer;font-size:0.85rem;margin-top:8px}
+.retry-btn:hover{background:var(--bg3);color:var(--text)}
+.data-table th{cursor:pointer;user-select:none;position:relative}
+.data-table th .sort-arrow{opacity:0.3;font-size:0.65rem;margin-left:4px}
+.data-table th.sorted .sort-arrow{opacity:1;color:var(--blue)}
+.data-table th:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.nav-btn:focus-visible,.pill:focus-visible,.retry-btn:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+@media(max-width:768px){.kpi-strip{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}.header{padding:8px 12px}.nav-bar{padding:0 8px;overflow-x:auto}.nav-btn{padding:8px 10px;font-size:0.78rem}.main{padding:10px 12px}.col-8,.col-6,.col-4,.col-5,.col-7{flex:0 0 100%;max-width:100%}.data-table{font-size:0.75rem}.data-table th,.data-table td{padding:4px 6px}.card{padding:10px;margin-bottom:10px}#price-canvas{height:250px!important}}
+@media(max-width:480px){.header h1{font-size:1rem}.header-controls{gap:6px}.tf-btn{padding:3px 7px;font-size:0.75rem}.pill{padding:3px 8px;font-size:0.75rem}.socket-info{font-size:0.7rem}.kpi-item{padding:8px 10px}.kpi-label{font-size:0.62rem}.kpi-value{font-size:0.95rem}}
 </style>
 </head>
 <body>
@@ -381,6 +395,9 @@ var priceData = [];
 var equityData = [];
 var resData = { cpu: [], mem: [], ts: [] };
 var valPending = [];
+var correlationData = {};
+var sortState = { col: null, dir: 'asc' };
+var robserver = null;
 
 // ===== HELPERS =====
 function $(id) { return document.getElementById(id); }
@@ -396,15 +413,23 @@ function fmtDt(ts) {
   try { var d = new Date(ts); if (isNaN(d)) return ts; var p=function(n){return String(n).padStart(2,'0')}; return p(d.getMonth()+1)+'/'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes()); } catch(e) { return ts; }
 }
 
-// FIX: api() now shows user-visible errors
+// FIX: api() now shows user-visible errors and marks error state for retry
 function api(path) {
   return fetch(path).then(function(r){
     if (!r.ok) throw new Error('HTTP '+r.status+' for '+path);
     return r.json();
   }).catch(function(err){
     showMsg(err.message, 'error');
-    return {};
+    return { _error: true };
   });
+}
+
+function retryBtn(label, fn) {
+  var btn = document.createElement('button');
+  btn.className = 'retry-btn';
+  btn.innerHTML = '<i class="fas fa-redo"></i> ' + (label || 'Retry');
+  btn.onclick = function(e) { e.preventDefault(); fn(); };
+  return btn;
 }
 
 // FIX: Show user feedback messages instead of silently swallowing
@@ -463,13 +488,19 @@ function loadPriceChart() {
   api('/api/market/data/'+currentSym+'?timeframe='+currentTF).then(function(data) {
     var candles = data.data || [];
     if (!candles.length) {
-      // FIX: Show empty state on canvas area instead of silent no-op
       var canvas = $('price-canvas');
       if (canvas) {
         var ctx = canvas.getContext('2d');
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        var emptyMsg = data.error ? data.error : 'No price data for '+currentSym+' ('+currentTF+')';
-        showMsg(emptyMsg, 'info');
+        var emptyMsg = data._error ? 'Failed to load price data' : (data.error ? data.error : 'No price data for '+currentSym+' ('+currentTF+')');
+        showMsg(emptyMsg, data._error ? 'error' : 'info');
+        if (data._error) {
+          var parent = canvas.parentElement;
+          var btn = retryBtn('Retry', loadPriceChart);
+          btn.style.cssText = 'position:absolute;bottom:10px;right:10px;z-index:10';
+          parent.style.position = 'relative';
+          parent.appendChild(btn);
+        }
       }
       priceData = [];
       return;
@@ -537,7 +568,9 @@ function loadEquityChart() {
     var stats = data.data || {};
     var history = stats.equity_curve || [];
     if (!history.length) {
-      $('equity-chart').innerHTML = '<div class="empty-state"><i class="fas fa-chart-area"></i>No equity data</div>';
+      var ec = $('equity-chart');
+      if (data._error) { ec.innerHTML = '<div class="error-state"><i class="fas fa-exclamation-triangle"></i> Failed to load equity</div>'; ec.appendChild(retryBtn('Retry', loadEquityChart)); }
+      else ec.innerHTML = '<div class="empty-state"><i class="fas fa-chart-area"></i>No equity data</div>';
       return;
     }
     equityData = history.map(function(h){ return { t: h.time || h.timestamp, v: h.value || h.equity || 0 }; });
@@ -548,9 +581,12 @@ function loadEquityChart() {
 function drawEquity() {
   var container = $('equity-chart');
   if (!container || !equityData.length) return;
-  container.innerHTML = '<canvas id="equity-canvas" style="width:100%;height:280px"></canvas>';
   var c = $('equity-canvas');
-  if (!c) return;
+  if (!c) {
+    container.innerHTML = '<canvas id="equity-canvas" style="width:100%;height:280px"></canvas>';
+    c = $('equity-canvas');
+    if (!c) return;
+  }
   var dpr = window.devicePixelRatio || 1;
   var rect = c.getBoundingClientRect();
   var w = rect.width || c.offsetWidth || container.offsetWidth || 400;
@@ -587,6 +623,67 @@ function drawEquity() {
   ctx.fillText('$' + lastV.toFixed(2), padL + 4, padT + 12);
 }
 
+// ===== CORRELATION MATRIX =====
+function pearson(x, y) {
+  var n = Math.min(x.length, y.length);
+  if (n < 3) return 0;
+  var sx = 0, sy = 0, sxy = 0, sx2 = 0, sy2 = 0;
+  for (var i = 0; i < n; i++) {
+    sx += x[i]; sy += y[i];
+    sxy += x[i] * y[i];
+    sx2 += x[i] * x[i];
+    sy2 += y[i] * y[i];
+  }
+  var num = n * sxy - sx * sy;
+  var den = Math.sqrt((n * sx2 - sx * sx) * (n * sy2 - sy * sy));
+  return den === 0 ? 0 : num / den;
+}
+
+function renderCorrelationMatrix() {
+  var box = $('corr-box');
+  if (!box) return;
+  var syms = SYMBOLS;
+  var hasData = false;
+  for (var i = 0; i < syms.length; i++) {
+    if (correlationData[syms[i]] && correlationData[syms[i]].length >= 3) { hasData = true; break; }
+  }
+  if (!hasData) {
+    box.innerHTML = '<div class="empty-state"><i class="fas fa-th"></i>Collecting data for correlation...</div>';
+    return;
+  }
+  var html = '<table class="data-table" style="font-size:0.7rem"><thead><tr><th style="min-width:36px"></th>';
+  syms.forEach(function(s){ html += '<th style="text-align:center;writing-mode:vertical-lr;font-size:0.6rem;padding:2px">' + esc(s.substring(0,4)) + '</th>'; });
+  html += '</tr></thead><tbody>';
+  for (var r = 0; r < syms.length; r++) {
+    html += '<tr><td style="font-weight:600;font-size:0.65rem">' + esc(syms[r].substring(0,4)) + '</td>';
+    for (var c = 0; c < syms.length; c++) {
+      if (r === c) {
+        html += '<td style="text-align:center;color:var(--blue)">1.00</td>';
+      } else {
+        var corr = pearson(correlationData[syms[r]] || [], correlationData[syms[c]] || []);
+        var abs = Math.abs(corr);
+        var color = abs > 0.7 ? '#3fb950' : abs > 0.4 ? '#d29922' : '#8b949e';
+        html += '<td style="text-align:center;color:' + color + '">' + (corr === 0 ? '--' : corr.toFixed(2)) + '</td>';
+      }
+    }
+    html += '</tr>';
+  }
+  html += '</tbody></table>';
+  box.innerHTML = html;
+}
+
+function updateCorrelation(sigs) {
+  sigs.forEach(function(s) {
+    var sym = s.symbol;
+    if (!sym || SYMBOLS.indexOf(sym) === -1) return;
+    var val = s.price || s.confidence;
+    if (val === undefined || val === null) return;
+    if (!correlationData[sym]) correlationData[sym] = [];
+    correlationData[sym].push(parseFloat(val));
+    if (correlationData[sym].length > 100) correlationData[sym].shift();
+  });
+}
+
 // ===== SIGNALS =====
 function loadSignals() {
   api('/api/monitoring/signals?limit=30').then(function(data) {
@@ -597,7 +694,13 @@ function loadSignals() {
       var key = (s.symbol||'')+':'+(s.type||'')+':'+(s.timestamp||'');
       if (seen[key]) return false; seen[key] = true; return true;
     }).slice(0, 30);
-    if (!sigs.length) { $('signals-box').innerHTML = '<div class="empty-state"><i class="fas fa-inbox"></i>No signals</div>'; return; }
+    updateCorrelation(sigs);
+    if (!sigs.length) {
+      var sb = $('signals-box');
+      if (data._error) { sb.innerHTML = '<div class="error-state"><i class="fas fa-exclamation-triangle"></i> Failed to load signals</div>'; sb.appendChild(retryBtn('Retry', loadSignals)); }
+      else sb.innerHTML = '<div class="empty-state"><i class="fas fa-inbox"></i>No signals</div>';
+      return;
+    }
     var html = '<table class="data-table"><thead><tr><th>Time</th><th>Symbol</th><th>Dir</th><th>Conf</th></tr></thead><tbody>';
     sigs.forEach(function(s){
       var dir = (s.type || '').toUpperCase();
@@ -695,10 +798,7 @@ function loadIntelligence() {
     });
     $('council-box').innerHTML = html + '</tbody></table>';
   });
-  // FIX: Remove Math.random() correlation — use "no data" message instead of generating fake values
-  api('/api/monitoring/council-state').then(function(data){
-    $('corr-box').innerHTML = '<div class="empty-state"><i class="fas fa-th"></i>Correlation data not available from API</div>';
-  });
+  renderCorrelationMatrix();
   // Ensemble status
   api('/api/models/ensemble/status').then(function(data){
     if (!data.trained) { $('ensemble-box').innerHTML = '<div class="empty-state"><i class="fas fa-project-diagram"></i>Ensemble not trained</div>'; return; }
@@ -922,7 +1022,7 @@ function handleAlert(a) {
   div.innerHTML = '<strong>' + esc(a.title || 'Alert') + '</strong><br><span style="font-size:0.7rem;color:var(--text3)">' + esc(a.description || '') + '</span>';
   list.prepend(div);
   while (list.children.length > 20) list.removeChild(list.lastChild);
-  $('kpi-alerts').textContent = list.querySelectorAll('[style*="margin-bottom:4px"]').length;
+  $('kpi-alerts').textContent = parseInt($('kpi-alerts').textContent || 0) + 1;
 }
 
 function updateResource(m) {
@@ -940,9 +1040,6 @@ function updateResource(m) {
   if (allTs.length === 0) allTs = [ts-1, ts];
   if (cpuVals.length === 0) cpuVals = [0, 0];
   if (memVals.length === 0) memVals = [0, 0];
-  var w = Math.max(container.offsetWidth || 300, 200);
-  var opts = { width: w, height: 160, cursor: { show: true }, series: [{},{ stroke:'#58a6ff', width: 1.5, label: 'CPU' },{ stroke:'#bc8cff', width: 1.5, label: 'Mem' }], scales: { x: { time: true }, y: { range: [0, 100] } } };
-  if (resourceChart) resourceChart.destroy();
   var data = [];
   var maxT = Math.max(resData.cpu.length, resData.mem.length);
   for (var i = 0; i < maxT; i++) {
@@ -950,14 +1047,38 @@ function updateResource(m) {
     if (resData.cpu[i]) { data[0][i] = resData.cpu[i].t; data[1][i] = resData.cpu[i].v; } else { data[0][i] = data[0][i-1] || ts; data[1][i] = data[1][i-1] || 0; }
     if (resData.mem[i]) data[2][i] = resData.mem[i].v; else data[2][i] = data[2][i-1] || 0;
   }
-  resourceChart = new uPlot(opts, data, container);
+  if (resourceChart) {
+    resourceChart.setData(data);
+  } else {
+    var w = Math.max(container.offsetWidth || 300, 200);
+    var opts = { width: w, height: 160, cursor: { show: true }, series: [{},{ stroke:'#58a6ff', width: 1.5, label: 'CPU' },{ stroke:'#bc8cff', width: 1.5, label: 'Mem' }], scales: { x: { time: true }, y: { range: [0, 100] } } };
+    resourceChart = new uPlot(opts, data, container);
+  }
 }
 
-// ===== REDRAW ON RESIZE =====
-window.addEventListener('resize', function(){
-  try { drawCandles(); } catch(e){}
-  try { drawEquity(); } catch(e){}
-});
+// ===== RESIZE OBSERVER =====
+function setupResizeObserver() {
+  if (robserver) robserver.disconnect();
+  robserver = new ResizeObserver(function(entries) {
+    entries.forEach(function(entry) {
+      var el = entry.target;
+      if (el.id === 'resource-chart' && resourceChart) {
+        var w = Math.max(el.offsetWidth || 300, 200);
+        resourceChart.setSize({ width: w, height: 160 });
+      }
+      if (el.id === 'price-canvas' || el.closest('#price-canvas')) {
+        try { drawCandles(); } catch(e){}
+      }
+      if (el.id === 'equity-chart' || el.closest('#equity-chart')) {
+        try { drawEquity(); } catch(e){}
+      }
+    });
+  });
+  ['price-canvas', 'resource-chart', 'equity-chart'].forEach(function(id) {
+    var el = $(id);
+    if (el) robserver.observe(el);
+  });
+}
 
 // ===== KPI FETCH (now called periodically, not just once) =====
 function loadKPIs() {
@@ -998,6 +1119,53 @@ document.addEventListener('DOMContentLoaded', function(){
   init();
 });
 
+// ===== KEYBOARD NAVIGATION =====
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    var active = document.querySelector('.nav-btn.active');
+    if (!active) return;
+    var btns = document.querySelectorAll('.nav-btn');
+    var idx = Array.prototype.indexOf.call(btns, active);
+    if (e.key === 'ArrowLeft') idx = idx > 0 ? idx - 1 : btns.length - 1;
+    else idx = idx < btns.length - 1 ? idx + 1 : 0;
+    btns[idx].focus();
+    btns[idx].click();
+    e.preventDefault();
+  }
+  if ((e.key === 'Enter' || e.key === ' ') && document.activeElement && document.activeElement.classList.contains('data-table')) {
+    e.preventDefault();
+    document.activeElement.click();
+  }
+});
+
+// ===== SORTABLE TABLES =====
+document.addEventListener('click', function(e) {
+  var th = e.target.closest('.data-table th');
+  if (!th) return;
+  var table = th.closest('table');
+  if (!table) return;
+  var colIdx = Array.prototype.indexOf.call(th.parentNode.children, th);
+  var colName = th.textContent.replace(/[▲▼]/g, '').trim();
+  var tbody = table.querySelector('tbody');
+  if (!tbody) return;
+  var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr'));
+  var isSorted = th.classList.contains('sorted');
+  var dir = isSorted && sortState.dir === 'asc' ? 'desc' : 'asc';
+  sortState.col = colName;
+  sortState.dir = dir;
+  table.querySelectorAll('th').forEach(function(h){ h.classList.remove('sorted'); h.innerHTML = h.innerHTML.replace(/[▲▼]/g, '').trim(); });
+  th.classList.add('sorted');
+  th.innerHTML = th.innerHTML + ' <span class="sort-arrow">' + (dir === 'asc' ? '▲' : '▼') + '</span>';
+  rows.sort(function(a, b) {
+    var va = a.children[colIdx] ? a.children[colIdx].textContent.trim() : '';
+    var vb = b.children[colIdx] ? b.children[colIdx].textContent.trim() : '';
+    var na = parseFloat(va), nb = parseFloat(vb);
+    if (!isNaN(na) && !isNaN(nb)) return dir === 'asc' ? na - nb : nb - na;
+    return dir === 'asc' ? va.localeCompare(vb) : vb.localeCompare(va);
+  });
+  rows.forEach(function(r){ tbody.appendChild(r); });
+});
+
 // ===== INIT =====
 function init() {
   try { initSocket(); } catch(e) {}
@@ -1005,6 +1173,7 @@ function init() {
   try { setTimeout(loadSignals, 200); } catch(e) {}
   try { setTimeout(loadEquityChart, 400); } catch(e) {}
   try { loadKPIs(); } catch(e) {}
+  try { setupResizeObserver(); } catch(e) {}
   // FIX: Periodic refresh for equity chart and KPIs (every 30s)
   setInterval(function(){
     if ($('tab-live').classList.contains('active')) {
