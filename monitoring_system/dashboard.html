@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>FinSight AI - Trading Dashboard</title>
 <script src="/static/js/uPlot.min.js"></script>
+<script src="/static/js/lightweight-charts.standalone.production.js"></script>
 <link rel="stylesheet" href="/static/css/uPlot.min.css">
 <script src="/static/js/socket.io.min.js"></script>
 <link rel="stylesheet" href="/static/css/all.min.css">
@@ -98,7 +99,7 @@ body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,san
 .data-table th.sorted .sort-arrow{opacity:1;color:var(--blue)}
 .data-table th:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .nav-btn:focus-visible,.pill:focus-visible,.retry-btn:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
-@media(max-width:768px){.kpi-strip{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}.header{padding:8px 12px}.nav-bar{padding:0 8px;overflow-x:auto}.nav-btn{padding:8px 10px;font-size:0.78rem}.main{padding:10px 12px}.col-8,.col-6,.col-4,.col-5,.col-7{flex:0 0 100%;max-width:100%}.data-table{font-size:0.75rem}.data-table th,.data-table td{padding:4px 6px}.card{padding:10px;margin-bottom:10px}#price-canvas{height:250px!important}}
+@media(max-width:768px){.kpi-strip{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}.header{padding:8px 12px}.nav-bar{padding:0 8px;overflow-x:auto}.nav-btn{padding:8px 10px;font-size:0.78rem}.main{padding:10px 12px}.col-8,.col-6,.col-4,.col-5,.col-7{flex:0 0 100%;max-width:100%}.data-table{font-size:0.75rem}.data-table th,.data-table td{padding:4px 6px}.card{padding:10px;margin-bottom:10px}#price-chart{height:250px!important}}
 @media(max-width:480px){.header h1{font-size:1rem}.header-controls{gap:6px}.tf-btn{padding:3px 7px;font-size:0.75rem}.pill{padding:3px 8px;font-size:0.75rem}.socket-info{font-size:0.7rem}.kpi-item{padding:8px 10px}.kpi-label{font-size:0.62rem}.kpi-value{font-size:0.95rem}}
 </style>
 </head>
@@ -160,7 +161,7 @@ body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,san
       <div class="col col-8">
         <div class="card">
           <div class="card-title"><i class="fas fa-chart-candlestick"></i> Price Chart - <span id="sym-display">SOLUSDT</span></div>
-          <canvas id="price-canvas" class="chart-box" style="height:350px;width:100%"></canvas>
+          <div id="price-chart" class="chart-box" style="height:350px;width:100%"></div>
         </div>
       </div>
       <div class="col col-4">
@@ -481,85 +482,76 @@ function toggleTheme() {
   var isLight = document.documentElement.getAttribute('data-theme') === 'light';
   document.documentElement.setAttribute('data-theme', isLight ? 'dark' : 'light');
   $('theme-icon').className = isLight ? 'fas fa-moon' : 'fas fa-sun';
+  if (priceChart) {
+    var tc = isLight ? '#1f2328' : '#e6edf3';
+    var bc = isLight ? '#d0d7de' : '#30363d';
+    priceChart.applyOptions({
+      layout: { textColor: tc },
+      grid: { vertLines: { color: bc }, horzLines: { color: bc } },
+      rightPriceScale: { borderColor: bc },
+      timeScale: { borderColor: bc },
+    });
+  }
 }
 
-// ===== CANDLESTICK CHART (Canvas) =====
+// ===== PRICE CHART (Lightweight Charts) =====
+var priceChart = null;
+var candleSeries = null;
+
 function loadPriceChart() {
   api('/api/market/data/'+currentSym+'?timeframe='+currentTF).then(function(data) {
     var candles = data.data || [];
     if (!candles.length) {
-      var canvas = $('price-canvas');
-      if (canvas) {
-        var ctx = canvas.getContext('2d');
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        var emptyMsg = data._error ? 'Failed to load price data' : (data.error ? data.error : 'No price data for '+currentSym+' ('+currentTF+')');
-        showMsg(emptyMsg, data._error ? 'error' : 'info');
+      var container = $('price-chart');
+      if (container) {
         if (data._error) {
-          var parent = canvas.parentElement;
-          var btn = retryBtn('Retry', loadPriceChart);
-          btn.style.cssText = 'position:absolute;bottom:10px;right:10px;z-index:10';
-          parent.style.position = 'relative';
-          parent.appendChild(btn);
+          if (priceChart) { try { priceChart.remove(); } catch(e){} priceChart = null; }
+          container.innerHTML = '<div class="error-state"><i class="fas fa-exclamation-triangle"></i> Failed to load price data</div>';
+          container.appendChild(retryBtn('Retry', loadPriceChart));
+        } else {
+          showMsg(data.error || 'No price data for '+currentSym+' ('+currentTF+')', 'info');
         }
       }
       priceData = [];
       return;
     }
     priceData = candles;
-    drawCandles();
+    var lcCandles = candles.map(function(c) {
+      var ts = typeof c.x === 'string' ? Math.floor(new Date(c.x).getTime() / 1000) : Math.floor((c.x || 0) / 1000);
+      return { time: ts, open: c.o, high: c.h, low: c.l, close: c.c };
+    });
+    if (priceChart) {
+      candleSeries.setData(lcCandles);
+    } else {
+      var container = $('price-chart');
+      if (!container) return;
+      container.innerHTML = '';
+      priceChart = LightweightCharts.createChart(container, {
+        width: container.offsetWidth || 800,
+        height: 350,
+        layout: {
+          background: { color: 'transparent' },
+          textColor: '#e6edf3',
+        },
+        grid: {
+          vertLines: { color: '#30363d' },
+          horzLines: { color: '#30363d' },
+        },
+        crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+        rightPriceScale: { borderColor: '#30363d' },
+        timeScale: { borderColor: '#30363d', timeVisible: true, secondsVisible: false },
+      });
+      candleSeries = priceChart.addCandlestickSeries({
+        upColor: '#26a69a',
+        downColor: '#ef5350',
+        borderUpColor: '#26a69a',
+        borderDownColor: '#ef5350',
+        wickUpColor: '#26a69a',
+        wickDownColor: '#ef5350',
+      });
+      candleSeries.setData(lcCandles);
+    }
   });
-}
-
-function drawCandles() {
-  var canvas = $('price-canvas');
-  if (!canvas || !priceData.length) return;
-  var dpr = window.devicePixelRatio || 1;
-  var rect = canvas.getBoundingClientRect();
-  var w = rect.width || canvas.offsetWidth || canvas.parentElement.offsetWidth || 800;
-  var h = rect.height || canvas.offsetHeight || 350;
-  if (w < 10) w = 800;
-  if (h < 10) h = 350;
-  canvas.width = w * dpr;
-  canvas.height = h * dpr;
-  canvas.style.width = w + 'px';
-  canvas.style.height = h + 'px';
-  var ctx = canvas.getContext('2d');
-  ctx.scale(dpr, dpr);
-  ctx.clearRect(0, 0, w, h);
-  var n = priceData.length;
-  var padL = 50, padR = 10, padT = 10, padB = 25;
-  var plotW = w - padL - padR;
-  var plotH = h - padT - padB;
-  var minP = Infinity, maxP = -Infinity;
-  for (var i = 0; i < n; i++) { var c = priceData[i]; if (c.l < minP) minP = c.l; if (c.h > maxP) maxP = c.h; }
-  var range = maxP - minP || 1;
-  minP -= range * 0.05; maxP += range * 0.05; range = maxP - minP;
-  function p2y(p) { return padT + plotH - ((p - minP) / range) * plotH; }
-  function i2x(i) { return padL + (i / n) * plotW + (plotW / n) / 2; }
-  ctx.strokeStyle = '#30363d'; ctx.lineWidth = 0.5; ctx.font = '10px sans-serif'; ctx.fillStyle = '#6e7681';
-  for (var g = 0; g <= 5; g++) {
-    var y = padT + (plotH / 5) * g;
-    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
-    ctx.textAlign = 'right'; ctx.fillText((maxP - (range/5)*g).toFixed(2), padL - 4, y + 3);
-  }
-  ctx.textAlign = 'center';
-  var step = Math.ceil(n / 6);
-  for (var t = 0; t < n; t += step) { ctx.fillText(String(priceData[t].x).substring(5, 16), i2x(t), h - 8); }
-  var candleW = Math.max(2, (plotW / n) * 0.7);
-  for (var i = 0; i < n; i++) {
-    var c = priceData[i]; var x = i2x(i);
-    var yO = p2y(c.o), yH = p2y(c.h), yL = p2y(c.l), yC = p2y(c.c);
-    var bullish = c.c >= c.o; var col = bullish ? '#26a69a' : '#ef5350';
-    ctx.strokeStyle = col; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(x, yH); ctx.lineTo(x, yL); ctx.stroke();
-    var top = Math.min(yO, yC); var bot = Math.max(yO, yC); var bh = Math.max(bot - top, 1);
-    ctx.fillStyle = bullish ? col : '#1c2128'; ctx.fillRect(x - candleW/2, top, candleW, bh);
-    ctx.strokeStyle = col; ctx.strokeRect(x - candleW/2, top, candleW, bh);
-  }
-  var lastC = priceData[n-1]; var yLast = p2y(lastC.c);
-  ctx.strokeStyle = '#58a6ff'; ctx.setLineDash([4,4]);
-  ctx.beginPath(); ctx.moveTo(padL, yLast); ctx.lineTo(w - padR, yLast); ctx.stroke(); ctx.setLineDash([]);
-  ctx.fillStyle = '#58a6ff'; ctx.textAlign = 'left'; ctx.fillText(lastC.c.toFixed(2), w - padR - 40, yLast - 4);
 }
 
 // ===== EQUITY CHART (Canvas) =====
@@ -1074,15 +1066,18 @@ function setupResizeObserver() {
         var w = Math.max(el.offsetWidth || 300, 200);
         resourceChart.setSize({ width: w, height: 160 });
       }
-      if (el.id === 'price-canvas' || el.closest('#price-canvas')) {
-        try { drawCandles(); } catch(e){}
+      if (el.id === 'price-chart' || el.closest('#price-chart')) {
+        if (priceChart) {
+          var w = Math.max(el.offsetWidth || el.parentElement.offsetWidth || 800, 200);
+          priceChart.applyOptions({ width: w });
+        }
       }
       if (el.id === 'equity-chart' || el.closest('#equity-chart')) {
         try { drawEquity(); } catch(e){}
       }
     });
   });
-  ['price-canvas', 'resource-chart', 'equity-chart'].forEach(function(id) {
+  ['price-chart', 'resource-chart', 'equity-chart'].forEach(function(id) {
     var el = $(id);
     if (el) robserver.observe(el);
   });
@@ -1193,9 +1188,8 @@ function init() {
   setInterval(function(){
     if ($('tab-live').classList.contains('active')) loadSignals();
   }, 15000);
-  // Redraw canvas after layout settles
-  setTimeout(function(){ try { drawCandles(); } catch(e){} }, 500);
-  setTimeout(function(){ try { drawCandles(); } catch(e){} }, 1500);
+  // Redraw charts after layout settles
+  setTimeout(function(){ try { if (priceChart) priceChart.applyOptions({ width: ($('price-chart')||{}).offsetWidth || 800 }); } catch(e){} }, 500);
   setTimeout(function(){ try { drawEquity(); } catch(e){} }, 1000);
 }
 </script>
