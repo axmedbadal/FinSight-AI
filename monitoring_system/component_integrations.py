@@ -133,57 +133,34 @@ class DataCollectorIntegrator(ComponentIntegrator):
             logger.error(f"Error collecting data collector metrics: {e}")
     
     def check_data_availability(self):
-        """Check if market data is being collected successfully.
-
-        Tries period='5d' as a fallback when shorter periods return no data
-        (e.g. outside market hours / weekend).
-        """
-        try:
-            import yfinance as yf
-
-            test_symbols = ['AAPL', 'GOOGL', 'MSFT']
-
-            for symbol in test_symbols:
-                try:
-                    ticker = yf.Ticker(symbol)
-                    # Try 5d period for reliability outside market hours
-                    data = ticker.history(period="5d")
-
-                    if not data.empty:
-                        latest_price = float(data['Close'].iloc[-1])
-                        volume = float(data['Volume'].iloc[-1])
-
-                        self.monitoring_system.monitors['data_quality'].log_metric(
-                            self.monitoring_system.monitors['data_quality'].MonitoringMetric(
-                                name=f"data_availability_{symbol}",
-                                value=latest_price,
-                                timestamp=datetime.now(),
-                                metric_type="data"
-                            )
+        """Check if market data is being collected for approved crypto pairs."""
+        import requests
+        test_symbols = ['ADAUSDT', 'DOTUSDT', 'SOLUSDT', 'SUIUSDT', 'XLMUSDT', 'XRPUSDT']
+        for symbol in test_symbols:
+            try:
+                url = f"https://api.binance.com/api/v3/ticker/24hr?symbol={symbol}"
+                resp = requests.get(url, timeout=5)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    latest_price = float(data.get('lastPrice', 0))
+                    volume = float(data.get('volume', 0))
+                    self.monitoring_system.monitors['data_quality'].log_metric(
+                        self.monitoring_system.monitors['data_quality'].MonitoringMetric(
+                            name=f"data_availability_{symbol}",
+                            value=latest_price,
+                            timestamp=datetime.now(),
+                            metric_type="data"
                         )
-
-                        self.last_data_check[symbol] = {
-                            'timestamp': datetime.now(),
-                            'price': latest_price,
-                            'volume': volume
-                        }
-                    else:
-                        logger.debug(f"No market data for {symbol} (market may be closed)")
-                        self.monitoring_system.monitors['data_quality'].log_metric(
-                            self.monitoring_system.monitors['data_quality'].MonitoringMetric(
-                                name=f"data_availability_{symbol}",
-                                value=0,
-                                timestamp=datetime.now(),
-                                metric_type="data",
-                                severity="warning"
-                            )
-                        )
-
-                except Exception as e:
-                    logger.debug(f"yfinance fetch error for {symbol}: {e}")
-
-        except ImportError:
-            logger.warning("yfinance not available for data checking")
+                    )
+                    self.last_data_check[symbol] = {
+                        'timestamp': datetime.now(),
+                        'price': latest_price,
+                        'volume': volume
+                    }
+                else:
+                    logger.debug(f"No Binance data for {symbol}")
+            except Exception as e:
+                logger.debug(f"Binance fetch error for {symbol}: {e}")
     
     def check_data_processing_status(self):
         """Check status of data processing pipeline"""
@@ -493,7 +470,7 @@ class RiskManagerIntegrator(ComponentIntegrator):
             import random
             
             # Simulate some positions
-            symbols = ['AAPL', 'GOOGL', 'MSFT', 'TSLA', 'AMZN']
+            symbols = ['ADAUSDT', 'DOTUSDT', 'SOLUSDT', 'SUIUSDT', 'XLMUSDT', 'XRPUSDT']
             simulated_positions = {}
             
             total_value = 0

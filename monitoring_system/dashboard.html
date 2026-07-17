@@ -165,12 +165,16 @@ body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,san
         </div>
       </div>
       <div class="col col-4">
-        <div class="card">
-          <div class="card-title"><i class="fas fa-tachometer-alt"></i> System Resources</div>
-          <div id="resource-chart" class="chart-box" style="height:160px"></div>
+        <div class="card" id="system-load-card">
+          <div class="card-title"><i class="fas fa-tachometer-alt"></i> System Load</div>
+          <div id="system-load-gauges"><div class="empty-state" style="padding:10px">Waiting for data...</div></div>
         </div>
         <div class="card">
-          <div class="card-title"><i class="fas fa-bell"></i> Recent Alerts</div>
+          <div class="card-title" style="cursor:pointer" onclick="toggleSysPanel()"><i class="fas fa-server"></i> System Health <span id="sys-toggle" style="margin-left:auto;font-size:0.7rem;color:var(--text3)">[hide]</span></div>
+          <div id="system-alerts-list" class="scroll-box" style="max-height:120px"><div class="empty-state"><i class="fas fa-check-circle"></i>All systems nominal</div></div>
+        </div>
+        <div class="card">
+          <div class="card-title"><i class="fas fa-bell"></i> Trading Alerts</div>
           <div class="scroll-box" id="alerts-list" style="max-height:160px"><div class="empty-state"><i class="fas fa-bell-slash"></i>No alerts</div></div>
         </div>
       </div>
@@ -1011,50 +1015,80 @@ function handleMetric(m) {
     el.textContent = v > 0.8 ? 'OK' : v > 0.5 ? 'WARN' : 'LOW';
     el.className = 'kpi-value ' + (v > 0.8 ? 'ok' : v > 0.5 ? 'warn' : 'err');
   }
-  if (m.name === 'cpu_usage' || m.name === 'memory_usage') updateResource(m);
+  if (m.name === 'cpu_usage' || m.name === 'memory_usage' || m.name === 'disk_usage') {
+    renderSystemGauges(m);
+  }
 }
+
+// Track latest values for system gauges
+var sysGauges = { cpu: 0, memory: 0, disk: 0 };
+
+function renderSystemGauges(m) {
+  if (m.name === 'cpu_usage') sysGauges.cpu = parseFloat(m.value) || 0;
+  if (m.name === 'memory_usage') sysGauges.memory = parseFloat(m.value) || 0;
+  if (m.name === 'disk_usage') sysGauges.disk = parseFloat(m.value) || 0;
+  var container = $('system-load-gauges');
+  if (!container) return;
+  function barHtml(label, val, unit) {
+    var pct = Math.min(Math.max(val, 0), 100);
+    var color = pct > 90 ? 'var(--red)' : pct > 70 ? 'var(--yellow)' : 'var(--green)';
+    return '<div style="margin-bottom:8px"><div style="display:flex;justify-content:space-between;font-size:0.75rem;margin-bottom:2px"><span>' + label + '</span><span style="color:' + color + ';font-weight:600">' + pct.toFixed(0) + unit + '</span></div><div style="height:6px;background:var(--bg2);border-radius:3px;overflow:hidden"><div style="width:' + pct + '%;height:100%;background:' + color + ';border-radius:3px;transition:width 0.5s"></div></div></div>';
+  }
+  container.innerHTML = barHtml('CPU', sysGauges.cpu, '%') + barHtml('Memory', sysGauges.memory, '%') + barHtml('Disk', sysGauges.disk, '%');
+}
+
+// Collapse repeated system alerts: key -> {count, lastTitle, lastSeen}
+var sysAlertCounts = {};
 
 function handleAlert(a) {
   if (!a) return;
-  var list = $('alerts-list');
-  if (list.querySelector('.empty-state')) list.innerHTML = '';
-  var div = document.createElement('div');
-  div.style.cssText = 'margin-bottom:4px;padding:6px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius)';
-  div.innerHTML = '<strong>' + esc(a.title || 'Alert') + '</strong><br><span style="font-size:0.7rem;color:var(--text3)">' + esc(a.description || '') + '</span>';
-  list.prepend(div);
-  while (list.children.length > 20) list.removeChild(list.lastChild);
+  var title = a.title || 'Alert';
+  var desc = a.description || '';
+  var isSystem = /cpu_usage|memory_usage|disk_usage|system_health|var_1d/i.test(title) || /cpu|memory|disk|system/i.test(desc);
+  if (isSystem) {
+    var list = $('system-alerts-list');
+    if (list.querySelector('.empty-state')) list.innerHTML = '';
+    var key = title;
+    if (!sysAlertCounts[key]) {
+      sysAlertCounts[key] = { count: 0, lastTitle: '', lastSeen: 0 };
+    }
+    sysAlertCounts[key].count++;
+    sysAlertCounts[key].lastTitle = title;
+    sysAlertCounts[key].lastSeen = Date.now();
+    // Update or create the collapsed entry
+    var existing = list.querySelector('[data-syskey="' + key + '"]');
+    if (existing) {
+      existing.querySelector('.sys-count').textContent = '(' + sysAlertCounts[key].count + 'x)';
+      existing.querySelector('.sys-time').textContent = new Date().toLocaleTimeString();
+      // Move to top
+      list.prepend(existing);
+    } else {
+      var div = document.createElement('div');
+      div.dataset.syskey = key;
+      div.style.cssText = 'margin-bottom:3px;padding:5px 8px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);font-size:0.75rem';
+      div.innerHTML = '<span style="color:var(--text2)">' + esc(title) + '</span> <span class="sys-count" style="color:var(--yellow);font-weight:600">(1x)</span> <span class="sys-time" style="color:var(--text3);font-size:0.65rem">' + new Date().toLocaleTimeString() + '</span>';
+      list.prepend(div);
+      while (list.children.length > 20) list.removeChild(list.lastChild);
+    }
+  } else {
+    var list = $('alerts-list');
+    if (list.querySelector('.empty-state')) list.innerHTML = '';
+    var div = document.createElement('div');
+    div.style.cssText = 'margin-bottom:4px;padding:6px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius)';
+    div.innerHTML = '<strong>' + esc(title) + '</strong><br><span style="font-size:0.7rem;color:var(--text3)">' + esc(desc) + '</span>';
+    list.prepend(div);
+    while (list.children.length > 20) list.removeChild(list.lastChild);
+  }
   $('kpi-alerts').textContent = parseInt($('kpi-alerts').textContent || 0) + 1;
 }
 
-function updateResource(m) {
-  var container = $('resource-chart');
-  if (!container) return;
-  var val = parseFloat(m.value) || 0;
-  var ts = Math.floor(Date.now()/1000);
-  if (m.name === 'cpu_usage') { resData.cpu.push({t:ts, v:val}); if (resData.cpu.length > 60) resData.cpu.shift(); }
-  if (m.name === 'memory_usage') { resData.mem.push({t:ts, v:val}); if (resData.mem.length > 60) resData.mem.shift(); }
-  var allTs = resData.cpu.map(function(d){ return d.t; });
-  var cpuVals = resData.cpu.map(function(d){ return d.v; });
-  var memVals = resData.mem.map(function(d){ return d.v; });
-  if (cpuVals.length < 2 && memVals.length < 2) return;
-  var maxLen = Math.max(cpuVals.length, memVals.length);
-  if (allTs.length === 0) allTs = [ts-1, ts];
-  if (cpuVals.length === 0) cpuVals = [0, 0];
-  if (memVals.length === 0) memVals = [0, 0];
-  var data = [];
-  var maxT = Math.max(resData.cpu.length, resData.mem.length);
-  for (var i = 0; i < maxT; i++) {
-    data[0] = data[0] || []; data[1] = data[1] || []; data[2] = data[2] || [];
-    if (resData.cpu[i]) { data[0][i] = resData.cpu[i].t; data[1][i] = resData.cpu[i].v; } else { data[0][i] = data[0][i-1] || ts; data[1][i] = data[1][i-1] || 0; }
-    if (resData.mem[i]) data[2][i] = resData.mem[i].v; else data[2][i] = data[2][i-1] || 0;
-  }
-  if (resourceChart) {
-    resourceChart.setData(data);
-  } else {
-    var w = Math.max(container.offsetWidth || 300, 200);
-    var opts = { width: w, height: 160, cursor: { show: true }, series: [{},{ stroke:'#58a6ff', width: 1.5, label: 'CPU' },{ stroke:'#bc8cff', width: 1.5, label: 'Mem' }], scales: { x: { time: true }, y: { range: [0, 100] } } };
-    resourceChart = new uPlot(opts, data, container);
-  }
+function toggleSysPanel() {
+  var list = $('system-alerts-list');
+  var toggle = $('sys-toggle');
+  if (!list || !toggle) return;
+  var hidden = list.style.display === 'none';
+  list.style.display = hidden ? '' : 'none';
+  toggle.textContent = hidden ? '[hide]' : '[show]';
 }
 
 // ===== RESIZE OBSERVER =====
@@ -1063,10 +1097,6 @@ function setupResizeObserver() {
   robserver = new ResizeObserver(function(entries) {
     entries.forEach(function(entry) {
       var el = entry.target;
-      if (el.id === 'resource-chart' && resourceChart) {
-        var w = Math.max(el.offsetWidth || 300, 200);
-        resourceChart.setSize({ width: w, height: 160 });
-      }
       if (el.id === 'price-chart' || el.closest('#price-chart')) {
         if (priceChart) {
           var w = Math.max(el.offsetWidth || el.parentElement.offsetWidth || 800, 200);
@@ -1078,7 +1108,7 @@ function setupResizeObserver() {
       }
     });
   });
-  ['price-chart', 'resource-chart', 'equity-chart'].forEach(function(id) {
+  ['price-chart', 'equity-chart'].forEach(function(id) {
     var el = $(id);
     if (el) robserver.observe(el);
   });
