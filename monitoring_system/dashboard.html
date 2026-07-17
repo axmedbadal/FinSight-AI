@@ -933,6 +933,11 @@ function loadSettings() {
   });
   // FIX: Replace hardcoded DB status with actual endpoint call
   api('/api/monitoring/components/status').then(function(data){
+    if (data._error) {
+      $('db-box').innerHTML = '<div class="error-state"><i class="fas fa-exclamation-triangle"></i> Failed to load DB status</div>';
+      $('db-box').appendChild(retryBtn('Retry', loadSettings));
+      return;
+    }
     var comps = data.data && data.data.components ? data.data.components : {};
     $('db-box').innerHTML = '<table class="data-table"><tbody><tr><td>Backend</td><td>TimescaleDB/SQLite</td></tr><tr><td>Components Tracked</td><td>' + Object.keys(comps).length + '</td></tr><tr><td>Last Updated</td><td>' + (data.data && data.data.timestamp ? fmtTs(data.data.timestamp) : '--') + '</td></tr></tbody></table>';
   });
@@ -996,7 +1001,10 @@ function initSocket() {
     socket.on('connect_error', function(){ $('sock-dot').className = 'socket-dot'; $('sock-text').textContent = 'Error'; });
     socket.on('metric', function(d){ try { if (d && d.data) handleMetric(d.data); } catch(e){} });
     socket.on('alert', function(d){ try { handleAlert(d); } catch(e){} });
-    socket.on('trade_executed', function(){ loadTrading(); loadEquityChart(); });
+    socket.on('trade_executed', function(d){
+      loadTrading(); loadEquityChart();
+      if (d && d.pnl !== undefined) showMsg('Trade executed: PnL = ' + (d.pnl >= 0 ? '+' : '') + d.pnl.toFixed(2), d.pnl >= 0 ? 'success' : 'error');
+    });
     socket.on('validation_update', function(){ if ($('tab-validation').classList.contains('active')) loadValidation(); });
   } catch(e) {}
 }
