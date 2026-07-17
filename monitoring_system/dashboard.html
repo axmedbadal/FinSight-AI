@@ -516,6 +516,7 @@ function loadPriceChart() {
       return;
     }
     priceData = candles;
+    if (candles.length < 200) showMsg('Only ' + candles.length + ' candles available for ' + currentSym + ' (' + currentTF + '). Try a shorter timeframe.', 'info');
     var lcCandles = candles.map(function(c) {
       var ts = typeof c.x === 'string' ? Math.floor(new Date(c.x).getTime() / 1000) : Math.floor((c.x || 0) / 1000);
       return { time: ts, open: c.o, high: c.h, low: c.l, close: c.c };

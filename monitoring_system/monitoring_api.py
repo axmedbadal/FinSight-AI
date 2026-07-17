@@ -509,7 +509,7 @@ def get_market_data(symbol):
                 final_df['high'] = final_df[['open', 'close']].max(axis=1) * 1.001
                 final_df['low'] = final_df[['open', 'close']].min(axis=1) * 0.999
                 
-            final_df = final_df.tail(60)
+            final_df = final_df.tail(500)
             
         else:
             # Fallback to Binance API for REAL market data
@@ -525,20 +525,20 @@ def get_market_data(symbol):
                 import numpy as np
                 freq_map = {'5m': '5min', '1h': 'H', '2h': '2H', '4h': '4H', '1d': 'D'}
                 freq = freq_map.get(timeframe, 'H')
-                dates = pd.date_range(end=datetime.now(), periods=60, freq=freq)
+                dates = pd.date_range(end=datetime.now(), periods=500, freq=freq)
                 base_price = 150.0
-                prices = base_price + np.random.randn(60).cumsum() * (base_price * 0.01)
+                prices = base_price + np.random.randn(500).cumsum() * (base_price * 0.01)
                 final_df = pd.DataFrame({
                     'timestamp': dates,
-                    'open': prices + np.random.randn(60),
-                    'close': prices + np.random.randn(60),
+                    'open': prices + np.random.randn(500),
+                    'close': prices + np.random.randn(500),
                 })
-                final_df['high'] = final_df[['open', 'close']].max(axis=1) + abs(np.random.randn(60))
-                final_df['low'] = final_df[['open', 'close']].min(axis=1) - abs(np.random.randn(60))
+                final_df['high'] = final_df[['open', 'close']].max(axis=1) + abs(np.random.randn(500))
+                final_df['low'] = final_df[['open', 'close']].min(axis=1) - abs(np.random.randn(500))
             else:
                 # Fetch from Binance API
                 try:
-                    url = f"https://api.binance.com/api/v3/klines?symbol={binance_symbol}&interval={interval}&limit=60"
+                    url = f"https://api.binance.com/api/v3/klines?symbol={binance_symbol}&interval={interval}&limit=500"
                     response = requests.get(url, timeout=5)
                     data = response.json()
                     
