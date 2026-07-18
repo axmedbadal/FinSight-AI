@@ -486,32 +486,37 @@ def get_market_data(symbol):
         final_df = pd.DataFrame()
         
         if files:
+            import time as _time
             latest_file = max(files, key=os.path.getctime)
-            df = pd.read_csv(latest_file)
-            df.columns = [c.lower() for c in df.columns]
-            
-            col_map = {
-                'timestamp': ['timestamp', 'date', 'time', 'open_time'],
-                'open': ['open'],
-                'high': ['high'],
-                'low': ['low'],
-                'close': ['close']
-            }
-            
-            for target, aliases in col_map.items():
-                for alias in aliases:
-                    if alias in df.columns:
-                        final_df[target] = df[alias]
-                        break
-            
-            if 'close' in final_df.columns and 'open' not in final_df.columns:
-                final_df['open'] = final_df['close'].shift(1).fillna(final_df['close'])
-                final_df['high'] = final_df[['open', 'close']].max(axis=1) * 1.001
-                final_df['low'] = final_df[['open', 'close']].min(axis=1) * 0.999
+            file_age_s = _time.time() - os.path.getctime(latest_file)
+            # Use CSV only if it is less than 1 hour old (prefer live Binance when stale)
+            use_csv = file_age_s < 3600
+            if use_csv:
+                df = pd.read_csv(latest_file)
+                df.columns = [c.lower() for c in df.columns]
                 
-            final_df = final_df.tail(500)
-            
-        else:
+                col_map = {
+                    'timestamp': ['timestamp', 'date', 'time', 'open_time'],
+                    'open': ['open'],
+                    'high': ['high'],
+                    'low': ['low'],
+                    'close': ['close']
+                }
+                
+                for target, aliases in col_map.items():
+                    for alias in aliases:
+                        if alias in df.columns:
+                            final_df[target] = df[alias]
+                            break
+                
+                if 'close' in final_df.columns and 'open' not in final_df.columns:
+                    final_df['open'] = final_df['close'].shift(1).fillna(final_df['close'])
+                    final_df['high'] = final_df[['open', 'close']].max(axis=1) * 1.001
+                    final_df['low'] = final_df[['open', 'close']].min(axis=1) * 0.999
+                    
+                final_df = final_df.tail(500)
+        
+        if final_df.empty:
             # Fallback to Binance API for REAL market data
             # Standardize timeframe for Binance
             interval_map = {'5m': '5m', '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1d'}
@@ -2446,8 +2451,47 @@ if __name__ == '__main__':
     import asyncio
     from threading import Thread
 
+    # Start the comprehensive integrator (data_collector, signal_generator, etc.)
+    try:
+        from component_integrations import ComprehensiveIntegrator
+        integrator = ComprehensiveIntegrator(monitoring_system)
+        integrator.start_all_integrations()
+        logger.info("Comprehensive integrator started — data pipeline active")
+    except Exception as e:
+        logger.error(f"Failed to start comprehensive integrator: {e}")
+
     def _run_data_loop():
-        asyncio.run(monitoring_system.start_all_monitoring())
+        while True:
+            try:
+                asyncio.run(monitoring_system.start_all_monitoring())
+            except Exception as e:
+                logger.error(f"Data collection thread crashed: {type(e).__name__}: {e}")
+            logger.warning("Restarting data collection in 30 seconds...")
+            import time
+            time.sleep(30)
 
     Thread(target=_run_data_loop, daemon=True).start()
+
+    # Watchdog: checks every 5 minutes if data is being collected
+    def _data_watchdog():
+        while True:
+            try:
+                cms = monitoring_system
+                if cms and cms.db_manager:
+                    db = cms.db_manager.db_path
+                    if db and os.path.exists(db):
+                        import sqlite3
+                        conn = sqlite3.connect(db)
+                        row = conn.execute("SELECT MAX(timestamp) FROM metrics").fetchone()
+                        conn.close()
+                        if row and row[0]:
+                            age_min = (datetime.now() - datetime.fromisoformat(row[0])).total_seconds() / 60
+                            if age_min > 5:
+                                logger.critical(f"Watchdog: no new metrics for {age_min:.0f} minutes — data pipeline stalled!")
+            except Exception:
+                pass
+            import time
+            time.sleep(300)
+
+    Thread(target=_data_watchdog, daemon=True).start()
     start_monitoring_system()   # starts Flask/SocketIO (blocks)

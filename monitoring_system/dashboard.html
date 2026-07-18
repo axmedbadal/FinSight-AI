@@ -71,6 +71,9 @@ body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,san
 .error-state{text-align:center;padding:20px;color:var(--red);font-size:0.85rem}
 .loading-state{text-align:center;padding:20px;color:var(--text3)}
 .badge{display:inline-block;padding:1px 6px;border-radius:4px;font-size:0.7rem;font-weight:600}
+.badge-live{background:rgba(63,185,80,0.2);color:var(--green);padding:2px 8px;border-radius:4px;font-size:0.65rem;font-weight:600}
+.badge-stale{background:rgba(210,153,34,0.2);color:var(--yellow);padding:2px 8px;border-radius:4px;font-size:0.65rem;font-weight:600}
+.badge-offline{background:rgba(248,81,73,0.2);color:var(--red);padding:2px 8px;border-radius:4px;font-size:0.65rem;font-weight:600}
 .badge.green{background:rgba(63,185,80,0.15);color:var(--green)}
 .badge.red{background:rgba(248,81,73,0.15);color:var(--red)}
 .badge.gray{background:rgba(139,148,158,0.15);color:var(--text2)}
@@ -155,7 +158,7 @@ body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,san
       <div class="kpi-item"><div class="kpi-label">Active Alerts</div><div class="kpi-value" id="kpi-alerts">0</div></div>
       <div class="kpi-item"><div class="kpi-label">Open Positions</div><div class="kpi-value" id="kpi-positions">0</div></div>
       <div class="kpi-item"><div class="kpi-label">Win Rate</div><div class="kpi-value" id="kpi-winrate">--</div></div>
-      <div class="kpi-item"><div class="kpi-label">Last Update</div><div class="kpi-value" id="kpi-update" style="font-size:0.85rem">--</div></div>
+      <div class="kpi-item"><div class="kpi-label">Last Update</div><div class="kpi-value" id="kpi-update" style="font-size:0.85rem;display:flex;align-items:center;gap:6px"><span>--</span><span id="freshness-badge" class="badge-offline" style="display:none">OFFLINE</span></div></div>
     </div>
     <div class="row">
       <div class="col col-8">
@@ -556,6 +559,7 @@ function loadPriceChart() {
       });
       candleSeries.setData(lcCandles);
     }
+    updateFreshnessBadge();
   });
 }
 
@@ -1008,7 +1012,8 @@ function initSocket() {
 
 function handleMetric(m) {
   if (!m || typeof m !== 'object') return;
-  $('kpi-update').textContent = new Date().toLocaleTimeString();
+  var ku = $('kpi-update');
+  if (ku) { var ks = ku.querySelector('span:first-child'); if (ks) ks.textContent = new Date().toLocaleTimeString(); }
   if (m.name === 'system_health') {
     var v = parseFloat(m.value) || 0;
     var el = $('kpi-health');
@@ -1080,6 +1085,31 @@ function handleAlert(a) {
     while (list.children.length > 20) list.removeChild(list.lastChild);
   }
   $('kpi-alerts').textContent = parseInt($('kpi-alerts').textContent || 0) + 1;
+}
+
+function updateFreshnessBadge() {
+  var badge = $('freshness-badge');
+  if (!badge) return;
+  var tf = currentTF || '1h';
+  var tfMin = { '5m': 5, '15m': 15, '1h': 60, '4h': 240, '1d': 1440 };
+  var liveMax = (tfMin[tf] || 60) + 5;
+  var staleMax = liveMax * 4;
+  var candles = priceData;
+  if (!candles || !candles.length) { badge.style.display = 'none'; return; }
+  var last = candles[candles.length - 1];
+  var ts = typeof last.x === 'string' ? new Date(last.x).getTime() : (last.x || 0);
+  var ageMin = (Date.now() - ts) / 60000;
+  badge.style.display = 'inline';
+  if (ageMin < liveMax) {
+    badge.textContent = 'LIVE';
+    badge.className = 'badge-live';
+  } else if (ageMin < staleMax) {
+    badge.textContent = 'STALE';
+    badge.className = 'badge-stale';
+  } else {
+    badge.textContent = 'OFFLINE';
+    badge.className = 'badge-offline';
+  }
 }
 
 function toggleSysPanel() {
@@ -1219,6 +1249,8 @@ function init() {
   setInterval(function(){
     if ($('tab-live').classList.contains('active')) loadSignals();
   }, 15000);
+  // Freshness badge refresh every 30s
+  setInterval(updateFreshnessBadge, 30000);
   // Redraw charts after layout settles
   setTimeout(function(){ try { if (priceChart) priceChart.applyOptions({ width: ($('price-chart')||{}).offsetWidth || 800 }); } catch(e){} }, 500);
   setTimeout(function(){ try { drawEquity(); } catch(e){} }, 1000);
