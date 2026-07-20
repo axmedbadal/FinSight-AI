@@ -686,15 +686,26 @@ function updateCorrelation(sigs) {
 }
 
 var _showAllSignals = false;
+var _signalTimeWindow = 3600; // default 1 hour
 
 function toggleShowAllSignals() {
   _showAllSignals = !_showAllSignals;
   loadSignals();
 }
 
+function setSignalWindow(seconds, label) {
+  _signalTimeWindow = seconds;
+  // Update pill UI
+  document.querySelectorAll('.tw-btn').forEach(function(b){ b.classList.remove('active'); });
+  var btn = document.querySelector('.tw-btn[data-tw="'+seconds+'"]');
+  if (btn) btn.classList.add('active');
+  loadSignals();
+}
+
 // ===== SIGNALS =====
 function loadSignals() {
-  api('/api/monitoring/signals?limit=50').then(function(data) {
+  var url = '/api/monitoring/signals?limit=50&since=' + _signalTimeWindow;
+  api(url).then(function(data) {
     var raw = data.data || [];
     var seen = {};
     raw = raw.filter(function(s){
@@ -702,11 +713,31 @@ function loadSignals() {
       var key = (s.symbol||'')+':'+(s.type||'')+':'+(s.timestamp||'');
       if (seen[key]) return false; seen[key] = true; return true;
     }).slice(0, 50);
+    // Track latest signal timestamp for freshness badge
+    if (raw.length > 0) { _lastSignalTs = raw[0].timestamp; }
     updateCorrelation(raw);
     if (!raw.length) {
       var sb = $('signals-box');
-      if (data._error) { sb.innerHTML = '<div class="error-state"><i class="fas fa-exclamation-triangle"></i> Failed to load signals</div>'; sb.appendChild(retryBtn('Retry', loadSignals)); }
-      else sb.innerHTML = '<div class="empty-state"><i class="fas fa-inbox"></i>No signals</div>';
+      if (data._error) {
+        sb.innerHTML = '<div class="error-state"><i class="fas fa-exclamation-triangle"></i> Failed to load signals</div>';
+        sb.appendChild(retryBtn('Retry', loadSignals));
+      } else {
+        var windowLabel = _signalTimeWindow === 3600 ? 'last hour' : _signalTimeWindow === 14400 ? 'last 4 hours' : _signalTimeWindow === 86400 ? 'last 24 hours' : 'this period';
+        var ago = _lastSignalTs ? signalAgeStr(_lastSignalTs) : '--';
+        sb.innerHTML = '<div class="empty-state"><i class="fas fa-inbox"></i>No signals in ' + windowLabel + '</div>'
+          + '<div style="font-size:0.75rem;color:var(--text3);text-align:center;padding:0 20px 10px">'
+          + 'Possible reasons:<br>'
+          + '&bull; Market is quiet (low volatility)<br>'
+          + '&bull; Signal integrity gate is blocking weak signals<br>'
+          + '&bull; System is processing — check back soon<br>'
+          + '&bull; Data feed interrupted — check System Health panel'
+          + '</div>'
+          + '<div style="text-align:center;margin-bottom:8px">'
+          + '<span class="pill" onclick="loadSignals()" style="font-size:0.7rem"><i class="fas fa-sync"></i> Force Refresh</span>'
+          + '</div>'
+          + '<div style="font-size:0.7rem;color:var(--text3);text-align:center">Last signal: ' + ago + '</div>';
+      }
+      updateFreshnessBadge();
       return;
     }
     var total = raw.length;
@@ -732,8 +763,14 @@ function loadSignals() {
     });
     display.sort(function(a,b){ return (b.confidence||0) - (a.confidence||0); });
     var shown = display.length;
-    var html = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:0.75rem;color:var(--text2)">';
+    var html = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:0.75rem;color:var(--text2);flex-wrap:wrap;gap:4px">';
     html += '<span>Showing <strong>' + shown + '</strong> of <strong>' + total + '</strong> signals</span>';
+    html += '<div style="display:flex;gap:3px">';
+    html += '<button class="pill tw-btn' + (_signalTimeWindow === 3600 ? ' active' : '') + '" data-tw="3600" onclick="setSignalWindow(3600,\'1h\')" style="font-size:0.65rem;padding:1px 8px">1h</button>';
+    html += '<button class="pill tw-btn' + (_signalTimeWindow === 14400 ? ' active' : '') + '" data-tw="14400" onclick="setSignalWindow(14400,\'4h\')" style="font-size:0.65rem;padding:1px 8px">4h</button>';
+    html += '<button class="pill tw-btn' + (_signalTimeWindow === 86400 ? ' active' : '') + '" data-tw="86400" onclick="setSignalWindow(86400,\'24h\')" style="font-size:0.65rem;padding:1px 8px">24h</button>';
+    html += '<button class="pill tw-btn' + (_signalTimeWindow === 0 ? ' active' : '') + '" data-tw="0" onclick="setSignalWindow(0,\'All\')" style="font-size:0.65rem;padding:1px 8px">All</button>';
+    html += '</div>';
     html += '<button class="pill" onclick="toggleShowAllSignals()" style="font-size:0.7rem;padding:2px 10px">' + (_showAllSignals ? 'High Confidence Only (≥75%)' : 'Show All Signals') + '</button>';
     html += '</div>';
     html += '<table class="data-table"><thead><tr><th>Time</th><th>Symbol</th><th>Dir</th><th>Conf</th><th></th></tr></thead><tbody>';
@@ -765,6 +802,7 @@ function loadSignals() {
         if (row) row.style.display = row.style.display === 'none' ? 'table-row' : 'none';
       });
     });
+    updateFreshnessBadge();
   });
 }
 
@@ -1144,23 +1182,42 @@ function handleAlert(a) {
   $('kpi-alerts').textContent = parseInt($('kpi-alerts').textContent || 0) + 1;
 }
 
+var _lastSignalTs = null;
+
+function signalAgeStr(ts) {
+  if (!ts) return '--';
+  try {
+    var d = new Date(ts);
+    if (isNaN(d)) return '--';
+    var diff = (Date.now() - d.getTime()) / 1000;
+    if (diff < 60) return Math.round(diff) + 's ago';
+    if (diff < 3600) return Math.round(diff / 60) + 'm ago';
+    if (diff < 86400) return Math.round(diff / 3600) + 'h ago';
+    return Math.round(diff / 86400) + 'd ago';
+  } catch(e) { return '--'; }
+}
+
 function updateFreshnessBadge() {
   var badge = $('freshness-badge');
   if (!badge) return;
-  var tf = currentTF || '1h';
-  var tfMin = { '5m': 5, '15m': 15, '1h': 60, '4h': 240, '1d': 1440 };
-  var liveMax = (tfMin[tf] || 60) + 5;
-  var staleMax = liveMax * 4;
-  var candles = priceData;
-  if (!candles || !candles.length) { badge.style.display = 'none'; return; }
-  var last = candles[candles.length - 1];
-  var ts = typeof last.x === 'string' ? new Date(last.x).getTime() : (last.x || 0);
+  // Use signal timestamp if available, else fall back to price candle
+  var ts = null;
+  if (_lastSignalTs) {
+    ts = new Date(_lastSignalTs).getTime();
+  } else {
+    var candles = priceData;
+    if (candles && candles.length) {
+      var last = candles[candles.length - 1];
+      ts = typeof last.x === 'string' ? new Date(last.x).getTime() : (last.x || 0);
+    }
+  }
+  if (!ts || isNaN(ts)) { badge.style.display = 'none'; return; }
   var ageMin = (Date.now() - ts) / 60000;
   badge.style.display = 'inline';
-  if (ageMin < liveMax) {
+  if (ageMin < 5) {
     badge.textContent = 'LIVE';
     badge.className = 'badge-live';
-  } else if (ageMin < staleMax) {
+  } else if (ageMin < 60) {
     badge.textContent = 'STALE';
     badge.className = 'badge-stale';
   } else {

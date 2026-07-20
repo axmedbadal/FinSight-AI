@@ -413,27 +413,51 @@ def resolve_alert(alert_id):
 
 @app.route('/api/monitoring/signals', methods=['GET'])
 def get_signals():
-    """Get recent trading signals (deduplicated, ordered by timestamp)."""
+    """Get recent trading signals (deduplicated, ordered by timestamp).
+    
+    Query params:
+        limit (int): max rows (default 10)
+        since (int): only signals within last N seconds (default 3600 = 1 hour)
+                     pass since=0 to disable the time window.
+    """
     try:
         try:
-            limit = int(request.args.get('limit', 10))
+            limit = int(request.args.get('limit', 50))
         except (ValueError, TypeError):
-            limit = 10
+            limit = 50
+        try:
+            since = int(request.args.get('since', 3600))
+        except (ValueError, TypeError):
+            since = 3600
         
         conn = _get_db_connection()
         cursor = conn.cursor()
         
-        # Use a subquery to deduplicate by symbol+timestamp, keeping latest entry
-        cursor.execute('''
-            SELECT symbol, signal_type, confidence, actual_return, timestamp, executed, metadata
-            FROM signal_performance
-            WHERE id IN (
-                SELECT MAX(id) FROM signal_performance
-                GROUP BY symbol, signal_type, timestamp
-            )
-            ORDER BY timestamp DESC
-            LIMIT ?
-        ''', (limit,))
+        if since > 0:
+            cutoff = (datetime.now() - timedelta(seconds=since)).isoformat()
+            cursor.execute('''
+                SELECT symbol, signal_type, confidence, actual_return, timestamp, executed, metadata
+                FROM signal_performance
+                WHERE timestamp >= ?
+                AND id IN (
+                    SELECT MAX(id) FROM signal_performance
+                    WHERE timestamp >= ?
+                    GROUP BY symbol, signal_type, timestamp
+                )
+                ORDER BY timestamp DESC
+                LIMIT ?
+            ''', (cutoff, cutoff, limit))
+        else:
+            cursor.execute('''
+                SELECT symbol, signal_type, confidence, actual_return, timestamp, executed, metadata
+                FROM signal_performance
+                WHERE id IN (
+                    SELECT MAX(id) FROM signal_performance
+                    GROUP BY symbol, signal_type, timestamp
+                )
+                ORDER BY timestamp DESC
+                LIMIT ?
+            ''', (limit,))
         
         results = cursor.fetchall()
         conn.close()
