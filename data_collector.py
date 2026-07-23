@@ -193,11 +193,12 @@ class DataCollector:
         index_symbols: Predefined list of major market index symbols
     """
 
-    def __init__(self, max_concurrent_requests: int = 10, data_dir: Optional[str] = None, max_workers: Optional[int] = None, enable_yahoo_finance: Optional[bool] = None) -> None:
+    def __init__(self, max_concurrent_requests: int = 10, data_dir: Optional[str] = None, max_workers: Optional[int] = None, enable_yahoo_finance: Optional[bool] = None, ws_streamer: Optional[Any] = None) -> None:
         """..."""
         # Track consecutive Yahoo Finance 429s globally so we can back off
         self._yahoo_consecutive_failures = 0
         self._yahoo_circuit_open_until = 0.0
+        self._ws_streamer = ws_streamer
         """
         Initialize the DataCollector with configuration and predefined symbol sets.
 
@@ -246,6 +247,7 @@ class DataCollector:
         self._yahoo_rate_limiter: RateLimiter = RateLimiter(5, 60)
         self.base_urls: Dict[str, str] = {
             'binance': 'https://api.binance.com/api/v3',
+            'binance_futures': 'https://fapi.binance.com/fapi/v1',
             'binance_us': 'https://api.binance.us/api/v3',
             'alpha_vantage': 'https://www.alphavantage.co/query'
         }
@@ -720,8 +722,11 @@ class DataCollector:
             logger.info(f"Successfully fetched {len(df)} klines for {symbol}")
             return df
 
+        except aiohttp.ClientError as e:
+            logger.error(f"Network error fetching Binance klines for {symbol}: {str(e)}")
+            return None
         except Exception as e:
-            logger.error(f"Error fetching Binance klines for {symbol}: {str(e)}")
+            logger.critical(f"Unexpected critical error fetching Binance klines for {symbol}: {str(e)}")
             return None
 
     async def fetch_binance_ticker(self, symbol: str) -> Optional[Dict]:
@@ -744,8 +749,55 @@ class DataCollector:
                 logger.error(f"Failed to fetch ticker for {symbol}")
                 return None
 
+        except aiohttp.ClientError as e:
+            logger.error(f"Network error fetching Binance ticker for {symbol}: {str(e)}")
+            return None
         except Exception as e:
-            logger.error(f"Error fetching Binance ticker for {symbol}: {str(e)}")
+            logger.critical(f"Unexpected critical error fetching Binance ticker for {symbol}: {str(e)}")
+            return None
+
+    async def fetch_binance_funding_rate(self, symbol: str, limit: int = 100) -> Optional[pd.DataFrame]:
+        """Fetch historical funding rate from Binance Futures API."""
+        try:
+            data = await self.make_request(
+                f"{self.base_urls['binance_futures']}/fundingRate",
+                {'symbol': symbol, 'limit': limit}
+            )
+            if not data:
+                logger.error(f"Failed to fetch funding rate for {symbol}")
+                return None
+            df = pd.DataFrame(data)
+            df['fundingTime'] = pd.to_datetime(df['fundingTime'], unit='ms')
+            df['fundingRate'] = pd.to_numeric(df['fundingRate'], errors='coerce')
+            df = df[['fundingTime', 'fundingRate']].copy()
+            df.set_index('fundingTime', inplace=True)
+            logger.info(f"Fetched {len(df)} funding rate records for {symbol}")
+            return df
+        except aiohttp.ClientError as e:
+            logger.error(f"Network error fetching funding rate for {symbol}: {str(e)}")
+            return None
+        except Exception as e:
+            logger.error(f"Error fetching funding rate for {symbol}: {str(e)}")
+            return None
+
+    async def fetch_binance_open_interest(self, symbol: str) -> Optional[Dict]:
+        """Fetch current open interest from Binance Futures API."""
+        try:
+            data = await self.make_request(
+                f"{self.base_urls['binance_futures']}/openInterest",
+                {'symbol': symbol}
+            )
+            if data:
+                data['openInterest'] = float(data.get('openInterest', 0))
+                logger.info(f"Fetched open interest for {symbol}: {data['openInterest']}")
+                return data
+            logger.error(f"Failed to fetch open interest for {symbol}")
+            return None
+        except aiohttp.ClientError as e:
+            logger.error(f"Network error fetching open interest for {symbol}: {str(e)}")
+            return None
+        except Exception as e:
+            logger.error(f"Error fetching open interest for {symbol}: {str(e)}")
             return None
 
     async def fetch_yahoo_quote(self, symbols: List[str]) -> Optional[pd.DataFrame]:
@@ -1950,8 +2002,34 @@ class DataCollector:
         """Convert JSON string to price dictionaries"""
         return json.loads(json_str)
 
+    async def start_ws_streamer(self, symbols: Optional[List[str]] = None, timeframes: Optional[List[str]] = None, on_candle: Optional[Callable] = None) -> None:
+        """Start WebSocket streaming via ws_streamer if configured."""
+        if self._ws_streamer is not None:
+            logger.info("WebSocket streamer already provided, starting...")
+            return
+        try:
+            from ws_streamer import BinanceWSStreamer
+            self._ws_streamer = BinanceWSStreamer(
+                symbols=symbols or self.crypto_symbols,
+                timeframes=timeframes or ["5m", "15m", "1h", "4h", "1d"],
+                csv_dir=str(self.data_dir),
+                on_candle=on_candle,
+            )
+            await self._ws_streamer.start()
+            logger.info("WebSocket streaming started for %d pairs x %d timeframes",
+                        len(symbols or self.crypto_symbols), len(timeframes or ["5m", "15m", "1h", "4h", "1d"]))
+        except ImportError:
+            logger.warning("ws_streamer module not available — falling back to REST polling")
+        except Exception as e:
+            logger.error("Failed to start WebSocket streamer: %s", str(e))
+
     async def cleanup(self) -> None:
         """Cleanup resources"""
+        if self._ws_streamer is not None:
+            try:
+                await self._ws_streamer.stop()
+            except Exception:
+                pass
         await self.close_session()
         logger.info("DataCollector cleanup completed")
 

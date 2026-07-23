@@ -645,6 +645,7 @@ class ModelTrainer:
         """Perform hyperparameter optimization using GridSearchCV"""
         
         model = self._initialize_model(model_type)
+        safe_n_jobs = max(1, os.cpu_count() // 2)
         
         try:
             if model_type == 'random_forest':
@@ -653,7 +654,7 @@ class ModelTrainer:
                     param_grid,
                     cv=cv_folds,
                     scoring='f1_weighted',
-                    n_jobs=-1,
+                    n_jobs=safe_n_jobs,
                     verbose=0
                 )
             elif model_type == 'gradient_boosting':
@@ -662,7 +663,7 @@ class ModelTrainer:
                     param_grid,
                     cv=cv_folds,
                     scoring='f1_weighted',
-                    n_jobs=-1,
+                    n_jobs=safe_n_jobs,
                     verbose=0
                 )
             elif model_type == 'logistic_regression':
@@ -671,7 +672,7 @@ class ModelTrainer:
                     param_grid,
                     cv=cv_folds,
                     scoring='f1_weighted',
-                    n_jobs=-1,
+                    n_jobs=safe_n_jobs,
                     verbose=0
                 )
             else:
@@ -1226,6 +1227,7 @@ class AdaptiveRetrainingSystem:
         )
         
         self.logger = logging.getLogger(__name__)
+        self._retrain_lock = threading.Lock()
         self.logger.info("Adaptive Retraining System initialized")
     
     def _setup_schedules(self):
@@ -1286,9 +1288,11 @@ class AdaptiveRetrainingSystem:
                 self._trigger_emergency_retraining("Performance degradation detected")
     
     def trigger_retraining(self, reason: str = "manual") -> str:
-        """Trigger model retraining"""
+        """Trigger model retraining with concurrency lock"""
+        if not self._retrain_lock.acquire(blocking=False):
+            self.logger.warning("Retraining already in progress, skipping duplicate trigger")
+            return f"skipped_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         retraining_id = f"retraining_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-        
         self.logger.info(f"Starting retraining: {retraining_id} (Reason: {reason})")
         
         try:
@@ -1407,6 +1411,11 @@ class AdaptiveRetrainingSystem:
             
             self.retraining_history.append(retraining_record)
             
+            # Free memory before cleanup
+            del X, X_train, X_test, y_train, y_test, new_data
+            import gc
+            gc.collect()
+
             self.logger.info(f"Retraining completed successfully: {retraining_id}")
             
             # Send success alert
@@ -1428,6 +1437,8 @@ class AdaptiveRetrainingSystem:
                 # In a real implementation, this would restore the previous model
             
             raise
+        finally:
+            self._retrain_lock.release()
     
     def _periodic_performance_check(self):
         """Periodic performance monitoring"""

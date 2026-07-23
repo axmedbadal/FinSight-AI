@@ -367,6 +367,7 @@ class MarketRiskCalculator:
         Returns:
             Value at Risk
         """
+        returns = returns.dropna()
         if len(returns) == 0:
             return 0.0
         
@@ -412,6 +413,7 @@ class MarketRiskCalculator:
         Returns:
             Expected Shortfall
         """
+        returns = returns.dropna()
         if len(returns) == 0:
             return 0.0
         

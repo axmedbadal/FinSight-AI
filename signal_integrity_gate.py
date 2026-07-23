@@ -223,15 +223,22 @@ class ConfidenceCalibrationCheck:
 class MetaLabelerCheck:
     """Reject if meta-labeler probability of success is too low."""
 
-    def __init__(self, min_prob: float = 0.75):
+    def __init__(self, min_prob: float = 0.75, bypass_on_none: bool = False):
         self.min_prob = min_prob
+        self.bypass_on_none = bypass_on_none
 
     def check(self, meta_prob_success: Optional[float]) -> CheckResult:
         if meta_prob_success is None:
+            if self.bypass_on_none:
+                return CheckResult(
+                    "meta_labeler",
+                    True,
+                    "Meta-labeler not available — gate bypassed",
+                )
             return CheckResult(
                 "meta_labeler",
-                True,
-                "Meta-labeler not available — gate bypassed",
+                False,
+                "Meta-labeler not available — signal rejected",
             )
         passed = meta_prob_success >= self.min_prob
         return CheckResult(
@@ -291,6 +298,9 @@ class SignalIntegrityGate:
         self.meta_check = MetaLabelerCheck()
         self.confirmation_check = IndependentConfirmationCheck()
 
+    REQUIRED_SIGNAL_ATTRS = ["volume", "avg_volume", "entry_price", "timeframe", "agent_type", "confidence"]
+    REQUIRED_MARKET_ATTRS = ["timestamp", "atr"]
+
     def validate(
         self,
         signal: Any,
@@ -311,6 +321,23 @@ class SignalIntegrityGate:
         try:
             results: List[CheckResult] = []
             checks: List[Tuple[str, Callable]] = []
+
+            # Null-attribute validation: reject if required attrs are missing
+            missing = []
+            for attr in self.REQUIRED_SIGNAL_ATTRS:
+                if getattr(signal, attr, None) is None:
+                    missing.append(f"signal.{attr}")
+            for attr in self.REQUIRED_MARKET_ATTRS:
+                if getattr(market_data, attr, None) is None:
+                    missing.append(f"market_data.{attr}")
+            if missing:
+                return SignalValidation(
+                    passed=False,
+                    results=[],
+                    rejected_by="null_attribute",
+                    reason=f"Missing required attributes: {', '.join(missing)}",
+                    timestamp=datetime.now(timezone.utc).isoformat(),
+                )
 
             # 1. Volume
             checks.append(("volume", lambda: self.volume_check.check(

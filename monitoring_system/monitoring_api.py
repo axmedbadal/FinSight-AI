@@ -1227,30 +1227,26 @@ def handle_settings():
                 
         elif request.method == 'POST':
             new_config = request.get_json()
+            if not isinstance(new_config, dict):
+                return jsonify({'success': False, 'error': 'Request body must be a JSON object'}), 400
             if os.path.exists(config_path):
                 with open(config_path, 'r') as f:
                     config = json.load(f)
                 
-                # Update config with new values recursively
-                def update_dict(d, u):
-                    import collections.abc
-                    for k, v in u.items():
-                        if isinstance(v, collections.abc.Mapping):
-                            d[k] = update_dict(d.get(k, {}), v)
-                        else:
-                            d[k] = v
-                    return d
+                ALLOWED_KEYS = {'monitoring_interval', 'batch_size', 'cache_enabled',
+                                'enable_yahoo_finance', 'log_level', 'max_concurrent_requests'}
                 
-                updated_config = update_dict(config, new_config)
+                sanitized = {k: v for k, v in new_config.items() if k in ALLOWED_KEYS}
+                config.update(sanitized)
                 
                 with open(config_path, 'w') as f:
-                    json.dump(updated_config, f, indent=4)
+                    json.dump(config, f, indent=4)
                     
                 # Optionally reload backend system components here
                 if hasattr(app, 'monitoring_system') and app.monitoring_system:
-                    app.monitoring_system.reload_config(updated_config)
+                    app.monitoring_system.reload_config(config)
                 
-                return jsonify({'success': True, 'data': updated_config})
+                return jsonify({'success': True, 'data': config})
             else:
                 return jsonify({'success': False, 'error': 'Config not found'}), 404
                 
@@ -1673,12 +1669,27 @@ def manage_monitoring_config():
     elif request.method == 'POST':
         try:
             config = request.get_json()
+            if not isinstance(config, dict):
+                return jsonify({'success': False, 'error': 'Request body must be a JSON object'}), 400
+            
+            ALLOWED_MONITORING_KEYS = {
+                'monitoring_interval', 'background_monitoring_enabled',
+                'auto_save_enabled', 'alert_thresholds',
+            }
+            sanitized = {k: v for k, v in config.items() if k in ALLOWED_MONITORING_KEYS}
+            
+            # Merge with existing config
+            existing = {}
+            if os.path.exists(config_file):
+                with open(config_file, 'r') as f:
+                    existing = json.load(f)
+            existing.update(sanitized)
             
             # Create directory if it doesn't exist
             os.makedirs(os.path.dirname(config_file), exist_ok=True)
             
             with open(config_file, 'w') as f:
-                json.dump(config, f, indent=2)
+                json.dump(existing, f, indent=2)
             
             return jsonify({
                 'success': True,

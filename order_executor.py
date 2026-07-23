@@ -142,15 +142,19 @@ class OrderExecutor:
         self._stats.total_attempts += 1
 
         if self._risk is not None:
-            pos_info = self._risk.can_open_position(symbol, quantity=self._default_qty, side=direction)
-            if isinstance(pos_info, dict) and not pos_info.get("allowed", True):
-                self._stats.rejected += 1
-                return OrderResult(
-                    success=False, symbol=symbol, side=direction,
-                    quantity=0, price=price, status="REJECTED",
-                    reason=pos_info.get("reason", "risk gate rejected"),
-                    timestamp=datetime.now(timezone.utc).isoformat(),
-                )
+            if hasattr(self._risk, 'can_open_position'):
+                try:
+                    allowed, reason = self._risk.can_open_position(symbol, self._default_qty)
+                    if not allowed:
+                        self._stats.rejected += 1
+                        return OrderResult(
+                            success=False, symbol=symbol, side=direction,
+                            quantity=0, price=price, status="REJECTED",
+                            reason=reason or "risk gate rejected",
+                            timestamp=datetime.now(timezone.utc).isoformat(),
+                        )
+                except TypeError:
+                    pass
 
         # Use regime-aware slippage model if available
         if self._slippage_model is not None:

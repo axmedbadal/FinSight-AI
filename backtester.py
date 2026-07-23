@@ -124,14 +124,8 @@ class RSIStrategy(Strategy):
         if 'close' not in data.columns:
             raise ValueError("Data must contain 'close' column")
             
-        close = data['close']
-        
-        # Calculate RSI
-        delta = close.diff()
-        gain = (delta.where(delta > 0, 0)).rolling(window=self.parameters['rsi_period']).mean()
-        loss = (-delta.where(delta < 0, 0)).rolling(window=self.parameters['rsi_period']).mean()
-        rs = gain / loss
-        rsi = 100 - (100 / (1 + rs))
+        from feature_engineer import TechnicalIndicators
+        rsi = TechnicalIndicators.rsi(data['close'], window=self.parameters['rsi_period'])
         
         signals = pd.Series(0, index=data.index)
         signals[rsi < self.parameters['oversold']] = 1   # Oversold - buy
@@ -191,10 +185,8 @@ class CustomStrategy(Strategy):
         if name == 'PRICE':
             return data['close']
         elif name == 'RSI':
-            delta = data['close'].diff()
-            gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
-            loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
-            return 100 - (100 / (1 + (gain / loss)))
+            from feature_engineer import TechnicalIndicators
+            return TechnicalIndicators.rsi(data['close'], window=14)
         elif name.startswith('SMA_'):
             window = int(name.split('_')[1])
             return data['close'].rolling(window=window).mean()
@@ -220,13 +212,10 @@ class MACDStrategy(Strategy):
         if 'close' not in data.columns:
             raise ValueError("Data must contain 'close' column")
             
-        close = data['close']
-        
-        # Calculate MACD
-        ema_fast = close.ewm(span=self.parameters['fast']).mean()
-        ema_slow = close.ewm(span=self.parameters['slow']).mean()
-        macd_line = ema_fast - ema_slow
-        signal_line = macd_line.ewm(span=self.parameters['signal']).mean()
+        from feature_engineer import TechnicalIndicators
+        macd_result = TechnicalIndicators.macd(data['close'], fast=self.parameters['fast'], slow=self.parameters['slow'], signal=self.parameters['signal'])
+        macd_line = macd_result['macd']
+        signal_line = macd_result['signal']
         histogram = macd_line - signal_line
         
         signals = pd.Series(0, index=data.index)

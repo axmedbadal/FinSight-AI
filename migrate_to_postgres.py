@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-DB_URL = "postgresql://postgres:REDACTED@localhost:5432/finsight"
+DB_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:@localhost:5432/finsight")
 SQLITE_PATH = os.path.join("data", "monitoring.db")
 
 def main():
@@ -82,7 +82,7 @@ def main():
     CREATE TABLE IF NOT EXISTS paper_positions (
         id SERIAL PRIMARY KEY,
         symbol VARCHAR(50) NOT NULL,
-        side VARCHAR(20),
+        position_type VARCHAR(20),
         quantity DOUBLE PRECISION,
         entry_price DOUBLE PRECISION,
         current_price DOUBLE PRECISION,

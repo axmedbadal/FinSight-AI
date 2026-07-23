@@ -586,37 +586,28 @@ class OptimizedFeatureEngineer:
         """Calculate technical indicators using vectorized operations"""
         df = df.copy()
         
-        # RSI with vectorized calculation
-        delta = df['close'].diff()
-        gain = delta.where(delta > 0, 0)
-        loss = -delta.where(delta < 0, 0)
+        from feature_engineer import TechnicalIndicators
         
-        # Use rolling windows efficiently
-        avg_gain = gain.rolling(window=14).mean()
-        avg_loss = loss.rolling(window=14).mean()
+        # RSI
+        df['rsi'] = TechnicalIndicators.rsi(df['close'], window=14)
         
-        rs = avg_gain / avg_loss
-        df['rsi'] = 100 - (100 / (1 + rs))
-        
-        # MACD with vectorized calculation
-        ema_12 = df['close'].ewm(span=12).mean()
-        ema_26 = df['close'].ewm(span=26).mean()
-        df['macd'] = ema_12 - ema_26
-        df['macd_signal'] = df['macd'].ewm(span=9).mean()
+        # MACD
+        macd_result = TechnicalIndicators.macd(df['close'], fast=12, slow=26, signal=9)
+        df['macd'] = macd_result['macd']
+        df['macd_signal'] = macd_result['signal']
         df['macd_histogram'] = df['macd'] - df['macd_signal']
         
         # Bollinger Bands
-        sma_20 = df['close'].rolling(window=20).mean()
-        std_20 = df['close'].rolling(window=20).std()
-        df['bb_upper'] = sma_20 + (std_20 * 2)
-        df['bb_lower'] = sma_20 - (std_20 * 2)
-        df['bb_width'] = (df['bb_upper'] - df['bb_lower']) / sma_20
-        df['bb_percent'] = (df['close'] - df['bb_lower']) / (df['bb_upper'] - df['bb_lower'])
+        bb = TechnicalIndicators.bollinger_bands(df['close'], window=20, num_std=2)
+        df['bb_upper'] = bb['upper']
+        df['bb_lower'] = bb['lower']
+        df['bb_width'] = (bb['upper'] - bb['lower']) / bb['middle']
+        df['bb_percent'] = (df['close'] - bb['lower']) / (bb['upper'] - bb['lower'])
         
-        # Moving averages (vectorized)
-        for window in [5, 10, 20, 50]:
-            df[f'sma_{window}'] = df['close'].rolling(window=window).mean()
-            df[f'ema_{window}'] = df['close'].ewm(span=window).mean()
+        # Moving averages
+        ma = TechnicalIndicators.moving_averages(df['close'], windows=[5, 10, 20, 50])
+        for k, v in ma.items():
+            df[k] = v
         
         # Price-based features (vectorized)
         df['price_change'] = df['close'].pct_change()

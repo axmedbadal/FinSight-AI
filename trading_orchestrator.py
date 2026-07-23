@@ -53,9 +53,9 @@ class TradingOrchestrator:
         try:
             if features.empty:
                 return 0.0
-            high, low, close = features["high"], features["low"], features["close"]
-            tr = pd.concat([high - low, abs(high - close.shift(1)), abs(low - close.shift(1))], axis=1).max(axis=1)
-            return float(tr.rolling(period).mean().iloc[-1])
+            from feature_engineer import TechnicalIndicators
+            atr = TechnicalIndicators.atr(features["high"], features["low"], features["close"], window=period)
+            return float(atr.iloc[-1]) if not atr.empty else 0.0
         except Exception:
             return 0.0
 
@@ -96,11 +96,13 @@ class TradingOrchestrator:
 
         if council_signal is not None and council_signal.direction != "NEUTRAL" and council_signal.confidence > 0:
             if self._risk is not None:
-                risk_check = self._risk.can_open_position(
-                    symbol, quantity=self._executor._default_qty, side=council_signal.direction,
-                )
-                if isinstance(risk_check, dict) and not risk_check.get("allowed", True):
-                    errors.append(f"risk gate: {risk_check.get('reason')}")
+                if hasattr(self._risk, 'can_open_position'):
+                    try:
+                        allowed, reason = self._risk.can_open_position(symbol, self._executor._default_qty)
+                        if not allowed:
+                            errors.append(f"risk gate: {reason}")
+                    except TypeError:
+                        pass
             order_result = self._executor.execute_council_signal(council_signal, market_price, atr_value=atr_value, regime=regime)
             if order_result is not None and not order_result.success:
                 errors.append(f"execution: {order_result.reason}")

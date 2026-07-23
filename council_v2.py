@@ -93,12 +93,9 @@ class CouncilSignal:
 
 
 def _rsi_signal(close: pd.Series) -> Tuple[str, float]:
-    delta = close.diff()
-    gain = delta.where(delta > 0, 0).rolling(14).mean()
-    loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
-    rs = gain / loss.replace(0, np.nan)
-    rsi = 100 - (100 / (1 + rs))
-    val = rsi.iloc[-1] if not rsi.empty else 50
+    from feature_engineer import TechnicalIndicators
+    rsi = TechnicalIndicators.rsi(close, window=14)
+    val = float(rsi.iloc[-1]) if not rsi.empty else 50
     if val < 30:
         return "BUY", max(0.5, 1.0 - val / 100)
     elif val > 70:
@@ -107,36 +104,32 @@ def _rsi_signal(close: pd.Series) -> Tuple[str, float]:
 
 
 def _macd_signal(close: pd.Series) -> Tuple[str, float]:
-    ema12 = close.ewm(span=12).mean()
-    ema26 = close.ewm(span=26).mean()
-    macd = ema12 - ema26
-    signal = macd.ewm(span=9).mean()
-    if macd.iloc[-1] > signal.iloc[-1] and macd.iloc[-2] <= signal.iloc[-2]:
-        return "BUY", 0.65
-    elif macd.iloc[-1] < signal.iloc[-1] and macd.iloc[-2] >= signal.iloc[-2]:
-        return "SELL", 0.65
+    from feature_engineer import TechnicalIndicators
+    result = TechnicalIndicators.macd(close, fast=12, slow=26, signal=9)
+    macd_line = result["macd"]
+    signal_line = result["signal"]
+    if len(macd_line) >= 2 and len(signal_line) >= 2:
+        if macd_line.iloc[-1] > signal_line.iloc[-1] and macd_line.iloc[-2] <= signal_line.iloc[-2]:
+            return "BUY", 0.65
+        elif macd_line.iloc[-1] < signal_line.iloc[-1] and macd_line.iloc[-2] >= signal_line.iloc[-2]:
+            return "SELL", 0.65
     return "NEUTRAL", 0.0
 
 
 def _bb_signal(close: pd.Series, high: pd.Series, low: pd.Series) -> Tuple[str, float]:
-    sma = close.rolling(20).mean()
-    std = close.rolling(20).std()
-    upper = sma + 2 * std
-    lower = sma - 2 * std
-    price = close.iloc[-1] if not close.empty else 0
-    if price <= lower.iloc[-1]:
+    from feature_engineer import TechnicalIndicators
+    bands = TechnicalIndicators.bollinger_bands(close, window=20, num_std=2)
+    price = float(close.iloc[-1]) if not close.empty else 0
+    if price <= float(bands["lower"].iloc[-1]):
         return "BUY", 0.7
-    elif price >= upper.iloc[-1]:
+    elif price >= float(bands["upper"].iloc[-1]):
         return "SELL", 0.7
     return "NEUTRAL", 0.0
 
 
 def _atr_volatility(high: pd.Series, low: pd.Series, close: pd.Series) -> float:
-    hl = high - low
-    hc = abs(high - close.shift(1))
-    lc = abs(low - close.shift(1))
-    tr = pd.concat([hl, hc, lc], axis=1).max(axis=1)
-    atr = tr.rolling(14).mean()
+    from feature_engineer import TechnicalIndicators
+    atr = TechnicalIndicators.atr(high, low, close, window=14)
     return float(atr.iloc[-1]) if not atr.empty else 0.0
 
 
@@ -330,59 +323,6 @@ class CouncilOrchestrator:
         )
         return council
 
-    def _hierarchical_consensus(self, signals: Dict[str, dict]) -> CouncilSignal:
-        committee_scores: Dict[str, List[Tuple[str, float, float]]] = {}
-        for name, sig in signals.items():
-            if not sig.get("gate_passed", False):
-                continue
-            committee = COMMITTEE_MAP.get(name, Committee.TECHNICAL).value
-            if committee not in committee_scores:
-                committee_scores[committee] = []
-            dir_val = 1 if sig["direction"] == "BUY" else (-1 if sig["direction"] == "SELL" else 0)
-            committee_scores[committee].append((name, dir_val, sig["confidence"]))
-
-        committee_votes = {}
-        total_weighted = 0.0
-        total_weight = 0.0
-        total_passed = 0
-
-        for committee, members in committee_scores.items():
-            if not members:
-                committee_votes[committee] = {"direction": "NEUTRAL", "confidence": 0.0, "members": 0}
-                continue
-            committee_weight = COMMITTEE_WEIGHTS.get(Committee(committee), 0.8)
-            avg_score = sum(m[1] * m[2] for m in members) / len(members)
-            avg_conf = sum(m[2] for m in members) / len(members)
-            direction = "BUY" if avg_score > 0.15 else ("SELL" if avg_score < -0.15 else "NEUTRAL")
-            committee_votes[committee] = {"direction": direction, "confidence": avg_conf, "members": len(members)}
-
-            if direction != "NEUTRAL":
-                total_weighted += avg_score * committee_weight * avg_conf
-                total_weight += committee_weight * avg_conf
-                total_passed += 1
-
-        council_dir = "NEUTRAL"
-        council_conf = 0.0
-        if total_weight > 0:
-            final_score = total_weighted / total_weight
-            council_dir = "BUY" if final_score > 0.1 else ("SELL" if final_score < -0.1 else "NEUTRAL")
-            council_conf = min(abs(final_score) * 1.5, 1.0)
-
-        all_agents = list(signals.keys())
-        active_with_signal = [n for n, s in signals.items() if s.get("gate_passed", False)]
-        agreement_pct = len(active_with_signal) / max(len(all_agents), 1)
-
-        return CouncilSignal(
-            symbol="",
-            direction=council_dir,
-            confidence=council_conf,
-            agreement_pct=agreement_pct,
-            committee_votes=committee_votes,
-            passed_gate_count=len(active_with_signal),
-            total_agents=len(all_agents),
-            rejected_agents=[n for n, s in signals.items() if not s.get("gate_passed", False)],
-        )
-
     def _evaluate_auto_disable(self):
         for name, perf in self.agents.items():
             if perf.disabled:
@@ -530,10 +470,12 @@ class CouncilOrchestrator:
         return "NEUTRAL", 0.0
 
     def _drl_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        logger.warning("DRLAgent is a stub — delegates to MACD with halved confidence. No actual DRL model loaded.")
         dir_macd, conf = _macd_signal(close)
         return dir_macd, conf * 0.5
 
     def _adaptive_ga_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+        logger.warning("AdaptiveGAAgent is a stub — delegates to RSI/MACD with regime gating. No actual GA model loaded.")
         dir_rsi, conf = _rsi_signal(close)
         if regime in ("TRENDING_UP", "TRENDING_DOWN"):
             dir_macd, conf_macd = _macd_signal(close)

@@ -20,6 +20,7 @@ from typing import Dict, List, Tuple, Optional, Any, Union
 from enum import Enum
 from datetime import datetime
 import warnings
+from sklearn.preprocessing import StandardScaler
 
 # Suppress HMM warnings
 warnings.filterwarnings('ignore', category=UserWarning)
@@ -59,11 +60,17 @@ class RegimeDetector:
         self.data_dir = Path(data_dir)
         self.model = None
         self.state_mapping = {}  # Maps hidden state index to MarketRegime
+        self.scaler = StandardScaler()
+        self._scaler_fitted = False
         self.logger = logging.getLogger('regime_detector')
         
         # Ensure directories exist
-        if self.model_path:
-            self.model_path.parent.mkdir(parents=True, exist_ok=True)
+        if self.model_path is not None:
+            try:
+                self.model_path.parent.mkdir(parents=True, exist_ok=True)
+            except AttributeError:
+                self.logger.warning("Invalid model_path, disabling model persistence")
+                self.model_path = None
         
         self._load_model()
 
@@ -75,18 +82,23 @@ class RegimeDetector:
                     data = pickle.load(f)
                     self.model = data.get('model')
                     self.state_mapping = data.get('state_mapping', {})
+                    saved_scaler = data.get('scaler')
+                    if saved_scaler is not None:
+                        self.scaler = saved_scaler
+                        self._scaler_fitted = True
                 self.logger.info(f"Loaded regime model from {self.model_path}")
             except Exception as e:
                 self.logger.error(f"Error loading model: {e}")
 
     def _save_model(self):
         """Save the model to disk."""
-        if self.model_path:
+        if self.model_path is not None:
             try:
                 with open(self.model_path, 'wb') as f:
                     pickle.dump({
                         'model': self.model,
                         'state_mapping': self.state_mapping,
+                        'scaler': self.scaler if self._scaler_fitted else None,
                         'n_states': self.n_states,
                         'timestamp': datetime.now()
                     }, f)
@@ -94,24 +106,39 @@ class RegimeDetector:
             except Exception as e:
                 self.logger.error(f"Error saving model: {e}")
 
-    def prepare_features(self, df: pd.DataFrame) -> np.ndarray:
+    def prepare_features(self, df: pd.DataFrame, fit_scaler: bool = False) -> np.ndarray:
         """
         Prepare features for HMM training/prediction.
-        Uses log-returns and rolling volatility.
+        Uses log-returns and rolling volatility with scaling.
         """
         if 'close' not in df.columns:
             raise ValueError("DataFrame must contain 'close' column")
             
         # Calculate log returns
-        df['log_return'] = np.log(df['close'] / df['close'].shift(1))
+        log_return = np.log(df['close'] / df['close'].shift(1))
         
         # Calculate volatility (rolling std of log returns)
-        df['volatility'] = df['log_return'].rolling(window=20).std()
+        volatility = log_return.rolling(window=20).std()
         
-        # Drop NaN values
-        features = df[['log_return', 'volatility']].dropna()
+        features_df = pd.DataFrame({'log_return': log_return, 'volatility': volatility})
         
-        return features.values
+        # Drop NaN and Inf values
+        features_df = features_df.replace([np.inf, -np.inf], np.nan).dropna()
+        
+        if len(features_df) < 10:
+            self.logger.warning("Insufficient features after cleaning: %d rows", len(features_df))
+            return np.empty((0, 2))
+        
+        values = features_df.values.astype(np.float64)
+        
+        # Feature scaling
+        if fit_scaler:
+            values = self.scaler.fit_transform(values)
+            self._scaler_fitted = True
+        elif self._scaler_fitted:
+            values = self.scaler.transform(values)
+        
+        return values
 
     def train(self, df: pd.DataFrame):
         """
@@ -119,7 +146,12 @@ class RegimeDetector:
         """
         self.logger.info(f"Training HMM regime detector with {len(df)} data points...")
         
-        X = self.prepare_features(df)
+        X = self.prepare_features(df, fit_scaler=True)
+        
+        if len(X) < 10:
+            self.logger.error("Insufficient data to train HMM after feature cleaning")
+            self.model = None
+            return
         
         # Initialize and fit Gaussian HMM
         self.model = GaussianHMM(
@@ -129,6 +161,14 @@ class RegimeDetector:
             random_state=42
         )
         self.model.fit(X)
+        
+        # Inspect and log transition matrix
+        transmat = self.model.transmat_
+        self.logger.info("HMM transition matrix:\n%s", np.array2string(transmat, precision=3))
+        # Check for degenerate transitions (self-loop probability > 0.99)
+        for i in range(self.n_states):
+            if transmat[i, i] > 0.99:
+                self.logger.warning("State %s has near-absorbing self-loop (%.4f) — possible degeneracy", i, transmat[i, i])
         
         # Map hidden states to human-readable regimes
         self._map_states(X)

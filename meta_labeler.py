@@ -192,16 +192,30 @@ class MetaLabeler:
         if len(X) < self._wf_rounds * 5:
             return True, []
 
-        n = len(X)
+        n_timestamps = np.array(timestamps, dtype='datetime64')
+        if len(n_timestamps) != len(X):
+            logger.warning("Timestamp count (%d) != sample count (%d), falling back to index-based split", len(n_timestamps), len(X))
+            n_timestamps = np.arange(len(X))
+
         windows = []
         stable = True
 
         for i in range(self._wf_rounds):
-            split = int(n * (0.4 + 0.5 * i / max(self._wf_rounds, 1)))
-            if split < 20 or split >= n - 5:
+            split_ratio = 0.4 + 0.5 * i / max(self._wf_rounds, 1)
+            split_idx = int(len(X) * split_ratio)
+            if split_idx < 20 or split_idx >= len(X) - 5:
                 continue
-            train_x, test_x = X[:split], X[split:]
-            train_y, test_y = y[:split], y[split:]
+
+            split_ts = n_timestamps[split_idx]
+            train_mask = n_timestamps <= split_ts
+            test_mask = n_timestamps > split_ts
+
+            # Require at least 20 training and 5 test samples
+            if train_mask.sum() < 20 or test_mask.sum() < 5:
+                continue
+
+            train_x, test_x = X[train_mask], X[test_mask]
+            train_y, test_y = y[train_mask], y[test_mask]
 
             try:
                 wf_model = XGBClassifier(
@@ -226,15 +240,17 @@ class MetaLabeler:
                         i, test_wr, self._min_wf_wr,
                     )
 
-                mid_train = timestamps[min(split - 1, len(timestamps) - 1)] if timestamps else datetime.now(timezone.utc)
-                mid_test = timestamps[min(split + len(test_y) // 2, len(timestamps) - 1)] if timestamps else datetime.now(timezone.utc)
+                train_start = n_timestamps[0] if isinstance(n_timestamps[0], np.datetime64) else datetime.now(timezone.utc)
+                train_end = n_timestamps[split_idx - 1] if isinstance(n_timestamps[split_idx - 1], np.datetime64) else datetime.now(timezone.utc)
+                test_start = n_timestamps[split_idx] if isinstance(n_timestamps[split_idx], np.datetime64) else datetime.now(timezone.utc)
+                test_end = n_timestamps[-1] if isinstance(n_timestamps[-1], np.datetime64) else datetime.now(timezone.utc)
 
                 windows.append(WalkForwardWindow(
                     round_num=i,
-                    train_start=timestamps[0] if timestamps else datetime.now(timezone.utc),
-                    train_end=mid_train,
-                    test_start=mid_train,
-                    test_end=mid_test,
+                    train_start=train_start,
+                    train_end=train_end,
+                    test_start=test_start,
+                    test_end=test_end,
                     train_wr=train_wr,
                     test_wr=test_wr,
                     train_std=train_std,
