@@ -411,12 +411,14 @@ def resolve_alert(alert_id):
             'error': str(e)
         }), 500
 
+TIMEFRAME_EXPIRY = {'5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
+
 @app.route('/api/monitoring/signals', methods=['GET'])
 def get_signals():
-    """Get recent trading signals (deduplicated, ordered by timestamp).
+    """Get recent trading signals — filtered by expiry, deduped to latest per symbol.
     
     Query params:
-        limit (int): max rows (default 10)
+        limit (int): max rows (default 50)
         since (int): only signals within last N seconds (default 3600 = 1 hour)
                      pass since=0 to disable the time window.
     """
@@ -439,22 +441,13 @@ def get_signals():
                 SELECT symbol, signal_type, confidence, actual_return, timestamp, executed, metadata
                 FROM signal_performance
                 WHERE timestamp >= ?
-                AND id IN (
-                    SELECT MAX(id) FROM signal_performance
-                    WHERE timestamp >= ?
-                    GROUP BY symbol, signal_type, timestamp
-                )
                 ORDER BY timestamp DESC
                 LIMIT ?
-            ''', (cutoff, cutoff, limit))
+            ''', (cutoff, limit))
         else:
             cursor.execute('''
                 SELECT symbol, signal_type, confidence, actual_return, timestamp, executed, metadata
                 FROM signal_performance
-                WHERE id IN (
-                    SELECT MAX(id) FROM signal_performance
-                    GROUP BY symbol, signal_type, timestamp
-                )
                 ORDER BY timestamp DESC
                 LIMIT ?
             ''', (limit,))
@@ -462,26 +455,30 @@ def get_signals():
         results = cursor.fetchall()
         conn.close()
         
-        signals = []
-        seen = set()
+        now = datetime.now()
+        # Filter expired signals and keep only latest per symbol
+        latest_per_symbol = {}
         for row in results:
             meta = json.loads(row[6]) if row[6] else {}
-            sig_key = f"{row[0]}:{row[1]}:{row[4]}"
-            if sig_key in seen:
+            expires_at = meta.get('expires_at')
+            if expires_at and expires_at < now.isoformat():
                 continue
-            seen.add(sig_key)
-            signals.append({
-                'symbol': row[0],
-                'type': row[1],
-                'confidence': row[2],
-                'return': row[3],
-                'timestamp': row[4],
-                'executed': bool(row[5]),
-                'metadata': meta,
-                'mtf_alignment': meta.get('mtf_alignment', {}),
-                'meta_prob_success': meta.get('meta_prob_success', meta.get('meta_label_prob')),
-            })
+            sym = row[0]
+            ts = row[4]
+            if sym not in latest_per_symbol or ts > latest_per_symbol[sym]['timestamp']:
+                latest_per_symbol[sym] = {
+                    'symbol': sym,
+                    'type': row[1],
+                    'confidence': row[2],
+                    'return': row[3],
+                    'timestamp': ts,
+                    'executed': bool(row[5]),
+                    'metadata': meta,
+                    'mtf_alignment': meta.get('mtf_alignment', {}),
+                    'meta_prob_success': meta.get('meta_prob_success', meta.get('meta_label_prob')),
+                }
             
+        signals = sorted(latest_per_symbol.values(), key=lambda s: s['timestamp'], reverse=True)[:limit]
         return jsonify({
             'success': True,
             'data': signals

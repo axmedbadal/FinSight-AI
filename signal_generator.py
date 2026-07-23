@@ -1342,7 +1342,14 @@ class SignalGenerator:
                     # Purge stale signals older than 24 hours
                     stale_cutoff = (datetime.now() - timedelta(hours=24)).isoformat()
                     cursor.execute("DELETE FROM signal_performance WHERE timestamp < ?", (stale_cutoff,))
+                    TIMEFRAME_EXPIRY = {'5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
                     for sig in signals:
+                        tf = getattr(sig, 'timeframe', '1h') or '1h'
+                        expires_in = TIMEFRAME_EXPIRY.get(tf, 3600)
+                        expires_at = (datetime.now() + timedelta(seconds=expires_in)).isoformat()
+                        meta = dict(sig.metadata or {})
+                        meta['timeframe'] = tf
+                        meta['expires_at'] = expires_at
                         cursor.execute('''
                             INSERT INTO signal_performance
                             (signal_type, symbol, signal_value, confidence, actual_return,
@@ -1356,10 +1363,7 @@ class SignalGenerator:
                             0.0,
                             timestamp.isoformat(),
                             False,
-                            json.dumps({
-                                'market_regime': sig.metadata.get('market_regime', 'UNKNOWN') if sig.metadata else 'UNKNOWN',
-                                'rationale': sig.rationale or ''
-                            })
+                            json.dumps(meta)
                         ))
                     conn.commit()
                     conn.close()
