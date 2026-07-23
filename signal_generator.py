@@ -1339,6 +1339,9 @@ class SignalGenerator:
                 if db_path.exists():
                     conn = get_sync_connection(str(db_path))
                     cursor = conn.cursor()
+                    # Purge stale signals older than 24 hours
+                    stale_cutoff = (datetime.now() - timedelta(hours=24)).isoformat()
+                    cursor.execute("DELETE FROM signal_performance WHERE timestamp < ?", (stale_cutoff,))
                     for sig in signals:
                         cursor.execute('''
                             INSERT INTO signal_performance
