@@ -19,52 +19,53 @@ Date: 2025-11-06
 Version: 1.0.0
 """
 
-import numpy as np
-import pandas as pd
 import json
 import logging
 import warnings
-from enum import Enum
 from datetime import datetime
+from enum import Enum
 from pathlib import Path
-from typing import Dict, List, Tuple, Optional, Any
+from typing import Any
+
+import numpy as np
+import pandas as pd
 
 _HERE = Path(__file__).resolve().parent
-from dataclasses import dataclass, asdict
-from concurrent.futures import ThreadPoolExecutor
 import threading
-from collections import defaultdict, deque
 import time
 import traceback
+from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass
 
 # Configure warnings
 warnings.filterwarnings('ignore')
 
 # Configure logging
-from logging_config import setup_logging, get_logger
+from logging_config import get_logger, setup_logging
 
 # Import local modules
 try:
-    from feature_engineer import TechnicalIndicators, FeatureEngineer
-    from news_analyzer import NewsAnalyzer
-    from regime_detector import RegimeDetector, MarketRegime
     from correlation_manager import CorrelationManager
-    from whale_tracker import WhaleTracker
-    from ml_trainer import ModelCalibrator
-    
+    from feature_engineer import FeatureEngineer, TechnicalIndicators
+    from finsight_ai.agents.base_agent import AgentSignalType
+    from finsight_ai.agents.consensus_manager import ConsensusManager
+    from finsight_ai.agents.mean_reversion_agent import MeanReversionAgent
+
     # Phase 5: Council of Experts
     from finsight_ai.agents.trend_agent import TrendAgent
-    from finsight_ai.agents.mean_reversion_agent import MeanReversionAgent
     from finsight_ai.agents.volatility_agent import VolatilityAgent
-    from finsight_ai.agents.consensus_manager import ConsensusManager
-    from finsight_ai.agents.base_agent import AgentSignalType
+    from ml_trainer import ModelCalibrator
+    from news_analyzer import NewsAnalyzer
+    from regime_detector import MarketRegime, RegimeDetector
+    from whale_tracker import WhaleTracker
 except ImportError as e:
     logging.warning(f"Could not import local modules: {e}")
 
 # Third-party imports
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import accuracy_score
+from sklearn.preprocessing import StandardScaler
 
 try:
     import ccxt
@@ -107,12 +108,12 @@ class TradingSignal:
     confidence: float
     timestamp: datetime
     timeframe: str
-    price_target: Optional[float] = None
-    stop_loss: Optional[float] = None
-    take_profit: Optional[float] = None
-    position_size: Optional[float] = None
-    metadata: Optional[Dict] = None
-    rationale: Optional[str] = None
+    price_target: float | None = None
+    stop_loss: float | None = None
+    take_profit: float | None = None
+    position_size: float | None = None
+    metadata: dict | None = None
+    rationale: str | None = None
 
 
 @dataclass
@@ -124,7 +125,7 @@ class SignalMetadata:
     volatility: float
     volume_ratio: float
     market_regime: MarketRegime
-    signal_combinations: Dict[str, float]
+    signal_combinations: dict[str, float]
     generation_time: float
     data_quality_score: float
 
@@ -146,7 +147,7 @@ class SignalGenerator:
                  data_dir: str = "data",
                  cache_dir: str = "models/cache",
                  logs_dir: str = "logs",
-                 config: Optional[Dict] = None):
+                 config: dict | None = None):
         """
         Initialize the signal generator.
         
@@ -179,7 +180,7 @@ class SignalGenerator:
         
         # Signal storage and caching
         self.signal_history = deque(maxlen=1000)
-        self.computation_cache: Dict[str, '_CacheEntry'] = {}
+        self.computation_cache: dict[str, _CacheEntry] = {}
         self.lock = threading.Lock()
         
         # Performance metrics
@@ -188,7 +189,7 @@ class SignalGenerator:
         
         self.logger.info("Signal Generator initialized successfully")
     
-    def _default_config(self) -> Dict:
+    def _default_config(self) -> dict:
         """Return default configuration."""
         return {
             'signal_weights': {
@@ -279,7 +280,7 @@ class SignalGenerator:
     SENTIMENT_STALE_THRESHOLD = 3600
 
     def _load_sentiment_data(self, symbol: str, 
-                           timestamp: Optional[datetime] = None) -> Dict[str, float]:
+                           timestamp: datetime | None = None) -> dict[str, float]:
         """
         Load sentiment data for a symbol.
         
@@ -379,7 +380,7 @@ class SignalGenerator:
             self.logger.error(f"Error loading sentiment data for {symbol}: {e}")
             return self._get_default_sentiment()
     
-    def _get_default_sentiment(self) -> Dict[str, float]:
+    def _get_default_sentiment(self) -> dict[str, float]:
         """Return default sentiment scores."""
         return {
             'overall_sentiment': 0.0,
@@ -390,7 +391,7 @@ class SignalGenerator:
         }
     
     def _load_technical_features(self, symbol: str, 
-                               timeframe: str = '5m') -> Optional[pd.DataFrame]:
+                               timeframe: str = '5m') -> pd.DataFrame | None:
         """
         Load technical features for a symbol.
         Falls back to live Binance data + on-the-fly computation if CSV not found.
@@ -427,7 +428,7 @@ class SignalGenerator:
             self.logger.error(f"Error loading technical features for {symbol}: {e}")
             return None
 
-    def _fetch_and_compute_features(self, symbol: str, timeframe: str = '5m') -> Optional[pd.DataFrame]:
+    def _fetch_and_compute_features(self, symbol: str, timeframe: str = '5m') -> pd.DataFrame | None:
         """Fetch OHLCV from Binance and compute technical features on-the-fly."""
         try:
             import ccxt
@@ -455,7 +456,7 @@ class SignalGenerator:
             self.logger.error(f"Live feature computation failed for {symbol}: {e}")
             return None
     
-    def _calculate_technical_score(self, features_df: pd.DataFrame) -> Tuple[float, Dict[str, float]]:
+    def _calculate_technical_score(self, features_df: pd.DataFrame) -> tuple[float, dict[str, float]]:
         """
         Calculate technical analysis score from features.
         
@@ -542,7 +543,7 @@ class SignalGenerator:
             self.logger.error(f"Error calculating technical score: {e}")
             return 0.0, {}
     
-    def _calculate_sentiment_score(self, sentiment_data: Dict[str, float], symbol: Optional[str] = None) -> float:
+    def _calculate_sentiment_score(self, sentiment_data: dict[str, float], symbol: str | None = None) -> float:
         """
         Calculate sentiment score, including whale activity.
         """
@@ -656,12 +657,11 @@ class SignalGenerator:
                     if pd.notna(value):
                         if feature == 'rsi':
                             ml_score += (50 - value) / 50
-                        elif feature.startswith('ma'):
-                            if len(features_df) >= 2:
-                                prev_value = features_df[feature].iloc[-2]
-                                if pd.notna(prev_value) and abs(prev_value) > 1e-6:
-                                    trend = (value - prev_value) / prev_value
-                                    ml_score += np.tanh(trend * 20)
+                        elif feature.startswith('ma') and len(features_df) >= 2:
+                            prev_value = features_df[feature].iloc[-2]
+                            if pd.notna(prev_value) and abs(prev_value) > 1e-6:
+                                trend = (value - prev_value) / prev_value
+                                ml_score += np.tanh(trend * 20)
                         feature_count += 1
 
             if feature_count > 0:
@@ -714,7 +714,7 @@ class SignalGenerator:
     def _apply_signal_combination(self, technical_score: float, 
                                 sentiment_score: float, 
                                 ml_score: float,
-                                weights: Dict[str, float]) -> Dict[str, float]:
+                                weights: dict[str, float]) -> dict[str, float]:
         """
         Combine individual scores using weighted approach.
         
@@ -789,7 +789,7 @@ class SignalGenerator:
             return 0.0
     
     def _validate_signal(self, signal: TradingSignal, 
-                        features_df: pd.DataFrame) -> Tuple[bool, str]:
+                        features_df: pd.DataFrame) -> tuple[bool, str]:
         """
         Validate generated signal against risk filters.
         
@@ -832,7 +832,7 @@ class SignalGenerator:
             
         except Exception as e:
             self.logger.error(f"Error validating signal: {e}")
-            return False, f"Validation error: {str(e)}"
+            return False, f"Validation error: {e!s}"
     
     def _calculate_signal_strength(self, combined_score: float, 
                                  confidence: float) -> SignalStrength:
@@ -878,8 +878,8 @@ class SignalGenerator:
             return SignalType.HOLD
     
     def _calculate_position_size(self, confidence: float, 
-                               volatility: Optional[float] = None,
-                               signal_strength: Optional[SignalStrength] = None) -> float:
+                               volatility: float | None = None,
+                               signal_strength: SignalStrength | None = None) -> float:
         """
         Calculate recommended position size using Kelly Criterion.
         
@@ -995,8 +995,8 @@ class SignalGenerator:
         
         return "; ".join(rationale_parts)
     
-    def generate_signals(self, symbols: List[str], 
-                        timestamp: Optional[datetime] = None) -> List[TradingSignal]:
+    def generate_signals(self, symbols: list[str], 
+                        timestamp: datetime | None = None) -> list[TradingSignal]:
         """
         Generate trading signals for given symbols.
         """
@@ -1073,7 +1073,7 @@ class SignalGenerator:
         return final_signals
     
     def _generate_single_signal(self, symbol: str, 
-                              timestamp: datetime) -> Optional[TradingSignal]:
+                              timestamp: datetime) -> TradingSignal | None:
         """
         Generate a single trading signal using the Council of Experts.
         """
@@ -1101,7 +1101,7 @@ class SignalGenerator:
             regime_val = market_regime.value if hasattr(market_regime, 'value') else str(market_regime)
             
             # 2. Calculate Phase 4 scores for metadata
-            technical_score, technical_details = self._calculate_technical_score(features_df)
+            technical_score, _technical_details = self._calculate_technical_score(features_df)
             if self.config.get('sentiment_off', False):
                 sentiment_score = 0.0
             else:
@@ -1157,7 +1157,7 @@ class SignalGenerator:
             # Calculate additional metrics
             volatility = self._calculate_volatility(features_df)
             volume_ratio = self._calculate_volume_ratio(features_df)
-            data_quality = self._assess_data_quality(features_df, sentiment_data)
+            self._assess_data_quality(features_df, sentiment_data)
             
             # 6. Create signal rationale from consensus
             rationale = " | ".join(consensus_results['rationales'])
@@ -1262,8 +1262,8 @@ class SignalGenerator:
 
         return False
     
-    def _assess_data_quality(self, features_df: Optional[pd.DataFrame], 
-                           sentiment_data: Dict[str, float]) -> float:
+    def _assess_data_quality(self, features_df: pd.DataFrame | None, 
+                           sentiment_data: dict[str, float]) -> float:
         """
         Assess quality of input data.
         
@@ -1301,7 +1301,7 @@ class SignalGenerator:
         
         return float(np.mean(quality_scores)) if quality_scores else 0.0
     
-    def _calculate_volatility(self, features_df: Optional[pd.DataFrame]) -> float:
+    def _calculate_volatility(self, features_df: pd.DataFrame | None) -> float:
         """
         Calculate current market volatility.
         
@@ -1323,7 +1323,7 @@ class SignalGenerator:
             self.logger.error(f"Error calculating volatility: {e}")
             return 0.02
     
-    def _calculate_volume_ratio(self, features_df: Optional[pd.DataFrame]) -> float:
+    def _calculate_volume_ratio(self, features_df: pd.DataFrame | None) -> float:
         """
         Calculate current volume ratio.
         
@@ -1348,7 +1348,7 @@ class SignalGenerator:
             self.logger.error(f"Error calculating volume ratio: {e}")
             return 1.0
     
-    def _save_signals(self, signals: List[TradingSignal], timestamp: datetime) -> None:
+    def _save_signals(self, signals: list[TradingSignal], timestamp: datetime) -> None:
         """
         Save signals to CSV and JSON files.
         
@@ -1384,37 +1384,39 @@ class SignalGenerator:
             try:
                 from db_layer import get_sync_connection
                 db_path = Path(__file__).resolve().parent / 'data' / 'monitoring.db'
-                if db_path.exists():
-                    conn = get_sync_connection(str(db_path))
-                    cursor = conn.cursor()
-                    # Purge stale signals older than 24 hours
-                    stale_cutoff = (datetime.now() - timedelta(hours=24)).isoformat()
-                    cursor.execute("DELETE FROM signal_performance WHERE timestamp < ?", (stale_cutoff,))
-                    TIMEFRAME_EXPIRY = {'5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
-                    for sig in signals:
-                        tf = getattr(sig, 'timeframe', '1h') or '1h'
-                        expires_in = TIMEFRAME_EXPIRY.get(tf, 3600)
-                        expires_at = (datetime.now() + timedelta(seconds=expires_in)).isoformat()
-                        meta = dict(sig.metadata or {})
-                        meta['timeframe'] = tf
-                        meta['expires_at'] = expires_at
-                        cursor.execute('''
-                            INSERT INTO signal_performance
-                            (signal_type, symbol, signal_value, confidence, actual_return,
-                             timestamp, executed, metadata)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        ''', (
-                            sig.signal_type.value,
-                            sig.symbol,
-                            float(sig.signal_strength.value) if hasattr(sig.signal_strength, 'value') else 0.0,
-                            float(sig.confidence),
-                            0.0,
-                            timestamp.isoformat(),
-                            False,
-                            json.dumps(meta)
-                        ))
-                    conn.commit()
-                    conn.close()
+                if not db_path.exists():
+                    raise FileNotFoundError(f"DB not found at {db_path}")
+                conn = get_sync_connection(str(db_path))
+                cursor = conn.cursor()
+                from datetime import timedelta as _td
+                # Purge stale signals older than 24 hours
+                stale_cutoff = (datetime.now() - _td(hours=24)).isoformat()
+                cursor.execute("DELETE FROM signal_performance WHERE timestamp < ?", (stale_cutoff,))
+                TIMEFRAME_EXPIRY = {'5m': 300, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400}
+                for sig in signals:
+                    tf = getattr(sig, 'timeframe', '1h') or '1h'
+                    expires_in = TIMEFRAME_EXPIRY.get(tf, 3600)
+                    expires_at = (datetime.now() + _td(seconds=expires_in)).isoformat()
+                    meta = dict(sig.metadata or {})
+                    meta['timeframe'] = tf
+                    meta['expires_at'] = expires_at
+                    cursor.execute('''
+                        INSERT INTO signal_performance
+                        (signal_type, symbol, signal_value, confidence, actual_return,
+                         timestamp, executed, metadata)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ''', (
+                        sig.signal_type.value,
+                        sig.symbol,
+                        float(sig.signal_strength.value) if hasattr(sig.signal_strength, 'value') else 0.0,
+                        float(sig.confidence),
+                        0.0,
+                        timestamp.isoformat(),
+                        False,
+                        json.dumps(meta)
+                    ))
+                conn.commit()
+                conn.close()
             except Exception as e:
                 self.logger.debug(f"Could not write signal_performance to DB: {e}")
             
@@ -1442,7 +1444,7 @@ class SignalGenerator:
         except Exception as e:
             self.logger.error(f"Error saving signals: {e}")
 
-    def _execute_paper_trades(self, signals: List[TradingSignal]) -> None:
+    def _execute_paper_trades(self, signals: list[TradingSignal]) -> None:
         if not signals:
             return
         try:
@@ -1576,7 +1578,7 @@ class SignalGenerator:
         except Exception as e:
             self.logger.warning(f"Failed to save council state: {e}")
 
-    def _get_signal_distribution(self, signals: List[TradingSignal]) -> Dict[str, int]:
+    def _get_signal_distribution(self, signals: list[TradingSignal]) -> dict[str, int]:
         """
         Get distribution of signal types.
         
@@ -1586,13 +1588,13 @@ class SignalGenerator:
         Returns:
             Dictionary with signal type counts
         """
-        distribution: Dict[str, int] = defaultdict(int)
+        distribution: dict[str, int] = defaultdict(int)
         for signal in signals:
             distribution[signal.signal_type.value] += 1
         return dict(distribution)
     
-    def get_signal_history(self, symbol: Optional[str] = None, 
-                          limit: int = 100) -> List[TradingSignal]:
+    def get_signal_history(self, symbol: str | None = None, 
+                          limit: int = 100) -> list[TradingSignal]:
         """
         Retrieve signal history with optional filtering.
         
@@ -1612,7 +1614,7 @@ class SignalGenerator:
         # Return most recent signals
         return signals[-limit:]
     
-    def get_performance_metrics(self) -> Dict[str, Any]:
+    def get_performance_metrics(self) -> dict[str, Any]:
         """
         Get performance metrics for signal generation.
         

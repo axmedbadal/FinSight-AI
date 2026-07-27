@@ -17,41 +17,44 @@ Author: Claude
 Date: 2025-11-06
 """
 
-import os
-import sys
 import json
-import time
 import logging
-import warnings
+import os
 import threading
+import time
+import warnings
+
 try:
     import schedule
     SCHEDULE_AVAILABLE = True
 except ImportError:
     SCHEDULE_AVAILABLE = False
 import hashlib
-from db_layer import get_sync_connection as _db_get_sync_connection, pg_compatible_ddl as _pg_ddl
-import pickle
+from collections import deque
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
 import joblib
-import psutil
 import numpy as np
 import pandas as pd
-from datetime import datetime, timedelta
-from typing import Dict, List, Any, Optional, Tuple, Callable, Union
-from pathlib import Path
-from dataclasses import dataclass, asdict
-from collections import defaultdict, deque
-from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
-import matplotlib.pyplot as plt
-import seaborn as sns
-from sklearn.model_selection import train_test_split, cross_val_score, GridSearchCV
-from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
+import psutil
+from sklearn.base import BaseEstimator
+from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score
-from sklearn.preprocessing import StandardScaler
-from sklearn.base import BaseEstimator, ClassifierMixin
-import joblib
-import copy
+from sklearn.metrics import (
+    accuracy_score,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
+from sklearn.model_selection import GridSearchCV, cross_val_score, train_test_split
+
+from db_layer import get_sync_connection as _db_get_sync_connection
+from db_layer import pg_compatible_ddl as _pg_ddl
 
 # Suppress warnings for cleaner output
 warnings.filterwarnings('ignore')
@@ -74,7 +77,7 @@ class ModelMetrics:
 @dataclass
 class DriftMetrics:
     """Container for data/model drift metrics"""
-    feature_drift: Dict[str, float]
+    feature_drift: dict[str, float]
     prediction_drift: float
     concept_drift: float
     timestamp: datetime
@@ -202,7 +205,7 @@ class PerformanceMonitor:
 class DriftDetector:
     """Detect data and model drift"""
     
-    def __init__(self, reference_data: Optional[pd.DataFrame] = None):
+    def __init__(self, reference_data: pd.DataFrame | None = None):
         self.reference_data = reference_data
         self.reference_stats = None
         self.feature_drift_threshold = 0.1
@@ -226,7 +229,7 @@ class DriftDetector:
             for column in self.reference_data.select_dtypes(include=[np.number]).columns
         }
     
-    def detect_feature_drift(self, current_data: pd.DataFrame) -> Dict[str, float]:
+    def detect_feature_drift(self, current_data: pd.DataFrame) -> dict[str, float]:
         """Detect drift in feature distributions"""
         drift_scores = {}
         
@@ -254,8 +257,8 @@ class DriftDetector:
             
         return drift_scores
     
-    def detect_prediction_drift(self, current_predictions: List[Any], 
-                               reference_predictions: List[Any]) -> float:
+    def detect_prediction_drift(self, current_predictions: list[Any], 
+                               reference_predictions: list[Any]) -> float:
         """Detect drift in prediction distributions"""
         if len(current_predictions) == 0 or len(reference_predictions) == 0:
             return 0.0
@@ -307,7 +310,7 @@ class DriftDetector:
         
         return np.mean(drift_scores) if drift_scores else 0.0
     
-    def _js_divergence(self, p: List[float], q: List[float]) -> float:
+    def _js_divergence(self, p: list[float], q: list[float]) -> float:
         """Calculate Jensen-Shannon divergence between two probability distributions"""
         p = np.array(p)
         q = np.array(q)
@@ -382,7 +385,7 @@ class DataManager:
                 )
             '''))
     
-    def collect_new_data(self, data_source: str, data_config: Dict) -> str:
+    def collect_new_data(self, data_source: str, data_config: dict) -> str:
         """Collect new data from source"""
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         version_id = f"{data_source}_{timestamp}"
@@ -408,7 +411,7 @@ class DataManager:
             return version_id
             
         except Exception as e:
-            logging.error(f"Error collecting data from {data_source}: {str(e)}")
+            logging.error(f"Error collecting data from {data_source}: {e!s}")
             raise
     
     def validate_data_quality(self, data: pd.DataFrame, version_id: str) -> bool:
@@ -439,7 +442,7 @@ class DataManager:
         
         return is_valid
     
-    def get_latest_data_version(self, data_source: str) -> Optional[str]:
+    def get_latest_data_version(self, data_source: str) -> str | None:
         """Get the latest data version for a source"""
         query = """
             SELECT version_id FROM data_versions 
@@ -453,7 +456,7 @@ class DataManager:
             result = cursor.fetchone()
             return result[0] if result else None
     
-    def load_data_version(self, version_id: str) -> Optional[pd.DataFrame]:
+    def load_data_version(self, version_id: str) -> pd.DataFrame | None:
         """Load data for a specific version"""
         with _db_get_sync_connection(self.db_path) as conn:
             cursor = conn.execute("SELECT file_path FROM data_versions WHERE version_id = ?", 
@@ -467,7 +470,7 @@ class DataManager:
         
         return None
     
-    def list_data_versions(self, limit: int = 10) -> List[Dict]:
+    def list_data_versions(self, limit: int = 10) -> list[dict]:
         """List recent data versions"""
         query = """
             SELECT version_id, timestamp, size, feature_count, row_count, data_type
@@ -532,9 +535,9 @@ class DataManager:
                     'csv'
                 ))
         except Exception as e:
-            logger.warning(f"Could not store data version: {e}")
+            logging.warning(f"Could not store data version: {e}")
     
-    def _perform_quality_checks(self, data: pd.DataFrame) -> Dict[str, float]:
+    def _perform_quality_checks(self, data: pd.DataFrame) -> dict[str, float]:
         """Perform comprehensive data quality checks"""
         total_cells = data.size
         non_null_cells = data.count().sum()
@@ -566,7 +569,7 @@ class DataManager:
             'anomaly_count': anomaly_count
         }
     
-    def _store_quality_metrics(self, version_id: str, metrics: Dict[str, float]):
+    def _store_quality_metrics(self, version_id: str, metrics: dict[str, float]):
         """Store data quality metrics"""
         try:
             with _db_get_sync_connection(self.db_path) as conn:
@@ -578,7 +581,7 @@ class DataManager:
                             VALUES (?, ?, ?)
                         ''', (f"{version_id}_{key}", float(metrics[key]), datetime.now()))
         except Exception as e:
-            logger.warning(f"Could not store quality metrics: {e}")
+            logging.warning(f"Could not store quality metrics: {e}")
 
 class ModelTrainer:
     """Handle model training with hyperparameter optimization"""
@@ -591,7 +594,7 @@ class ModelTrainer:
         self.best_models = {}
     
     def train_model(self, X_train: pd.DataFrame, y_train: pd.Series, 
-                   model_config: Dict) -> Tuple[BaseEstimator, ModelMetrics]:
+                   model_config: dict) -> tuple[BaseEstimator, ModelMetrics]:
         """Train a model with hyperparameter optimization"""
         
         start_time = time.time()
@@ -637,14 +640,14 @@ class ModelTrainer:
             return model, metrics
             
         except Exception as e:
-            logging.error(f"Model training failed: {str(e)}")
+            logging.error(f"Model training failed: {e!s}")
             raise
     
     def hyperparameter_optimization(self, X_train: pd.DataFrame, y_train: pd.Series,
-                                  model_type: str, param_grid: Dict, cv_folds: int = 5) -> Dict:
+                                  model_type: str, param_grid: dict, cv_folds: int = 5) -> dict:
         """Perform hyperparameter optimization using GridSearchCV"""
         
-        model = self._initialize_model(model_type)
+        self._initialize_model(model_type)
         safe_n_jobs = max(1, os.cpu_count() // 2)
         
         try:
@@ -694,11 +697,11 @@ class ModelTrainer:
             return results
             
         except Exception as e:
-            logging.error(f"Hyperparameter optimization failed: {str(e)}")
+            logging.error(f"Hyperparameter optimization failed: {e!s}")
             raise
     
     def cross_validate_model(self, model: BaseEstimator, X: pd.DataFrame, 
-                           y: pd.Series, cv_folds: int = 5) -> Dict[str, float]:
+                           y: pd.Series, cv_folds: int = 5) -> dict[str, float]:
         """Perform cross-validation on model"""
         
         try:
@@ -715,10 +718,10 @@ class ModelTrainer:
             return cv_results
             
         except Exception as e:
-            logging.error(f"Cross-validation failed: {str(e)}")
+            logging.error(f"Cross-validation failed: {e!s}")
             raise
     
-    def _initialize_model(self, model_type: str, hyperparameters: Dict = None) -> BaseEstimator:
+    def _initialize_model(self, model_type: str, hyperparameters: dict | None = None) -> BaseEstimator:
         """Initialize model with given hyperparameters"""
         if hyperparameters is None:
             hyperparameters = {}
@@ -769,7 +772,7 @@ class ModelSelector:
             del self.model_weights[model_id]
             logging.info(f"Removed model {model_id} from ensemble")
     
-    def update_model_weights(self, performance_weights: Dict[str, float]):
+    def update_model_weights(self, performance_weights: dict[str, float]):
         """Update model weights based on performance"""
         total_weight = sum(performance_weights.values())
         if total_weight > 0:
@@ -778,7 +781,7 @@ class ModelSelector:
         
         logging.info(f"Updated model weights: {self.model_weights}")
     
-    def select_best_models(self, criteria: str = 'f1_score', top_k: int = 3) -> List[str]:
+    def select_best_models(self, criteria: str = 'f1_score', top_k: int = 3) -> list[str]:
         """Select top-k best performing models"""
         if not self.performance_tracker:
             return []
@@ -796,7 +799,7 @@ class ModelSelector:
         logging.info(f"Selected best models by {criteria}: {best_models}")
         return best_models
     
-    def create_ensemble_weights(self) -> Dict[str, float]:
+    def create_ensemble_weights(self) -> dict[str, float]:
         """Create ensemble weights based on model performance"""
         if not self.performance_tracker:
             return {}
@@ -831,7 +834,7 @@ class ModelSelector:
                 predictions.append(pred)
                 weights.append(self.model_weights.get(model_id, 1.0))
             except Exception as e:
-                logging.warning(f"Error getting prediction from model {model_id}: {str(e)}")
+                logging.warning(f"Error getting prediction from model {model_id}: {e!s}")
                 continue
         
         if not predictions:
@@ -886,7 +889,7 @@ class ModelSelector:
                 comparison_results.append(metrics)
                 
             except Exception as e:
-                logging.warning(f"Error evaluating model {model_id}: {str(e)}")
+                logging.warning(f"Error evaluating model {model_id}: {e!s}")
                 continue
         
         return pd.DataFrame(comparison_results)
@@ -922,7 +925,7 @@ class ResourceManager:
         logging.info(f"Resources available: Memory={current_memory_gb:.2f}GB, CPU={current_cpu_percent:.1f}%")
         return True
     
-    def optimize_data_processing(self, data_size: int) -> Dict[str, Any]:
+    def optimize_data_processing(self, data_size: int) -> dict[str, Any]:
         """Optimize data processing based on available resources"""
         memory_gb = psutil.virtual_memory().available / (1024**3)
         
@@ -952,7 +955,7 @@ class ResourceManager:
         logging.info(f"Data processing optimization: {optimization_config}")
         return optimization_config
     
-    def monitor_resource_usage(self) -> Dict[str, float]:
+    def monitor_resource_usage(self) -> dict[str, float]:
         """Monitor current resource usage"""
         memory = psutil.virtual_memory()
         cpu_percent = psutil.cpu_percent(interval=1)
@@ -971,7 +974,7 @@ class ResourceManager:
         return resource_usage
     
     def schedule_training_job(self, job_id: str, training_function: Callable, 
-                            max_duration_hours: int = None) -> str:
+                            max_duration_hours: int | None = None) -> str:
         """Schedule a training job with resource constraints"""
         if max_duration_hours is None:
             max_duration_hours = self.config.max_retraining_time_hours
@@ -990,7 +993,7 @@ class ResourceManager:
         logging.info(f"Scheduled training job {job_id} with max duration {max_duration_hours} hours")
         return job_id
     
-    def get_job_status(self, job_id: str) -> Dict[str, Any]:
+    def get_job_status(self, job_id: str) -> dict[str, Any]:
         """Get status of training job"""
         if job_id not in self.active_processes:
             return {'status': 'not_found'}
@@ -1019,7 +1022,6 @@ class ResourceManager:
 
 class ResourceError(Exception):
     """Custom exception for resource-related errors"""
-    pass
 
 class ModelDeployer:
     """Handle model deployment and versioning"""
@@ -1034,7 +1036,7 @@ class ModelDeployer:
         self.ab_test_configs = {}
     
     def deploy_model(self, model: BaseEstimator, version: str, 
-                    metadata: Dict[str, Any], deployment_strategy: str = 'immediate') -> str:
+                    metadata: dict[str, Any], deployment_strategy: str = 'immediate') -> str:
         """Deploy a model with specified strategy"""
         
         # Create version directory
@@ -1097,11 +1099,11 @@ class ModelDeployer:
             return True
             
         except Exception as e:
-            logging.error(f"Rollback failed: {str(e)}")
+            logging.error(f"Rollback failed: {e!s}")
             return False
     
     def setup_ab_test(self, control_version: str, test_version: str, 
-                     test_config: Dict[str, Any]) -> str:
+                     test_config: dict[str, Any]) -> str:
         """Setup A/B test for model comparison"""
         
         test_id = f"ab_test_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
@@ -1123,7 +1125,7 @@ class ModelDeployer:
         
         return test_id
     
-    def get_ab_test_results(self, test_id: str) -> Dict[str, Any]:
+    def get_ab_test_results(self, test_id: str) -> dict[str, Any]:
         """Get results from A/B test"""
         
         if test_id not in self.ab_test_configs:
@@ -1144,7 +1146,7 @@ class ModelDeployer:
         
         return test_config
     
-    def list_model_versions(self) -> List[Dict[str, Any]]:
+    def list_model_versions(self) -> list[dict[str, Any]]:
         """List all available model versions"""
         versions = []
         
@@ -1170,7 +1172,7 @@ class ModelDeployer:
         
         return versions
     
-    def get_active_model(self) -> Optional[Tuple[BaseEstimator, Dict[str, Any]]]:
+    def get_active_model(self) -> tuple[BaseEstimator, dict[str, Any]] | None:
         """Get currently active model and its metadata"""
         
         if self.current_active_version is None:
@@ -1344,7 +1346,7 @@ class AdaptiveRetrainingSystem:
                     trained_models.append((model, metrics, config))
                     self.logger.info(f"Trained {config['type']}: F1={metrics.f1_score:.4f}")
                 except Exception as e:
-                    self.logger.error(f"Failed to train {config['type']}: {str(e)}")
+                    self.logger.error(f"Failed to train {config['type']}: {e!s}")
                     continue
             
             if not trained_models:
@@ -1377,9 +1379,9 @@ class AdaptiveRetrainingSystem:
             # Deploy model — handle case where no model has been deployed yet
             active = self.model_deployer.get_active_model()
             if active is not None:
-                current_model, current_metadata = active
+                _current_model, _current_metadata = active
             else:
-                current_model, current_metadata = None, {}
+                _current_model, _current_metadata = None, {}
             
             deployment_strategy = 'ab_test' if self.config.enable_ab_testing else 'immediate'
             version_id = retraining_id
@@ -1431,7 +1433,7 @@ class AdaptiveRetrainingSystem:
             return retraining_id
             
         except Exception as e:
-            error_msg = f"Retraining failed: {str(e)}"
+            error_msg = f"Retraining failed: {e!s}"
             self.logger.error(error_msg)
             
             # Send failure alert
@@ -1458,7 +1460,7 @@ class AdaptiveRetrainingSystem:
                 self._trigger_emergency_retraining("Periodic performance check failed")
             
         except Exception as e:
-            self.logger.error(f"Error in periodic performance check: {str(e)}")
+            self.logger.error(f"Error in periodic performance check: {e!s}")
     
     def _periodic_drift_check(self):
         """Periodic drift detection"""
@@ -1477,7 +1479,7 @@ class AdaptiveRetrainingSystem:
                         self._trigger_emergency_retraining(f"Data drift detected: {max_drift:.4f}")
             
         except Exception as e:
-            self.logger.error(f"Error in periodic drift check: {str(e)}")
+            self.logger.error(f"Error in periodic drift check: {e!s}")
     
     def _scheduled_retraining(self):
         """Scheduled retraining based on time"""
@@ -1485,7 +1487,7 @@ class AdaptiveRetrainingSystem:
         try:
             self.trigger_retraining("Scheduled retraining")
         except Exception as e:
-            self.logger.error(f"Scheduled retraining failed: {str(e)}")
+            self.logger.error(f"Scheduled retraining failed: {e!s}")
     
     def _trigger_emergency_retraining(self, reason: str):
         """Trigger emergency retraining"""
@@ -1493,7 +1495,7 @@ class AdaptiveRetrainingSystem:
         try:
             self.trigger_retraining(reason)
         except Exception as e:
-            self.logger.error(f"Emergency retraining failed: {str(e)}")
+            self.logger.error(f"Emergency retraining failed: {e!s}")
     
     def _send_alert(self, alert_type: str, message: str):
         """Send alert notification"""
@@ -1507,9 +1509,9 @@ class AdaptiveRetrainingSystem:
         self.alerts.append(alert)
         self.logger.warning(f"ALERT [{alert_type}]: {message}")
     
-    def get_system_status(self) -> Dict[str, Any]:
+    def get_system_status(self) -> dict[str, Any]:
         """Get comprehensive system status"""
-        active_model = self.model_deployer.get_active_model()
+        self.model_deployer.get_active_model()
         
         status = {
             'system_status': 'running' if self.running else 'stopped',
@@ -1526,7 +1528,7 @@ class AdaptiveRetrainingSystem:
         
         return status
     
-    def generate_report(self) -> Dict[str, Any]:
+    def generate_report(self) -> dict[str, Any]:
         """Generate comprehensive system report"""
         status = self.get_system_status()
         model_comparison = None
@@ -1541,7 +1543,7 @@ class AdaptiveRetrainingSystem:
                     y = current_data['target'].iloc[:100]
                     model_comparison = self.model_selector.compare_models(X, y).to_dict('records')
         except Exception as e:
-            self.logger.warning(f"Could not generate model comparison: {str(e)}")
+            self.logger.warning(f"Could not generate model comparison: {e!s}")
         
         report = {
             'system_status': status,
@@ -1581,7 +1583,7 @@ class AdaptiveRetrainingSystem:
                 'recent_alerts': self.alerts[-10:],  # Last 10 alerts
                 'alert_summary': {
                     alert_type: len([a for a in self.alerts if a['type'] == alert_type])
-                    for alert_type in set(a['type'] for a in self.alerts)
+                    for alert_type in {a['type'] for a in self.alerts}
                 }
             }
         }

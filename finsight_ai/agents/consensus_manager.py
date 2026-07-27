@@ -12,21 +12,23 @@ Date: 2026-05-17
 """
 
 import logging
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Any
+
 from .base_agent import AgentSignal, AgentSignalType, TradingAgent
+
 
 class ConsensusManager:
     """
     Manages multi-agent consensus and voting.
     """
     
-    def __init__(self, agents: List[TradingAgent], config: Optional[Dict] = None):
+    def __init__(self, agents: list[TradingAgent], config: dict | None = None):
         self.agents = {agent.name: agent for agent in agents}
         self.logger = logging.getLogger('consensus_manager')
         self._load_regime_boosts(config)
         self._load_pair_boosts(config)
         
-    def _load_regime_boosts(self, config: Optional[Dict] = None):
+    def _load_regime_boosts(self, config: dict | None = None):
         """Load regime-specific agent boosts from config, with hardcoded fallback."""
         self.regime_boosts = {
             "TRENDING_UP": {"Trend": 1.5, "MeanReversion": 0.7},
@@ -44,7 +46,7 @@ class ConsensusManager:
                         self.regime_boosts[regime] = dict(agent_boosts)
                 self.logger.debug(f"Loaded regime boosts from config: {self.regime_boosts}")
 
-    def _load_pair_boosts(self, config: Optional[Dict] = None):
+    def _load_pair_boosts(self, config: dict | None = None):
         """Load per-pair strategy boosts from config (v5.1 Section 2D).
 
         Each entry maps a symbol to a dict of agent_name -> multiplier.
@@ -52,10 +54,10 @@ class ConsensusManager:
         and are treated as a boost of 1.0 (enabled) or 0.0 (disabled) — the
         pair routing itself is handled by the PairsTradingAgent.
         """
-        self.pair_boosts: Dict[str, Dict[str, float]] = {}
+        self.pair_boosts: dict[str, dict[str, float]] = {}
         if config and "pair_strategy_boosts" in config:
             for symbol, boosts in config["pair_strategy_boosts"].items():
-                clean: Dict[str, float] = {}
+                clean: dict[str, float] = {}
                 for agent_name, value in boosts.items():
                     if isinstance(value, (int, float)):
                         clean[agent_name] = float(value)
@@ -66,9 +68,9 @@ class ConsensusManager:
             self.logger.debug(f"Loaded pair boosts: {self.pair_boosts}")
         
     def aggregate_signals(self, 
-                          signals: List[AgentSignal], 
+                          signals: list[AgentSignal], 
                           market_regime: str = "UNKNOWN",
-                          symbol: Optional[str] = None) -> Dict[str, Any]:
+                          symbol: str | None = None) -> dict[str, Any]:
         """
         Aggregate signals from multiple agents and determine consensus.
 
@@ -139,6 +141,6 @@ class ConsensusManager:
             'rationales': [f"{s.agent_name}: {s.rationale}" for s in signals if s.signal_type != AgentSignalType.NEUTRAL]
         }
 
-    def get_agent_status(self) -> List[Dict[str, Any]]:
+    def get_agent_status(self) -> list[dict[str, Any]]:
         """Return status for all managed agents."""
         return [agent.get_status() for agent in self.agents.values()]

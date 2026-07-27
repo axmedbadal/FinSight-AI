@@ -3,17 +3,17 @@ API Endpoints for the Monitoring System
 Provides REST API for external access to monitoring data
 """
 
-from flask import Flask, Response, jsonify, request, send_file, send_from_directory
-from flask_socketio import SocketIO, emit
-from flask_cors import CORS
-import sqlite3
 import json
-import os
-from datetime import datetime, timedelta
-import threading
 import logging
-from pathlib import Path
+import os
+import sqlite3
 import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from flask import Flask, Response, jsonify, request, send_file, send_from_directory
+from flask_cors import CORS
+from flask_socketio import SocketIO, emit
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,6 @@ DB_PATH = str(_PROJECT_DATA / 'monitoring.db')
 # Maintain a local data dir for backward compatibility (other code may rely on it)
 (_HERE / 'data').mkdir(parents=True, exist_ok=True)
 
-from monitoring_manager import ComprehensiveMonitoringSystem, DatabaseManager
 
 # Theme engine for v2 dashboard
 sys.path.insert(0, str(_HERE.parent))
@@ -44,8 +43,12 @@ USE_V2_DASHBOARD = os.environ.get('FINSIGHT_V2', 'false').lower() == 'true'
 # via DB_BACKEND env var. Default: SQLite. Set DB_BACKEND=timescaledb +
 # DATABASE_URL=postgresql://... to switch to TimescaleDB.
 import sys as _sys
+
 _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from db_layer import get_sync_connection as _db_get_sync_connection, pg_compatible_ddl as _pg_ddl, get_backend_name as _get_backend
+from db_layer import get_backend_name as _get_backend
+from db_layer import get_sync_connection as _db_get_sync_connection
+from db_layer import pg_compatible_ddl as _pg_ddl
+
 
 def _get_db_connection(db_path=DB_PATH):
     """Connect to the configured database backend (SQLite or TimescaleDB)."""
@@ -54,14 +57,14 @@ def _get_db_connection(db_path=DB_PATH):
 def _ts_hours(n):
     """Return backend-appropriate SQL for N hours ago."""
     if _get_backend() == 'timescaledb':
-        return "'now'::timestamp - interval '%s hours'" % n
-    return "datetime('now', '-%s hours')" % n
+        return f"'now'::timestamp - interval '{n} hours'"
+    return f"datetime('now', '-{n} hours')"
 
 def _ts_minutes(n):
     """Return backend-appropriate SQL for N minutes ago."""
     if _get_backend() == 'timescaledb':
-        return "'now'::timestamp - interval '%s minutes'" % n
-    return "datetime('now', '-%s minutes')" % n
+        return f"'now'::timestamp - interval '{n} minutes'"
+    return f"datetime('now', '-{n} minutes')"
 
 def _bool_param(val):
     """Return backend-appropriate boolean parameter."""
@@ -481,8 +484,9 @@ def get_signals():
 def get_market_data(symbol):
     """Get historical OHLC market data for a symbol from CSV files or Binance API"""
     try:
-        import pandas as pd
         import glob
+
+        import pandas as pd
         import requests
         
         timeframe = request.args.get('timeframe', '1h')
@@ -571,7 +575,7 @@ def get_market_data(symbol):
                             })
                         final_df = pd.DataFrame(records)
                     else:
-                        raise ValueError(f"Invalid Binance response: {data}")
+                        raise TypeError(f"Invalid Binance response: {data}")
                 except Exception as e:
                     print(f"Error fetching from Binance: {e}")
                     raise
@@ -606,6 +610,7 @@ def get_market_insights(symbol):
             _sys.path.insert(0, _project_root)
             
         import asyncio
+
         from data_collector import DataCollector
         from feature_engineer import FeatureEngineer
         from signal_generator import SignalGenerator
@@ -1055,7 +1060,14 @@ def tradingview_webhook():
 def run_backtest():
     """Run a backtest on historical data"""
     try:
-        from backtester import Backtester, BacktestConfig, SMAStrategy, MACDStrategy, CustomStrategy, AISignalStrategy
+        from backtester import (
+            AISignalStrategy,
+            BacktestConfig,
+            Backtester,
+            CustomStrategy,
+            MACDStrategy,
+            SMAStrategy,
+        )
         
         data = request.json
         strategy_name = data.get('strategy', 'SMA')
@@ -1064,10 +1076,11 @@ def run_backtest():
         initial_capital = float(data.get('initialCapital', 100000))
         custom_conditions = data.get('custom_conditions', [])
         
-        import pandas as pd
         import glob as _glob
-        import requests
         from datetime import datetime
+
+        import pandas as pd
+        import requests
         
         binance_symbol = symbol.upper().replace('/', '')
         interval_map = {'5m': '5m', '1h': '1h', '2h': '2h', '4h': '4h', '1d': '1d'}
@@ -1131,7 +1144,6 @@ def run_backtest():
         _project_root = str(_HERE.parent)
         if _project_root not in _sys.path:
             _sys.path.insert(0, _project_root)
-        from backtester import Backtester, BacktestConfig, SMAStrategy, MACDStrategy, CustomStrategy, AISignalStrategy
         
         config = BacktestConfig(initial_capital=initial_capital)
         backtester = Backtester(config)
@@ -1201,8 +1213,8 @@ def run_backtest():
 def handle_settings():
     """Get or update system settings"""
     try:
-        import os
         import json
+        import os
         config_path = os.path.join(os.path.dirname(__file__), 'config.json')
         
         if request.method == 'GET':
@@ -1769,7 +1781,8 @@ def get_components_status():
 def export_monitoring_data():
     """Export monitoring data as CSV"""
     try:
-        import csv, io
+        import csv
+        import io
         conn = _get_db_connection()
         cursor = conn.cursor()
         
@@ -1818,7 +1831,7 @@ def export_monitoring_data():
         return Response(
             csv_output,
             mimetype='text/csv',
-            headers={'Content-Disposition': 'attachment; filename=monitoring_export_%s.csv' % datetime.now().strftime('%Y%m%d_%H%M%S')}
+            headers={'Content-Disposition': 'attachment; filename=monitoring_export_{}.csv'.format(datetime.now().strftime('%Y%m%d_%H%M%S'))}
         )
         
     except Exception as e:
@@ -2009,7 +2022,7 @@ def get_signal_shap_explanation(signal_id: int):
     is not available or the ensemble has not been trained.
     """
     try:
-        from shap_explainer import ShapExplainer, format_shap_for_api
+        from shap_explainer import ShapExplainer
 
         record_type = request.args.get('type', 'signal')
         conn = _get_db_connection()
@@ -2052,7 +2065,7 @@ def get_signal_shap_explanation(signal_id: int):
                 meta_weights = ensemble_data.get("meta_weights", {})
 
                 # Try SHAP explanation
-                explainer = ShapExplainer()
+                ShapExplainer()
                 # Return structured SHAP response
                 return jsonify({
                     'success': True,
