@@ -2417,9 +2417,8 @@ if __name__ == '__main__':
                 cms = monitoring_system
                 if cms and cms.db_manager:
                     db = cms.db_manager.db_path
-                    if db and os.path.exists(db):
-                        import sqlite3
-                        conn = sqlite3.connect(db)
+                    if db:
+                        conn = _db_get_sync_connection(db)
                         row = conn.execute("SELECT MAX(timestamp) FROM metrics").fetchone()
                         conn.close()
                         if row and row[0]:

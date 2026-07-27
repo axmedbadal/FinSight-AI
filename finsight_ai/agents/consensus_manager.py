@@ -123,6 +123,12 @@ class ConsensusManager:
             consensus_type = AgentSignalType.BUY
         elif normalized_score < -0.2 and agent_votes[AgentSignalType.SELL] > agent_votes[AgentSignalType.BUY]:
             consensus_type = AgentSignalType.SELL
+
+        self.logger.info(
+            f"Consensus for {symbol or 'all'}: score={normalized_score:.3f} "
+            f"BUY={agent_votes[AgentSignalType.BUY]} SELL={agent_votes[AgentSignalType.SELL]} "
+            f"NEUTRAL={agent_votes[AgentSignalType.NEUTRAL]} -> {consensus_type.name}"
+        )
             
         return {
             'consensus': consensus_type,

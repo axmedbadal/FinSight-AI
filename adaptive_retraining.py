@@ -1321,6 +1321,8 @@ class AdaptiveRetrainingSystem:
             if not numeric_cols:
                 raise ValueError("No numeric feature columns found for training")
             X = X[numeric_cols]
+            # Replace NaN with median to prevent GradientBoosting/LogisticRegression failures
+            X = X.fillna(X.median())
             y = new_data['target']
             
             # Split data
@@ -1372,8 +1374,12 @@ class AdaptiveRetrainingSystem:
                 version=retraining_id
             )
             
-            # Deploy model
-            current_model, current_metadata = self.model_deployer.get_active_model()
+            # Deploy model — handle case where no model has been deployed yet
+            active = self.model_deployer.get_active_model()
+            if active is not None:
+                current_model, current_metadata = active
+            else:
+                current_model, current_metadata = None, {}
             
             deployment_strategy = 'ab_test' if self.config.enable_ab_testing else 'immediate'
             version_id = retraining_id

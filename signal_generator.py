@@ -66,6 +66,11 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import accuracy_score
 
+try:
+    import ccxt
+except ImportError:
+    ccxt = None
+
 
 class SignalType(Enum):
     """Enumeration for signal types."""
@@ -210,6 +215,7 @@ class SignalGenerator:
                 'max_position_size': 0.1, # Cap at 10%
                 'win_loss_ratio': 1.5  # Estimated average W/L
             },
+            'signal_timeframe': '5m',   # Default OHLCV timeframe for live feature computation
             'caching': {
                 'enabled': True,
                 'ttl_seconds': 300,  # 5 minutes
@@ -384,9 +390,10 @@ class SignalGenerator:
         }
     
     def _load_technical_features(self, symbol: str, 
-                               timeframe: str = '1d') -> Optional[pd.DataFrame]:
+                               timeframe: str = '5m') -> Optional[pd.DataFrame]:
         """
         Load technical features for a symbol.
+        Falls back to live Binance data + on-the-fly computation if CSV not found.
         
         Args:
             symbol: Stock symbol
@@ -399,13 +406,15 @@ class SignalGenerator:
             # Look for feature files
             feature_files = list(self.data_dir.glob(f"processed/features/features_{symbol}_*.csv"))
             
-            if not feature_files:
-                self.logger.warning(f"No technical features found for {symbol}")
-                return None
-            
-            # Load the most recent feature data
-            latest_file = max(feature_files, key=lambda x: x.stat().st_mtime)
-            features_df = pd.read_csv(latest_file)
+            if feature_files:
+                latest_file = max(feature_files, key=lambda x: x.stat().st_mtime)
+                features_df = pd.read_csv(latest_file)
+            else:
+                self.logger.info(f"No cached features for {symbol}, fetching live data...")
+                features_df = self._fetch_and_compute_features(symbol, timeframe)
+                if features_df is None:
+                    self.logger.warning(f"No technical features found for {symbol}")
+                    return None
             
             # Ensure datetime index
             if 'timestamp' in features_df.columns:
@@ -416,6 +425,34 @@ class SignalGenerator:
             
         except Exception as e:
             self.logger.error(f"Error loading technical features for {symbol}: {e}")
+            return None
+
+    def _fetch_and_compute_features(self, symbol: str, timeframe: str = '5m') -> Optional[pd.DataFrame]:
+        """Fetch OHLCV from Binance and compute technical features on-the-fly."""
+        try:
+            import ccxt
+            exchange = ccxt.binance({'options': {'defaultType': 'spot'}})
+            ohlcv = exchange.fetch_ohlcv(symbol.replace('USDT', '/USDT'), timeframe, limit=200)
+            if not ohlcv or len(ohlcv) < 50:
+                self.logger.warning(f"Insufficient OHLCV data for {symbol}: {len(ohlcv) if ohlcv else 0} rows")
+                return None
+
+            df = pd.DataFrame(ohlcv, columns=['timestamp', 'open', 'high', 'low', 'close', 'volume'])
+            df['timestamp'] = pd.to_datetime(df['timestamp'], unit='ms')
+
+            if hasattr(self, 'feature_engineer') and self.feature_engineer is not None:
+                features_df = self.feature_engineer.calculate_all_indicators(df)
+            else:
+                features_df = df.copy()
+
+            if hasattr(self, 'feature_engineer') and self.feature_engineer is not None:
+                features_df = self.feature_engineer.handle_missing_values(features_df)
+
+            self.logger.info(f"Computed features live for {symbol} ({timeframe}): {features_df.shape}")
+            return features_df
+
+        except Exception as e:
+            self.logger.error(f"Live feature computation failed for {symbol}: {e}")
             return None
     
     def _calculate_technical_score(self, features_df: pd.DataFrame) -> Tuple[float, Dict[str, float]]:
@@ -1029,7 +1066,10 @@ class SignalGenerator:
             
         # Save signals to storage
         self._save_signals(final_signals, timestamp)
-        
+
+        # Execute paper trades for actionable signals
+        self._execute_paper_trades(active_signals)
+
         return final_signals
     
     def _generate_single_signal(self, symbol: str, 
@@ -1045,14 +1085,15 @@ class SignalGenerator:
             
             # Load data sources
             sentiment_data = self._load_sentiment_data(symbol, timestamp)
-            features_df = self._load_technical_features(symbol)
+            signal_timeframe = self.config.get('signal_timeframe', '5m')
+            features_df = self._load_technical_features(symbol, signal_timeframe)
             
             # Sentiment off bypass
             if self.config.get('sentiment_off', False):
                 sentiment_data = {}
             
-            if features_df is None and not sentiment_data:
-                self.logger.warning(f"Insufficient data for {symbol}")
+            if features_df is None:
+                self.logger.warning(f"Insufficient data for {symbol} — no technical features available")
                 return None
             
             # 1. Detect market regime (HMM) — pass copy to avoid in-place column mutation
@@ -1096,6 +1137,13 @@ class SignalGenerator:
                 self.logger.debug(f"Council reached NEUTRAL consensus for {symbol}")
                 self._log_rejected_signal(symbol, 'NEUTRAL', 0.0, 'Council reached NEUTRAL consensus')
                 return None
+
+            # Trace agent votes for dashboard diagnostics
+            vote_summary = ', '.join(
+                f"{a.agent_name}={a.signal_type.name}({a.confidence:.2f})"
+                for a in agent_signals
+            )
+            self.logger.info(f"COT {symbol}: votes=[{vote_summary}] consensus={consensus_type.name} conf={confidence:.2f} agree={agreement:.2f}")
             
             # 5. Determine Final Signal Type & Strength
             signal_type = SignalType.BUY if consensus_type == AgentSignalType.BUY else SignalType.SELL
@@ -1131,7 +1179,7 @@ class SignalGenerator:
                 signal_strength=signal_strength,
                 confidence=confidence,
                 timestamp=timestamp,
-                timeframe='1h',
+                timeframe=signal_timeframe,
                 metadata={
                     'market_regime': regime_val,
                     'consensus_metrics': {
@@ -1393,7 +1441,78 @@ class SignalGenerator:
             
         except Exception as e:
             self.logger.error(f"Error saving signals: {e}")
-    
+
+    def _execute_paper_trades(self, signals: List[TradingSignal]) -> None:
+        if not signals:
+            return
+        try:
+            from monitoring_system.execution_engine import PaperTradingEngine
+            engine = PaperTradingEngine()
+
+            if ccxt is None:
+                self.logger.warning("ccxt not available, skipping paper trade execution")
+                return
+
+            exchange = ccxt.binance({'options': {'defaultType': 'spot'}})
+            symbols_to_fetch = list({s.symbol for s in signals})
+            tickers = {}
+            try:
+                raw = exchange.fetch_tickers([s.replace('USDT', '/USDT') for s in symbols_to_fetch])
+                for k, v in raw.items():
+                    sym = k.replace('/', '')
+                    if 'last' in v and v['last'] is not None:
+                        tickers[sym] = float(v['last'])
+            except Exception:
+                for sym in symbols_to_fetch:
+                    try:
+                        ticker = exchange.fetch_ticker(sym.replace('USDT', '/USDT'))
+                        if ticker and 'last' in ticker and ticker['last'] is not None:
+                            tickers[sym] = float(ticker['last'])
+                    except Exception:
+                        continue
+
+            for sig in signals:
+                symbol = sig.symbol
+                price = tickers.get(symbol)
+                if price is None or price <= 0:
+                    self.logger.debug(f"No price for {symbol}, skipping paper trade")
+                    self._log_rejected_signal(symbol, sig.signal_type.value, sig.confidence, 'price_unavailable')
+                    continue
+
+                if sig.confidence < self.config.get('risk_filters', {}).get('min_confidence', 0.4):
+                    self._log_rejected_signal(symbol, sig.signal_type.value, sig.confidence, 'low_confidence')
+                    continue
+
+                quantity = sig.position_size or self.config.get('position_sizing', {}).get('base_size', 0.02)
+                ok = engine.execute_signal(
+                    symbol=symbol,
+                    signal_type=sig.signal_type.value,
+                    price=price,
+                    quantity=quantity,
+                    confidence=float(sig.confidence),
+                    signal_strength=float(sig.signal_strength.value) if hasattr(sig.signal_strength, 'value') else 0.0,
+                )
+                if ok:
+                    self.logger.info(f"Paper trade executed: {sig.signal_type.value} {symbol} @ {price} (qty={quantity:.4f}, conf={sig.confidence:.2%})")
+                    # Update the executed flag in signal_performance
+                    try:
+                        from db_layer import get_sync_connection
+                        db_path = Path(__file__).resolve().parent / 'data' / 'monitoring.db'
+                        if db_path.exists():
+                            conn = get_sync_connection(str(db_path))
+                            conn.execute(
+                                "UPDATE signal_performance SET executed = 1 WHERE symbol = ? AND timestamp = ?",
+                                (symbol, sig.timestamp.isoformat())
+                            )
+                            conn.commit()
+                            conn.close()
+                    except Exception as e:
+                        self.logger.debug(f"Could not update executed flag: {e}")
+                else:
+                    self.logger.debug(f"Paper trade skipped for {symbol}: {sig.signal_type.value} (engine returned False)")
+        except Exception as e:
+            self.logger.error(f"Error executing paper trades: {e}")
+
     def _log_rejected_signal(self, symbol: str, signal_type: str, confidence: float, reason: str):
         """Log a rejected signal to the monitoring database (SQLite or TimescaleDB)."""
         try:
