@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <meta name="description" content="FinSight AI - Real-time AI-powered cryptocurrency trading & monitoring platform.">
+        <title>FinSight AI Monitoring</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+        <style>
+            :root { --bg:#0d1117; --bg2:#161b22; --bg3:#1c2128; --border:#30363d; --text:#e6edf3; --text2:#8b949e; --blue:#58a6ff; --green:#3fb950; --purple:#bc8cff; }
+            * { box-sizing: border-box; margin: 0; padding: 0; }
+            body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+            .container { max-width: 860px; width: 90%; padding: 48px 40px; background: var(--bg2); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 8px 40px rgba(0,0,0,0.5); }
+            .logo { font-size: 2rem; font-weight: 700; background: linear-gradient(90deg,#58a6ff,#bc8cff); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; margin-bottom: 8px; }
+            .subtitle { color: var(--text2); font-size: 1rem; margin-bottom: 32px; }
+            .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 32px; }
+            .feature { padding: 20px; background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; position: relative; overflow: hidden; }
+            .feature::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, var(--blue), var(--purple)); }
+            .feature i { font-size: 1.5rem; color: var(--blue); margin-bottom: 10px; display: block; }
+            .feature h3 { font-size: 0.95rem; font-weight: 600; margin-bottom: 6px; }
+            .feature p { font-size: 0.8rem; color: var(--text2); line-height: 1.5; }
+            .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 32px; }
+            .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 24px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; text-decoration: none; transition: opacity 0.2s, transform 0.1s; }
+            .btn:hover { opacity: 0.85; transform: translateY(-1px); }
+            .btn-primary { background: linear-gradient(135deg, #58a6ff, #3b82f6); color: #fff; }
+            .btn-secondary { background: var(--bg3); color: var(--text2); border: 1px solid var(--border); }
+            .api-list { background: var(--bg3); border: 1px solid var(--border); border-radius: 10px; padding: 20px; }
+            .api-list h3 { font-size: 0.85rem; font-weight: 600; color: var(--text2); margin-bottom: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
+            .api-list ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px; }
+            .api-list li { font-size: 0.78rem; color: var(--text2); }
+            .api-list code { background: var(--bg); color: var(--blue); padding: 2px 6px; border-radius: 4px; font-size: 0.75rem; }
+            .footer { margin-top: 24px; text-align: center; color: var(--text2); font-size: 0.78rem; }
+        </style>
+    </head>
+    <body>
+        <div class="container">
+            <div class="logo"><i class="fas fa-chart-line" style="-webkit-text-fill-color:#58a6ff;background:none"></i> FinSight AI</div>
+            <p class="subtitle">Real-time AI-powered cryptocurrency trading &amp; monitoring platform.</p>
+
+            <div class="actions">
+                <a href="/dashboard" class="btn btn-primary"><i class="fas fa-chart-bar"></i> Launch Dashboard</a>
+                <a href="/api/monitoring/summary" class="btn btn-secondary"><i class="fas fa-code"></i> API Summary</a>
+            </div>
+
+            <div class="features">
+                <div class="feature"><i class="fas fa-tachometer-alt"></i><h3>System Monitoring</h3><p>Real-time health, resource usage, and performance metrics.</p></div>
+                <div class="feature"><i class="fas fa-shield-alt"></i><h3>Risk Management</h3><p>Portfolio risk, VaR calculations, and position exposure.</p></div>
+                <div class="feature"><i class="fas fa-brain"></i><h3>AI Agents</h3><p>Council of experts with ensemble ML and SHAP explainability.</p></div>
+                <div class="feature"><i class="fas fa-signal"></i><h3>Signal Analysis</h3><p>Multi-timeframe signal generation and backtesting.</p></div>
+            </div>
+
+            <div class="api-list">
+                <h3>Key API Endpoints</h3>
+                <ul>
+                    <li><code>GET /api/monitoring/summary</code> — System summary</li>
+                    <li><code>GET /api/monitoring/signals</code> — Trading signals</li>
+                    <li><code>GET /api/monitoring/alerts</code> — Active alerts</li>
+                    <li><code>GET /api/monitoring/system-health</code> — System health</li>
+                    <li><code>GET /api/market/data/{symbol}</code> — OHLC data</li>
+                    <li><code>POST /api/backtest/run</code> — Run backtest</li>
+                </ul>
+            </div>
+
+            <p class="footer"><i class="fas fa-info-circle"></i> FinSight AI v5 &mdash; Comprehensive monitoring, signal validation, and trading analytics.</p>
+        </div>
+    </body>
+</html>

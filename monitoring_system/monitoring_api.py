@@ -340,8 +340,9 @@ def get_alerts():
 @app.route('/api/monitoring/alerts/<alert_id>/acknowledge', methods=['POST'])
 def acknowledge_alert(alert_id):
     """Acknowledge an alert"""
+    conn = None
     try:
-        data = request.get_json()
+        data = request.get_json() or {}
         acknowledged_by = data.get('acknowledged_by', 'system')
         
         conn = _get_db_connection()
@@ -354,25 +355,23 @@ def acknowledge_alert(alert_id):
         ''', (_bool_param(True), acknowledged_by, datetime.now().isoformat(), alert_id))
         
         conn.commit()
-        affected_rows = cursor.rowcount
-        conn.close()
         
-        if affected_rows > 0:
-            return jsonify({
-                'success': True,
-                'message': f'Alert {alert_id} acknowledged'
-            })
-        else:
-            return jsonify({
-                'success': False,
-                'error': 'Alert not found'
-            }), 404
+        return jsonify({
+            'success': True,
+            'message': f'Alert {alert_id} acknowledged'
+        })
             
     except Exception as e:
         return jsonify({
             'success': False,
             'error': str(e)
         }), 500
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
 
 @app.route('/api/monitoring/alerts/<alert_id>/resolve', methods=['POST'])
 def resolve_alert(alert_id):
@@ -391,19 +390,11 @@ def resolve_alert(alert_id):
         ''', (_bool_param(True), _bool_param(True), resolved_by, datetime.now().isoformat(), alert_id))
         
         conn.commit()
-        affected_rows = cursor.rowcount
-        conn.close()
         
-        if affected_rows > 0:
-            return jsonify({
-                'success': True,
-                'message': f'Alert {alert_id} resolved'
-            })
-        else:
-            return jsonify({
-                'success': False,
-                'error': 'Alert not found'
-            }), 404
+        return jsonify({
+            'success': True,
+            'message': f'Alert {alert_id} resolved'
+        })
             
     except Exception as e:
         return jsonify({
@@ -1230,9 +1221,12 @@ def handle_settings():
                 with open(config_path, 'r') as f:
                     config = json.load(f)
                 
-                ALLOWED_KEYS = {'monitoring_interval', 'batch_size', 'cache_enabled',
-                                'enable_yahoo_finance', 'log_level', 'max_concurrent_requests'}
-                
+                ALLOWED_KEYS = {
+                    'monitoring_interval', 'batch_size', 'cache_enabled',
+                    'enable_yahoo_finance', 'log_level', 'max_concurrent_requests',
+                    # trading config keys sent by dashboard Settings tab
+                    'risk_management', 'circuit_breakers', 'meta_labeler',
+                }
                 sanitized = {k: v for k, v in new_config.items() if k in ALLOWED_KEYS}
                 config.update(sanitized)
                 
@@ -1941,99 +1935,10 @@ def serve_home():
     """Serve the home page — respects USE_V2_DASHBOARD flag."""
     if USE_V2_DASHBOARD:
         return send_from_directory(_V2_DIR, 'index.html')
-    return '''
-    <html>
-        <head>
-            <title>FinSight AI Monitoring</title>
-            <style>
-                body { 
-                    font-family: Arial, sans-serif; 
-                    margin: 40px; 
-                    background-color: #f5f5f5;
-                }
-                .container { 
-                    max-width: 800px; 
-                    margin: 0 auto; 
-                    background: white;
-                    padding: 30px;
-                    border-radius: 10px;
-                    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-                }
-                h1 { color: #2c3e50; }
-                .btn { 
-                    display: inline-block; 
-                    padding: 12px 24px; 
-                    margin: 10px; 
-                    background: #3498db; 
-                    color: white; 
-                    text-decoration: none; 
-                    border-radius: 5px;
-                    transition: background 0.3s;
-                }
-                .btn:hover { background: #2980b9; }
-                .feature { 
-                    margin: 20px 0; 
-                    padding: 15px; 
-                    background: #ecf0f1; 
-                    border-left: 4px solid #3498db;
-                }
-            </style>
-        </head>
-        <body>
-            <div class="container">
-                <h1><i class="fas fa-chart-line"></i> FinSight AI - Real-Time Monitoring</h1>
-                <p>Comprehensive real-time monitoring system for your AI trading platform.</p>
-                
-                <div class="feature">
-                    <h3><i class="fas fa-tachometer-alt"></i> System Overview</h3>
-                    <p>Monitor system health, resource usage, and performance metrics in real-time.</p>
-                </div>
-                
-                <div class="feature">
-                    <h3><i class="fas fa-shield-alt"></i> Risk Management</h3>
-                    <p>Track portfolio risk, VaR calculations, and position exposure monitoring.</p>
-                </div>
-                
-                <div class="feature">
-                    <h3><i class="fas fa-brain"></i> Model Performance</h3>
-                    <p>Monitor ML model accuracy, prediction latency, and drift detection.</p>
-                </div>
-                
-                <div class="feature">
-                    <h3><i class="fas fa-signal"></i> Signal Analysis</h3>
-                    <p>Track signal generation, accuracy, and performance metrics.</p>
-                </div>
-                
-                <div style="text-align: center; margin-top: 30px;">
-                    <a href="/dashboard" class="btn">
-                        <i class="fas fa-chart-bar"></i> Launch Monitoring Dashboard
-                    </a>
-                    <a href="/api/monitoring/summary" class="btn">
-                        <i class="fas fa-download"></i> API Summary
-                    </a>
-                </div>
-                
-                <hr style="margin: 30px 0;">
-                
-                <h3>API Endpoints</h3>
-                <ul>
-                    <li><code>GET /api/monitoring/summary</code> - Overall monitoring summary</li>
-                    <li><code>GET /api/monitoring/metrics</code> - Get metrics with filtering</li>
-                    <li><code>GET /api/monitoring/alerts</code> - Get alerts</li>
-                    <li><code>GET /api/monitoring/system-health</code> - System health details</li>
-                    <li><code>GET /api/monitoring/performance</code> - Model performance data</li>
-                    <li><code>GET /api/monitoring/risk</code> - Risk monitoring data</li>
-                    <li><code>GET /api/monitoring/signals</code> - Signal monitoring data</li>
-                </ul>
-                
-                <p style="margin-top: 30px; color: #7f8c8d; font-size: 0.9em;">
-                    <i class="fas fa-info-circle"></i> 
-                    Monitoring system provides real-time alerts, comprehensive tracking, and detailed analytics for your trading system.
-                </p>
-            </div>
-        </body>
-    </html>
-    '''
+    home_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'home.html')
+    if os.path.exists(home_path):
+        return send_file(home_path)
+    return "Home page not found", 404
 
 # WebSocket events
 @socketio.on('connect')
@@ -2282,8 +2187,9 @@ def _get_validator():
     global _validator_instance
     if _validator_instance is None:
         try:
-            import sys as _sys2
-            _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            import sys as _sys_local
+            if os.path.dirname(os.path.dirname(os.path.abspath(__file__))) not in _sys_local.path:
+                _sys_local.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
             from signal_replay_validator import SignalReplayValidator
             _validator_instance = SignalReplayValidator(db_path=DB_PATH)
         except Exception as e:

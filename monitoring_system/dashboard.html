@@ -3,20 +3,24 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="FinSight AI - Real-time AI-powered cryptocurrency trading dashboard with live signals, backtesting, and portfolio analytics.">
 <title>FinSight AI - Trading Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" integrity="sha512-Avb2QiuDEEvB4bZJYdft2mNjVShBftLdPG8FJ0V7irTLQ8Uo0qcPxh4Plq7G5tGm0rU+1SPhVotteLpBERwOg==" crossorigin="anonymous" referrerpolicy="no-referrer">
 <script src="/static/js/uPlot.min.js"></script>
 <script src="/static/js/lightweight-charts.standalone.production.js"></script>
 <link rel="stylesheet" href="/static/css/uPlot.min.css">
 <script src="/static/js/socket.io.min.js"></script>
-<link rel="stylesheet" href="/static/css/all.min.css">
 <style>
-:root{--bg:#0d1117;--bg2:#161b22;--bg3:#1c2128;--border:#30363d;--text:#e6edf3;--text2:#8b949e;--text3:#6e7681;--blue:#58a6ff;--green:#3fb950;--red:#f85149;--yellow:#d29922;--purple:#bc8cff;--radius:8px;}
+:root{--bg:#0d1117;--bg2:#161b22;--bg3:#1c2128;--border:#30363d;--text:#e6edf3;--text2:#8b949e;--text3:#6e7681;--blue:#58a6ff;--green:#3fb950;--red:#f85149;--yellow:#d29922;--purple:#bc8cff;--radius:8px;--accent-gradient:linear-gradient(135deg,#58a6ff22,#bc8cff11);}
 [data-theme="light"]{--bg:#ffffff;--bg2:#f6f8fa;--bg3:#ffffff;--border:#d0d7de;--text:#1f2328;--text2:#656d76;--text3:#8c959f;}
 *{box-sizing:border-box;margin:0;padding:0}
 html{overflow-x:hidden}
-body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;font-size:14px}
-.header{background:var(--bg2);border-bottom:1px solid var(--border);padding:10px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;position:sticky;top:0;z-index:100}
-.header h1{font-size:1.2rem;font-weight:600}
+body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-serif;font-size:14px}
+.header{background:linear-gradient(135deg,#161b22 0%,#1c2128 100%);border-bottom:1px solid var(--border);padding:10px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;position:sticky;top:0;z-index:100;box-shadow:0 2px 16px rgba(0,0,0,0.4)}
+.header h1{font-size:1.2rem;font-weight:700;letter-spacing:-0.02em;background:linear-gradient(90deg,#58a6ff,#bc8cff);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
 .header h1 i{color:var(--blue)}
 .header-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .pill{padding:4px 12px;border-radius:20px;background:var(--bg3);border:1px solid var(--border);font-size:0.8rem;cursor:pointer;color:var(--text2);transition:150ms}
@@ -45,12 +49,15 @@ body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,san
 .col-7{flex:0 0 58.33%;max-width:58.33%}
 .col-12{flex:0 0 100%;max-width:100%}
 @media(max-width:992px){.col-8,.col-6,.col-4,.col-5,.col-7{flex:0 0 100%;max-width:100%}}
-.card{background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:16px}
+.card{background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:16px;transition:border-color 0.2s}
+.card:hover{border-color:#30363dcc}
 .card-title{font-size:0.9rem;font-weight:600;color:var(--text2);margin-bottom:10px;display:flex;align-items:center;gap:6px}
 .kpi-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:16px}
-.kpi-item{background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px}
-.kpi-label{font-size:0.68rem;color:var(--text3);text-transform:uppercase}
-.kpi-value{font-size:1.1rem;font-weight:600}
+.kpi-item{background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;position:relative;overflow:hidden;transition:border-color 0.2s}
+.kpi-item::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--blue),var(--purple));opacity:0.7}
+.kpi-item:hover{border-color:var(--blue)}
+.kpi-label{font-size:0.68rem;color:var(--text3);text-transform:uppercase;letter-spacing:0.05em;font-weight:500}
+.kpi-value{font-size:1.1rem;font-weight:700}
 .kpi-value.ok{color:var(--green)}
 .kpi-value.warn{color:var(--yellow)}
 .kpi-value.err{color:var(--red)}
@@ -1146,8 +1153,8 @@ function handleAlert(a) {
   var isTrading = a.type === 'trade' || a.source === 'trading' || /BUY|SELL|HOLD|entry|exit/i.test(title);
   var isSystem = /cpu_usage|memory_usage|disk_usage|system_health|position_weight|var_\d|var_|correlation|exposure|sector_limit/i.test(title) || /cpu|memory|disk|system|position|risk/i.test(desc);
   if (isSystem || !isTrading) {
-    var list = $('system-alerts-list');
-    if (list.querySelector('.empty-state')) list.innerHTML = '';
+    var sysList = $('system-alerts-list');
+    if (sysList.querySelector('.empty-state')) sysList.innerHTML = '';
     var key = title;
     if (!sysAlertCounts[key]) {
       sysAlertCounts[key] = { count: 0, lastTitle: '', lastSeen: 0 };
@@ -1156,28 +1163,28 @@ function handleAlert(a) {
     sysAlertCounts[key].lastTitle = title;
     sysAlertCounts[key].lastSeen = Date.now();
     // Update or create the collapsed entry
-    var existing = list.querySelector('[data-syskey="' + key + '"]');
+    var existing = sysList.querySelector('[data-syskey="' + key + '"]');
     if (existing) {
       existing.querySelector('.sys-count').textContent = '(' + sysAlertCounts[key].count + 'x)';
       existing.querySelector('.sys-time').textContent = new Date().toLocaleTimeString();
       // Move to top
-      list.prepend(existing);
+      sysList.prepend(existing);
     } else {
-      var div = document.createElement('div');
-      div.dataset.syskey = key;
-      div.style.cssText = 'margin-bottom:3px;padding:5px 8px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);font-size:0.75rem';
-      div.innerHTML = '<span style="color:var(--text2)">' + esc(title) + '</span> <span class="sys-count" style="color:var(--yellow);font-weight:600">(1x)</span> <span class="sys-time" style="color:var(--text3);font-size:0.65rem">' + new Date().toLocaleTimeString() + '</span>';
-      list.prepend(div);
-      while (list.children.length > 20) list.removeChild(list.lastChild);
+      var sysDiv = document.createElement('div');
+      sysDiv.dataset.syskey = key;
+      sysDiv.style.cssText = 'margin-bottom:3px;padding:5px 8px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);font-size:0.75rem';
+      sysDiv.innerHTML = '<span style="color:var(--text2)">' + esc(title) + '</span> <span class="sys-count" style="color:var(--yellow);font-weight:600">(1x)</span> <span class="sys-time" style="color:var(--text3);font-size:0.65rem">' + new Date().toLocaleTimeString() + '</span>';
+      sysList.prepend(sysDiv);
+      while (sysList.children.length > 20) sysList.removeChild(sysList.lastChild);
     }
   } else {
-    var list = $('alerts-list');
-    if (list.querySelector('.empty-state')) list.innerHTML = '';
-    var div = document.createElement('div');
-    div.style.cssText = 'margin-bottom:4px;padding:6px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius)';
-    div.innerHTML = '<strong>' + esc(title) + '</strong><br><span style="font-size:0.7rem;color:var(--text3)">' + esc(desc) + '</span>';
-    list.prepend(div);
-    while (list.children.length > 20) list.removeChild(list.lastChild);
+    var tradingList = $('alerts-list');
+    if (tradingList.querySelector('.empty-state')) tradingList.innerHTML = '';
+    var tDiv = document.createElement('div');
+    tDiv.style.cssText = 'margin-bottom:4px;padding:6px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius)';
+    tDiv.innerHTML = '<strong>' + esc(title) + '</strong><br><span style="font-size:0.7rem;color:var(--text3)">' + esc(desc) + '</span>';
+    tradingList.prepend(tDiv);
+    while (tradingList.children.length > 20) tradingList.removeChild(tradingList.lastChild);
   }
   $('kpi-alerts').textContent = parseInt($('kpi-alerts').textContent || 0) + 1;
 }
