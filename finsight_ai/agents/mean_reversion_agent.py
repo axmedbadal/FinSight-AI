@@ -10,17 +10,18 @@ Author: FinSight AI
 Date: 2026-05-17
 """
 
+
 import pandas as pd
-import numpy as np
-from typing import Dict, Optional, Any
-from .base_agent import TradingAgent, AgentSignal, AgentSignalType
+
+from .base_agent import AgentSignal, AgentSignalType, TradingAgent
+
 
 class MeanReversionAgent(TradingAgent):
     """
     Expert in identifying price extremes and reversal points.
     """
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         super().__init__(name="MeanReversionExpert", config=config)
         
     def generate_signal(self, 
@@ -58,23 +59,35 @@ class MeanReversionAgent(TradingAgent):
         
         # Logic: Oversold (RSI < 30 and price < BB Lower)
         if rsi < 35 or close < bb_lower:
-            signal_type = AgentSignalType.BUY
-            confidence = 0.6 + (0.1 if rsi < 30 else 0)
-            rationale_parts.append(f"Oversold (RSI: {rsi:.1f})")
+            # Suppress BUY in downtrend — mean reversion against a strong downtrend is dangerous
+            if market_regime == "TRENDING_DOWN":
+                signal_type = AgentSignalType.NEUTRAL
+                confidence = 0.0
+                rationale_parts.append(f"Oversold (RSI: {rsi:.1f}) but suppressed in {market_regime}")
+            else:
+                signal_type = AgentSignalType.BUY
+                confidence = 0.6 + (0.1 if rsi < 30 else 0)
+                rationale_parts.append(f"Oversold (RSI: {rsi:.1f})")
         # Logic: Overbought (RSI > 70 and price > BB Upper)
         elif rsi > 65 or close > bb_upper:
-            signal_type = AgentSignalType.SELL
-            confidence = 0.6 + (0.1 if rsi > 70 else 0)
-            rationale_parts.append(f"Overbought (RSI: {rsi:.1f})")
+            # Suppress SELL in uptrend
+            if market_regime == "TRENDING_UP":
+                signal_type = AgentSignalType.NEUTRAL
+                confidence = 0.0
+                rationale_parts.append(f"Overbought (RSI: {rsi:.1f}) but suppressed in {market_regime}")
+            else:
+                signal_type = AgentSignalType.SELL
+                confidence = 0.6 + (0.1 if rsi > 70 else 0)
+                rationale_parts.append(f"Overbought (RSI: {rsi:.1f})")
             
         # Boost confidence if it's a sideways market
         if market_regime == "SIDEWAYS":
             confidence = min(1.0, confidence + 0.2)
             rationale_parts.append("High confidence reversal in sideways market")
         elif market_regime in ["TRENDING_UP", "TRENDING_DOWN"]:
-            # Reduce confidence if fighting a strong trend
-            confidence *= 0.7
-            rationale_parts.append(f"Warning: Counter-trend in {market_regime}")
+            if signal_type != AgentSignalType.NEUTRAL:
+                confidence *= 0.7
+                rationale_parts.append(f"Warning: Counter-trend in {market_regime}")
             
         return AgentSignal(
             agent_name=self.name,

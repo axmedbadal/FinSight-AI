@@ -34,8 +34,7 @@ import re
 import sqlite3
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -85,16 +84,16 @@ class DatabaseBackend(ABC):
     async def disconnect(self) -> None: ...
 
     @abstractmethod
-    async def execute(self, sql: str, params: Optional[Tuple] = None) -> None: ...
+    async def execute(self, sql: str, params: tuple | None = None) -> None: ...
 
     @abstractmethod
-    async def fetch(self, sql: str, params: Optional[Tuple] = None) -> List[Dict[str, Any]]: ...
+    async def fetch(self, sql: str, params: tuple | None = None) -> list[dict[str, Any]]: ...
 
     @abstractmethod
-    async def fetchone(self, sql: str, params: Optional[Tuple] = None) -> Optional[Dict[str, Any]]: ...
+    async def fetchone(self, sql: str, params: tuple | None = None) -> dict[str, Any] | None: ...
 
     @abstractmethod
-    async def executemany(self, sql: str, params_list: List[Tuple]) -> None: ...
+    async def executemany(self, sql: str, params_list: list[tuple]) -> None: ...
 
     @abstractmethod
     def is_connected(self) -> bool: ...
@@ -109,7 +108,7 @@ class SQLiteBackend(DatabaseBackend):
 
     def __init__(self, db_path: str = "data/monitoring.db"):
         self._db_path = db_path
-        self._conn: Optional[sqlite3.Connection] = None
+        self._conn: sqlite3.Connection | None = None
         self._connected = False
         self._lock = asyncio.Lock()
 
@@ -131,7 +130,7 @@ class SQLiteBackend(DatabaseBackend):
             self._conn = None
         self._connected = False
 
-    async def execute(self, sql: str, params: Optional[Tuple] = None) -> None:
+    async def execute(self, sql: str, params: tuple | None = None) -> None:
         if not self._conn:
             raise RuntimeError("Database not connected")
         async with self._lock:
@@ -140,7 +139,7 @@ class SQLiteBackend(DatabaseBackend):
             )
             await asyncio.get_event_loop().run_in_executor(None, self._conn.commit)
 
-    async def fetch(self, sql: str, params: Optional[Tuple] = None) -> List[Dict[str, Any]]:
+    async def fetch(self, sql: str, params: tuple | None = None) -> list[dict[str, Any]]:
         if not self._conn:
             raise RuntimeError("Database not connected")
         async with self._lock:
@@ -149,7 +148,7 @@ class SQLiteBackend(DatabaseBackend):
                 return [dict(row) for row in cursor.fetchall()]
             return await asyncio.get_event_loop().run_in_executor(None, _fetch)
 
-    async def fetchone(self, sql: str, params: Optional[Tuple] = None) -> Optional[Dict[str, Any]]:
+    async def fetchone(self, sql: str, params: tuple | None = None) -> dict[str, Any] | None:
         if not self._conn:
             raise RuntimeError("Database not connected")
         async with self._lock:
@@ -159,7 +158,7 @@ class SQLiteBackend(DatabaseBackend):
                 return dict(row) if row else None
             return await asyncio.get_event_loop().run_in_executor(None, _fetchone)
 
-    async def executemany(self, sql: str, params_list: List[Tuple]) -> None:
+    async def executemany(self, sql: str, params_list: list[tuple]) -> None:
         if not self._conn:
             raise RuntimeError("Database not connected")
         async with self._lock:
@@ -187,7 +186,7 @@ class TimescaleDBBackend(DatabaseBackend):
         self._pool_max = pool_max_size
         self._pool_timeout = pool_timeout
         self._command_timeout = command_timeout
-        self._pool: Optional[asyncpg.Pool] = None
+        self._pool: asyncpg.Pool | None = None
         self._connected = False
 
     async def connect(self) -> None:
@@ -233,27 +232,27 @@ class TimescaleDBBackend(DatabaseBackend):
             self._pool = None
         self._connected = False
 
-    async def execute(self, sql: str, params: Optional[Tuple] = None) -> None:
+    async def execute(self, sql: str, params: tuple | None = None) -> None:
         if not self._pool:
             raise RuntimeError("Database not connected")
         async with self._pool.acquire() as conn:
             await conn.execute(sql, *params) if params else await conn.execute(sql)
 
-    async def fetch(self, sql: str, params: Optional[Tuple] = None) -> List[Dict[str, Any]]:
+    async def fetch(self, sql: str, params: tuple | None = None) -> list[dict[str, Any]]:
         if not self._pool:
             raise RuntimeError("Database not connected")
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(sql, *params) if params else await conn.fetch(sql)
             return [dict(row) for row in rows]
 
-    async def fetchone(self, sql: str, params: Optional[Tuple] = None) -> Optional[Dict[str, Any]]:
+    async def fetchone(self, sql: str, params: tuple | None = None) -> dict[str, Any] | None:
         if not self._pool:
             raise RuntimeError("Database not connected")
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(sql, *params) if params else await conn.fetchrow(sql)
             return dict(row) if row else None
 
-    async def executemany(self, sql: str, params_list: List[Tuple]) -> None:
+    async def executemany(self, sql: str, params_list: list[tuple]) -> None:
         if not self._pool:
             raise RuntimeError("Database not connected")
         async with self._pool.acquire() as conn:
@@ -274,7 +273,7 @@ class DatabaseManager:
         DATABASE_URL: PostgreSQL connection string
     """
 
-    def __init__(self, config: Optional[DatabaseConfig] = None):
+    def __init__(self, config: DatabaseConfig | None = None):
         self._config = config or DatabaseConfig()
 
         # Override from environment first, then config.json
@@ -324,16 +323,16 @@ class DatabaseManager:
     async def disconnect(self) -> None:
         await self._backend.disconnect()
 
-    async def execute(self, sql: str, params: Optional[Tuple] = None) -> None:
+    async def execute(self, sql: str, params: tuple | None = None) -> None:
         await self._backend.execute(sql, params)
 
-    async def fetch(self, sql: str, params: Optional[Tuple] = None) -> List[Dict[str, Any]]:
+    async def fetch(self, sql: str, params: tuple | None = None) -> list[dict[str, Any]]:
         return await self._backend.fetch(sql, params)
 
-    async def fetchone(self, sql: str, params: Optional[Tuple] = None) -> Optional[Dict[str, Any]]:
+    async def fetchone(self, sql: str, params: tuple | None = None) -> dict[str, Any] | None:
         return await self._backend.fetchone(sql, params)
 
-    async def executemany(self, sql: str, params_list: List[Tuple]) -> None:
+    async def executemany(self, sql: str, params_list: list[tuple]) -> None:
         await self._backend.executemany(sql, params_list)
 
     def is_connected(self) -> bool:
@@ -343,7 +342,7 @@ class DatabaseManager:
     def backend_name(self) -> str:
         return self._config.backend
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         return {
             "backend": self._config.backend,
             "connected": self.is_connected(),
@@ -354,7 +353,7 @@ class DatabaseManager:
         }
 
 
-def get_database_manager(config: Optional[Dict] = None) -> DatabaseManager:
+def get_database_manager(config: dict | None = None) -> DatabaseManager:
     """Factory function to create a DatabaseManager from config dict."""
     db_config = DatabaseConfig(
         backend=config.get("backend", "sqlite") if config else "sqlite",
@@ -403,7 +402,7 @@ if not _DB_BACKEND:
     _DB_BACKEND = "sqlite"
 
 # Module-level sync connection cache and fallback flag
-_sync_conn: Optional[_sqlite3.Connection] = None
+_sync_conn: _sqlite3.Connection | None = None
 _pg_fellback: bool = False
 
 

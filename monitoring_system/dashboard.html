@@ -773,6 +773,7 @@ function loadSignals() {
     var html = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:0.75rem;color:var(--text2);flex-wrap:wrap;gap:4px">';
     html += '<span>Showing <strong>' + shown + '</strong> of <strong>' + total + '</strong> signals</span>';
     html += '<div style="display:flex;gap:3px">';
+    html += '<button class="pill tw-btn' + (_signalTimeWindow === 300 ? ' active' : '') + '" data-tw="300" onclick="setSignalWindow(300,\'5m\')" style="font-size:0.65rem;padding:1px 8px">5m</button>';
     html += '<button class="pill tw-btn' + (_signalTimeWindow === 3600 ? ' active' : '') + '" data-tw="3600" onclick="setSignalWindow(3600,\'1h\')" style="font-size:0.65rem;padding:1px 8px">1h</button>';
     html += '<button class="pill tw-btn' + (_signalTimeWindow === 14400 ? ' active' : '') + '" data-tw="14400" onclick="setSignalWindow(14400,\'4h\')" style="font-size:0.65rem;padding:1px 8px">4h</button>';
     html += '<button class="pill tw-btn' + (_signalTimeWindow === 86400 ? ' active' : '') + '" data-tw="86400" onclick="setSignalWindow(86400,\'24h\')" style="font-size:0.65rem;padding:1px 8px">24h</button>';
@@ -780,7 +781,7 @@ function loadSignals() {
     html += '</div>';
     html += '<button class="pill" onclick="toggleShowAllSignals()" style="font-size:0.7rem;padding:2px 10px">' + (_showAllSignals ? 'High Confidence Only (≥75%)' : 'Show All Signals') + '</button>';
     html += '</div>';
-    html += '<table class="data-table"><thead><tr><th>Time</th><th>Symbol</th><th>Dir</th><th>Conf</th><th></th></tr></thead><tbody>';
+    html += '<table class="data-table"><thead><tr><th>Time</th><th>TF</th><th>Symbol</th><th>Dir</th><th>Conf</th><th></th></tr></thead><tbody>';
     display.forEach(function(s){
       var dir = (s.type || '').toUpperCase();
       var cls = dir === 'BUY' ? 'sig-buy' : dir === 'SELL' ? 'sig-sell' : 'sig-neutral';
@@ -789,7 +790,7 @@ function loadSignals() {
       var extCount = extArr ? extArr.length - 1 : 0;
       var extHtml = extCount > 0 ? ' <span class="ext-link" data-extkey="' + extKey + '" style="cursor:pointer;color:var(--blue);font-size:0.65rem">[+' + extCount + ' more]</span>' : '';
       var opacity = _showAllSignals && (s.confidence||0) < 0.75 ? ' style="opacity:0.4"' : '';
-      html += '<tr' + opacity + '><td style="font-family:monospace;font-size:0.75rem">' + fmtTs(s.timestamp) + '</td><td>' + esc(s.symbol) + '</td><td class="' + cls + '">' + dir + '</td><td>' + ((s.confidence||0)*100).toFixed(0) + '%</td><td style="font-size:0.65rem">' + extHtml + '</td></tr>';
+      html += '<tr' + opacity + '><td style="font-family:monospace;font-size:0.75rem">' + fmtTs(s.timestamp) + '</td><td style="font-size:0.65rem;color:var(--text3)">' + ((s.metadata&&s.metadata.timeframe)||'5m') + '</td><td>' + esc(s.symbol) + '</td><td class="' + cls + '">' + dir + '</td><td>' + ((s.confidence||0)*100).toFixed(0) + '%</td><td style="font-size:0.65rem">' + extHtml + '</td></tr>';
       if (extCount > 0) {
         html += '<tr id="ext-' + extKey + '" style="display:none">';
         html += '<td colspan="5" style="padding:0;border-bottom:none"><div style="padding:2px 8px 6px;font-size:0.7rem;color:var(--text3)">';

@@ -1,17 +1,19 @@
-import sqlite3
-from datetime import datetime
 import json
 import logging
 import os
+import sqlite3
 import sys
+from datetime import datetime
 from pathlib import Path
+
 from filelock import FileLock as PyFileLock
 
 logger = logging.getLogger(__name__)
 
 # DB abstraction layer — routes through db_layer for configurable backend
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from db_layer import get_sync_connection as _db_get_sync_connection, pg_compatible_ddl as _pg_ddl
+from db_layer import get_sync_connection as _db_get_sync_connection
+from db_layer import pg_compatible_ddl as _pg_ddl
 
 # Resolve DB path to project root so all components share one database
 _HERE = Path(__file__).resolve().parent
@@ -114,6 +116,44 @@ class PaperTradingEngine:
             _ensure_column('trade_performance', 'confidence_at_entry', 'REAL DEFAULT 0.0')
             _ensure_column('trade_performance', 'signal_strength', 'REAL DEFAULT 0.0')
 
+            # PostgreSQL migrations: align column names with what the engine expects
+            try:
+                from db_layer import get_backend_name as _gbn
+                if _gbn() == "timescaledb":
+                    cur2 = conn.cursor()
+                    # paper_positions: add position_type if only `side` exists
+                    cur2.execute("SELECT column_name FROM information_schema.columns WHERE table_name='paper_positions' AND column_name='position_type'")
+                    if not cur2.fetchone():
+                        cur2.execute("ALTER TABLE paper_positions ADD COLUMN position_type VARCHAR")
+                        logger.info("Added position_type column to paper_positions (PostgreSQL)")
+                    # paper_trades: add trade_type if only `type` exists
+                    cur2.execute("SELECT column_name FROM information_schema.columns WHERE table_name='paper_trades' AND column_name='trade_type'")
+                    if not cur2.fetchone():
+                        cur2.execute("ALTER TABLE paper_trades ADD COLUMN trade_type VARCHAR")
+                        logger.info("Added trade_type column to paper_trades (PostgreSQL)")
+                    # trade_performance: add win_loss if only `win` exists
+                    cur2.execute("SELECT column_name FROM information_schema.columns WHERE table_name='trade_performance' AND column_name='win_loss'")
+                    if not cur2.fetchone():
+                        cur2.execute("ALTER TABLE trade_performance ADD COLUMN win_loss INTEGER")
+                        logger.info("Added win_loss column to trade_performance (PostgreSQL)")
+                    # trade_performance: add pnl_percent if only `pnl` exists
+                    cur2.execute("SELECT column_name FROM information_schema.columns WHERE table_name='trade_performance' AND column_name='pnl_percent'")
+                    if not cur2.fetchone():
+                        cur2.execute("ALTER TABLE trade_performance ADD COLUMN pnl_percent REAL")
+                        logger.info("Added pnl_percent column to trade_performance (PostgreSQL)")
+                    # paper_trades: add position_id
+                    cur2.execute("SELECT column_name FROM information_schema.columns WHERE table_name='paper_trades' AND column_name='position_id'")
+                    if not cur2.fetchone():
+                        cur2.execute("ALTER TABLE paper_trades ADD COLUMN position_id INTEGER")
+                        logger.info("Added position_id column to paper_trades (PostgreSQL)")
+                    # trade_performance: add position_id
+                    cur2.execute("SELECT column_name FROM information_schema.columns WHERE table_name='trade_performance' AND column_name='position_id'")
+                    if not cur2.fetchone():
+                        cur2.execute("ALTER TABLE trade_performance ADD COLUMN position_id INTEGER")
+                        logger.info("Added position_id column to trade_performance (PostgreSQL)")
+            except Exception as e:
+                logger.debug("PostgreSQL schema migrations skipped: %s", e)
+
             # Migrate equity -> total_equity for PostgreSQL (migration script created wrong column name)
             try:
                 from db_layer import get_backend_name
@@ -192,7 +232,7 @@ class PaperTradingEngine:
                 # the percent of "typical" notional at $100k notional per unit. This keeps slippage realistic
                 # regardless of which unit convention the caller used.
                 approx_notional = quantity * price
-                order_size_percent = (approx_notional / 100000.0) * 100.0
+                order_size_percent = (approx_notional / max(self.portfolio_value, 1.0)) * 100.0
                 adaptive_slippage_bps = base_bps + (order_size_percent * impact_factor)
                 adaptive_slippage_pct = adaptive_slippage_bps / 10000.0
 
@@ -225,7 +265,7 @@ class PaperTradingEngine:
                         cursor.execute("""
                             INSERT INTO trade_performance (position_id, win_loss, pnl_percent, confidence_at_entry, signal_strength, timestamp)
                             VALUES (?, ?, ?, ?, ?, ?)
-                        """, (pos_id, realized_pnl > 0, pnl_percent, confidence_at_entry, signal_strength_at_entry, datetime.now().isoformat()))
+                        """, (pos_id, int(realized_pnl > 0), pnl_percent, confidence_at_entry, signal_strength_at_entry, datetime.now().isoformat()))
                         
                         conn.commit()
                         logger.info(f"Closed {pos_type} position on {symbol} at {closed_price}. PnL: {realized_pnl} ({pnl_percent:.2%})")
@@ -344,8 +384,8 @@ class PaperTradingEngine:
                             trigger_reason = 'TAKE_PROFIT'
 
                     if trigger_close:
-                        # Calculate adaptive slippage for the exit
-                        order_size_percent = quantity * 100.0 if quantity <= 1.0 else quantity
+                        approx_notional = quantity * current_price
+                        order_size_percent = (approx_notional / max(self.portfolio_value, 1.0)) * 100.0
                         exit_slippage_pct = (base_bps + (order_size_percent * impact_factor)) / 10000.0
                         
                         closed_price = current_price * (1 - exit_slippage_pct) if pos_type == 'BUY' else current_price * (1 + exit_slippage_pct)
@@ -368,7 +408,7 @@ class PaperTradingEngine:
                         cursor.execute("""
                             INSERT INTO trade_performance (position_id, win_loss, pnl_percent, confidence_at_entry, signal_strength, timestamp)
                             VALUES (?, ?, ?, ?, ?, ?)
-                        """, (pos_id, realized_pnl > 0, pnl_percent, confidence_at_entry, signal_strength_at_entry, datetime.now().isoformat()))
+                        """, (pos_id, int(realized_pnl > 0), pnl_percent, confidence_at_entry, signal_strength_at_entry, datetime.now().isoformat()))
                         
                         logger.info(f"Position {pos_id} ({pos_type} on {symbol}) closed via {trigger_reason} at {closed_price}. PnL: {realized_pnl:.2f} ({pnl_percent:.2%})")
                     else:

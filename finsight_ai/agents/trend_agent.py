@@ -10,17 +10,18 @@ Author: FinSight AI
 Date: 2026-05-17
 """
 
+
 import pandas as pd
-import numpy as np
-from typing import Dict, Optional, Any
-from .base_agent import TradingAgent, AgentSignal, AgentSignalType
+
+from .base_agent import AgentSignal, AgentSignalType, TradingAgent
+
 
 class TrendAgent(TradingAgent):
     """
     Expert in identifying and following price momentum.
     """
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         super().__init__(name="TrendExpert", config=config)
         
     def generate_signal(self, 

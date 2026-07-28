@@ -8,15 +8,15 @@ Author: FinSight AI Team
 Date: 2025-11-06
 """
 
+import logging
+import warnings
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
 import numpy as np
 import pandas as pd
-import warnings
-from typing import Dict, List, Tuple, Optional, Union, Any
-from pathlib import Path
-import logging
-from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
-import joblib
-from datetime import datetime, timedelta
 
 # Suppress warnings for cleaner output
 warnings.filterwarnings('ignore')
@@ -40,7 +40,7 @@ class TechnicalIndicators:
         return rsi
     
     @staticmethod
-    def macd(prices: pd.Series, fast: int = 12, slow: int = 26, signal: int = 9) -> Dict[str, pd.Series]:
+    def macd(prices: pd.Series, fast: int = 12, slow: int = 26, signal: int = 9) -> dict[str, pd.Series]:
         """Calculate Moving Average Convergence Divergence (MACD)."""
         ema_fast = prices.ewm(span=fast).mean()
         ema_slow = prices.ewm(span=slow).mean()
@@ -54,7 +54,7 @@ class TechnicalIndicators:
         }
     
     @staticmethod
-    def bollinger_bands(prices: pd.Series, window: int = 20, num_std: float = 2) -> Dict[str, pd.Series]:
+    def bollinger_bands(prices: pd.Series, window: int = 20, num_std: float = 2) -> dict[str, pd.Series]:
         """Calculate Bollinger Bands."""
         sma = prices.rolling(window=window).mean()
         std = prices.rolling(window=window).std()
@@ -71,7 +71,7 @@ class TechnicalIndicators:
         }
     
     @staticmethod
-    def moving_averages(prices: pd.Series, windows: Optional[List[int]] = None) -> Dict[str, pd.Series]:
+    def moving_averages(prices: pd.Series, windows: list[int] | None = None) -> dict[str, pd.Series]:
         """Calculate various moving averages."""
         if windows is None:
             windows = [5, 10, 20, 50, 200]
@@ -83,7 +83,7 @@ class TechnicalIndicators:
     
     @staticmethod
     def stochastic(high: pd.Series, low: pd.Series, close: pd.Series, 
-                   k_window: int = 14, d_window: int = 3) -> Dict[str, pd.Series]:
+                   k_window: int = 14, d_window: int = 3) -> dict[str, pd.Series]:
         """Calculate Stochastic Oscillator."""
         lowest_low = low.rolling(window=k_window).min()
         highest_high = high.rolling(window=k_window).max()
@@ -124,7 +124,7 @@ class TechnicalIndicators:
         return atr
     
     @staticmethod
-    def volume_indicators(volume: pd.Series, close: pd.Series, window: int = 20) -> Dict[str, pd.Series]:
+    def volume_indicators(volume: pd.Series, close: pd.Series, window: int = 20) -> dict[str, pd.Series]:
         """Calculate volume-based indicators."""
         price_change = close.pct_change()
         volume_price_trend = (volume * price_change).rolling(window=window).sum()
@@ -187,7 +187,7 @@ class FeatureEngineer:
         logger.info(f"Calculated {len([col for col in features_df.columns if col not in df.columns])} technical indicators")
         return features_df
     
-    def create_momentum_features(self, df: pd.DataFrame, windows: Optional[List[int]] = None) -> pd.DataFrame:
+    def create_momentum_features(self, df: pd.DataFrame, windows: list[int] | None = None) -> pd.DataFrame:
         """Create price momentum features."""
         if windows is None:
             windows = [1, 3, 5, 10, 20]
@@ -208,7 +208,7 @@ class FeatureEngineer:
             
         return features_df
     
-    def create_volatility_features(self, df: pd.DataFrame, windows: Optional[List[int]] = None) -> pd.DataFrame:
+    def create_volatility_features(self, df: pd.DataFrame, windows: list[int] | None = None) -> pd.DataFrame:
         """Create volatility-based features."""
         if windows is None:
             windows = [5, 10, 20, 50]
@@ -230,7 +230,7 @@ class FeatureEngineer:
             
         return features_df
     
-    def create_volume_price_features(self, df: pd.DataFrame, windows: Optional[List[int]] = None) -> pd.DataFrame:
+    def create_volume_price_features(self, df: pd.DataFrame, windows: list[int] | None = None) -> pd.DataFrame:
         """Create volume-price relationship features."""
         if windows is None:
             windows = [5, 10, 20]
@@ -286,7 +286,7 @@ class FeatureEngineer:
         
         return features_df
     
-    def create_lagged_features(self, df: pd.DataFrame, lags: Optional[List[int]] = None) -> pd.DataFrame:
+    def create_lagged_features(self, df: pd.DataFrame, lags: list[int] | None = None) -> pd.DataFrame:
         """Create lagged features for time series modeling."""
         if lags is None:
             lags = [1, 2, 3, 5, 10]
@@ -302,12 +302,28 @@ class FeatureEngineer:
         
         return features_df
     
+    @staticmethod
+    def _indicator_columns() -> set:
+        """Return column names that should NOT be normalized (agent thresholds depend on raw values)."""
+        return {
+            'rsi', 'macd', 'macd_signal', 'signal', 'macd_histogram', 'histogram',
+            'bb_upper', 'bb_middle', 'bb_lower', 'bb_width', 'bb_percent',
+            'atr', 'cci', 'williams_r',
+            'ema_20', 'ema_50', 'ema_200', 'sma_20', 'sma_50', 'sma_200',
+        }
+
     def normalize_features(self, df: pd.DataFrame, method: str = 'standard') -> pd.DataFrame:
-        """Normalize features using various scaling methods."""
+        """Normalize features using various scaling methods.
+        Core indicator columns are preserved in raw form so agent threshold logic remains valid.
+        """
         logger.info(f"Normalizing features using {method} method...")
         
         features_df = df.copy()
-        numeric_columns = df.select_dtypes(include=[np.number]).columns
+        skip = self._indicator_columns()
+        numeric_columns = [c for c in df.select_dtypes(include=[np.number]).columns if c not in skip]
+        
+        if not numeric_columns:
+            return features_df
         
         if method == 'standard':
             features_df[numeric_columns] = (df[numeric_columns] - df[numeric_columns].mean()) / df[numeric_columns].std()
@@ -339,7 +355,7 @@ class FeatureEngineer:
         
         return features_df
     
-    def feature_selection(self, df: pd.DataFrame, target_col: Optional[str] = None, 
+    def feature_selection(self, df: pd.DataFrame, target_col: str | None = None, 
                          correlation_threshold: float = 0.95, variance_threshold: float = 0.01) -> pd.DataFrame:
         """Select relevant features based on various criteria."""
         logger.info("Performing feature selection...")
@@ -360,7 +376,7 @@ class FeatureEngineer:
         
         return df_final
     
-    def create_timeframe_features(self, data_dict: Dict[str, pd.DataFrame]) -> pd.DataFrame:
+    def create_timeframe_features(self, data_dict: dict[str, pd.DataFrame]) -> pd.DataFrame:
         """Create cross-timeframe features from multiple timeframes."""
         logger.info("Creating cross-timeframe features...")
         
@@ -417,7 +433,7 @@ class FeatureEngineer:
         
         return df
     
-    def validate_data_quality(self, df: pd.DataFrame) -> Dict[str, Any]:
+    def validate_data_quality(self, df: pd.DataFrame) -> dict[str, Any]:
         """Validate data quality and perform sanity checks."""
         logger.info("Validating data quality...")
         
@@ -439,7 +455,7 @@ class FeatureEngineer:
         validation_results['extreme_returns'] = (np.abs(returns) > 0.2).sum()  # >20% changes
         
         # Log validation results
-        logger.info(f"Data validation completed:")
+        logger.info("Data validation completed:")
         logger.info(f"  Total rows: {validation_results['total_rows']}")
         logger.info(f"  Missing values: {sum(validation_results['missing_values'].values())}")
         logger.info(f"  Zero volume entries: {validation_results['zero_volume_count']}")
@@ -449,7 +465,7 @@ class FeatureEngineer:
         return validation_results
     
     def process_dataset(self, df: pd.DataFrame, symbol: str = "UNKNOWN", 
-                       target_column: Optional[str] = None,
+                       target_column: str | None = None,
                        save_features: bool = True) -> pd.DataFrame:
         """Complete feature engineering pipeline for a dataset."""
         logger.info(f"Starting feature engineering for {symbol}...")
@@ -500,16 +516,15 @@ class FeatureEngineer:
                 f.write(f"Total features: {len(features_df.columns)}\n")
                 f.write(f"Data points: {len(features_df)}\n")
                 f.write(f"Validation results: {validation_results}\n")
-                f.write(f"\nFeature list:\n")
-                for i, col in enumerate(features_df.columns, 1):
-                    f.write(f"{i:3d}. {col}\n")
+                f.write("\nFeature list:\n")
+                f.writelines(f"{i:3d}. {col}\n" for i, col in enumerate(features_df.columns, 1))
             logger.info(f"Feature summary saved to: {summary_file}")
         
         logger.info(f"Feature engineering completed for {symbol}")
         return features_df
     
-    def batch_process(self, data_dict: Dict[str, pd.DataFrame], 
-                     symbols: Optional[List[str]] = None) -> Dict[str, pd.DataFrame]:
+    def batch_process(self, data_dict: dict[str, pd.DataFrame], 
+                     symbols: list[str] | None = None) -> dict[str, pd.DataFrame]:
         """Process multiple datasets in batch."""
         if symbols is None:
             symbols = list(data_dict.keys())
