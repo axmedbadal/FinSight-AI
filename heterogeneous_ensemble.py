@@ -19,7 +19,7 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 try:
     import torch
-    import torch.nn as nn
+    from torch import nn
     _HAS_TORCH = True
 except ImportError:
     torch = None
@@ -50,8 +50,8 @@ except ImportError:
 
 try:
     from sklearn.linear_model import Ridge
-    from sklearn.preprocessing import StandardScaler
     from sklearn.model_selection import TimeSeriesSplit
+    from sklearn.preprocessing import StandardScaler
     _HAS_SKLEARN = True
 except ImportError:
     Ridge = None
@@ -64,12 +64,12 @@ except ImportError:
 class EnsemblePrediction:
     """Output of the heterogeneous ensemble for a single prediction."""
     point_prediction: float
-    confidence_interval: Tuple[float, float]
+    confidence_interval: tuple[float, float]
     confidence_level: float
-    base_learner_predictions: Dict[str, float]
-    base_learner_intervals: Dict[str, Tuple[float, float]]
-    meta_learner_weights: Dict[str, float]
-    shap_values: Optional[Dict[str, Dict[str, float]]] = None
+    base_learner_predictions: dict[str, float]
+    base_learner_intervals: dict[str, tuple[float, float]]
+    meta_learner_weights: dict[str, float]
+    shap_values: dict[str, dict[str, float]] | None = None
     model_version: int = 0
     timestamp: str = ""
 
@@ -278,12 +278,12 @@ class HeterogeneousEnsemble:
 
     def __init__(
         self,
-        model_dir: Optional[str] = None,
+        model_dir: str | None = None,
         walk_forward_rounds: int = 30,
         confidence_level: float = 0.95,
-        lstm_config: Optional[Dict] = None,
-        xgb_config: Optional[Dict] = None,
-        tabnet_config: Optional[Dict] = None,
+        lstm_config: dict | None = None,
+        xgb_config: dict | None = None,
+        tabnet_config: dict | None = None,
     ):
         self._model_dir = Path(model_dir) if model_dir else Path(tempfile.gettempdir()) / "het_ensemble"
         self._model_dir.mkdir(parents=True, exist_ok=True)
@@ -294,13 +294,13 @@ class HeterogeneousEnsemble:
         self._xgb_config = xgb_config or {}
         self._tabnet_config = tabnet_config or {}
 
-        self._base_learners: Dict[str, Any] = {}
+        self._base_learners: dict[str, Any] = {}
         self._meta_learner: Any = None
-        self._meta_weights: Dict[str, float] = {}
+        self._meta_weights: dict[str, float] = {}
         self._calibration_residuals: np.ndarray = np.array([])
         self._version: int = 0
         self._trained: bool = False
-        self._walk_forward_results: List[WalkForwardResult] = []
+        self._walk_forward_results: list[WalkForwardResult] = []
 
         self._initialize_base_learners()
 
@@ -328,7 +328,7 @@ class HeterogeneousEnsemble:
         else:
             logger.info("Heterogeneous ensemble base learners: %s", list(self._base_learners.keys()))
 
-    def _walk_forward_cv(self, X: np.ndarray, y: np.ndarray) -> Tuple[np.ndarray, List[WalkForwardResult]]:
+    def _walk_forward_cv(self, X: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, list[WalkForwardResult]]:
         """Walk-forward CV producing OOF predictions for stacking.
 
         Uses anchored expanding window with self._wf_rounds splits.
@@ -338,7 +338,7 @@ class HeterogeneousEnsemble:
         n = len(X)
         n_learners = len(self._base_learners)
         oof = np.full((n, n_learners), np.nan)
-        results: List[WalkForwardResult] = []
+        results: list[WalkForwardResult] = []
 
         learner_names = list(self._base_learners.keys())
 
@@ -377,7 +377,7 @@ class HeterogeneousEnsemble:
 
         return oof, results
 
-    def train(self, X: np.ndarray, y: np.ndarray) -> Dict[str, Any]:
+    def train(self, X: np.ndarray, y: np.ndarray) -> dict[str, Any]:
         """Train the full heterogeneous ensemble.
 
         Steps:
@@ -468,8 +468,8 @@ class HeterogeneousEnsemble:
         if X.ndim == 2:
             X = X[np.newaxis, ...]
 
-        base_preds: Dict[str, float] = {}
-        base_intervals: Dict[str, Tuple[float, float]] = {}
+        base_preds: dict[str, float] = {}
+        base_intervals: dict[str, tuple[float, float]] = {}
 
         for name, learner in self._base_learners.items():
             try:
@@ -500,7 +500,7 @@ class HeterogeneousEnsemble:
             timestamp=datetime.now(timezone.utc).isoformat(),
         )
 
-    def _conformal_interval(self, point: float, learner_key: str) -> Tuple[float, float]:
+    def _conformal_interval(self, point: float, learner_key: str) -> tuple[float, float]:
         """Compute conformal confidence interval from calibration residuals.
 
         Uses the empirical quantile of absolute residuals at the configured
@@ -514,7 +514,7 @@ class HeterogeneousEnsemble:
             margin = float(quantile)
         return (point - margin, point + margin)
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         return {
             "trained": self._trained,
             "version": self._version,
@@ -526,7 +526,7 @@ class HeterogeneousEnsemble:
             "confidence_level": self._confidence_level,
         }
 
-    def get_walk_forward_results(self) -> List[Dict[str, Any]]:
+    def get_walk_forward_results(self) -> list[dict[str, Any]]:
         return [
             {
                 "round": r.round_num,
@@ -539,7 +539,7 @@ class HeterogeneousEnsemble:
             for r in self._walk_forward_results
         ]
 
-    def save(self, path: Optional[str] = None) -> str:
+    def save(self, path: str | None = None) -> str:
         """Save the ensemble to disk."""
         save_path = path or str(self._model_dir / f"ensemble_v{self._version}.pkl")
         try:

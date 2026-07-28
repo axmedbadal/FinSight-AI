@@ -15,11 +15,8 @@ import json
 import logging
 import os
 import sys
-import time
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Any
-import shutil
 
 # Configure logging
 logging.basicConfig(
@@ -928,7 +925,7 @@ For issues or questions:
             self.create_optimized_config()
             
             # Create optimization summary
-            summary = self.create_optimization_summary()
+            self.create_optimization_summary()
             
             # Create deployguide
             self.create_deployment_guide()

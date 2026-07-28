@@ -11,12 +11,14 @@ Author: FinSight AI
 Date: 2026-05-17
 """
 
-import pandas as pd
-import numpy as np
 import logging
-from pathlib import Path
-from typing import Dict, List, Optional, Any, Tuple
 from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
 
 class CorrelationManager:
     """
@@ -39,7 +41,7 @@ class CorrelationManager:
         self.last_update = None
         self.logger = logging.getLogger('correlation_manager')
         
-    def calculate_correlations(self, price_data: Dict[str, pd.Series]) -> pd.DataFrame:
+    def calculate_correlations(self, price_data: dict[str, pd.Series]) -> pd.DataFrame:
         """
         Calculate the correlation matrix for a dictionary of price series.
         
@@ -67,7 +69,7 @@ class CorrelationManager:
         
         return self.correlation_matrix
 
-    def get_highly_correlated_pairs(self, threshold: float = 0.8) -> List[Tuple[str, str, float]]:
+    def get_highly_correlated_pairs(self, threshold: float = 0.8) -> list[tuple[str, str, float]]:
         """
         Identify pairs of assets with correlation higher than the threshold.
         """
@@ -84,7 +86,7 @@ class CorrelationManager:
                     
         return sorted(pairs, key=lambda x: abs(x[2]), reverse=True)
 
-    def get_asset_correlation_score(self, symbol: str, portfolio_symbols: List[str]) -> float:
+    def get_asset_correlation_score(self, symbol: str, portfolio_symbols: list[str]) -> float:
         """
         Calculate an average correlation score for an asset relative to a portfolio.
         Used to penalize signals for assets that add redundant risk.
@@ -102,8 +104,8 @@ class CorrelationManager:
         return avg_corr
 
     def filter_signals_by_correlation(self, 
-                                    signals: List[Dict[str, Any]], 
-                                    max_correlation: float = 0.8) -> List[Dict[str, Any]]:
+                                    signals: list[dict[str, Any]], 
+                                    max_correlation: float = 0.8) -> list[dict[str, Any]]:
         """
         Filter out signals for assets that are too highly correlated with each other.
         Prioritizes signals with higher confidence.

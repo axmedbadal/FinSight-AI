@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-from dynamic_committee_weights import DynamicCommitteeWeights, DEFAULT_WEIGHTS
+from dynamic_committee_weights import DEFAULT_WEIGHTS, DynamicCommitteeWeights
 
 
 class TestDynamicCommitteeWeights:

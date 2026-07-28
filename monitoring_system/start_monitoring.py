@@ -5,6 +5,7 @@ Starts all monitoring components and provides unified interface
 
 import asyncio
 import json
+import logging
 import os
 import signal
 import sys
@@ -12,7 +13,6 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
-import logging
 
 _HERE = Path(__file__).resolve().parent
 
@@ -20,12 +20,11 @@ _HERE = Path(__file__).resolve().parent
 sys.path.append('.')
 sys.path.insert(0, str(_HERE.parent))
 
-from db_layer import get_sync_connection as _db_get_sync_connection
-
-from monitoring_manager import ComprehensiveMonitoringSystem, DatabaseManager
 from component_integrations import ComprehensiveIntegrator
 from mobile_app_interface import create_mobile_app
-from monitoring_api import start_monitoring_system, app, socketio
+from monitoring_manager import ComprehensiveMonitoringSystem, DatabaseManager
+
+from db_layer import get_sync_connection as _db_get_sync_connection
 
 # Ensure logs directory exists before setting up logging
 Path('./logs').mkdir(parents=True, exist_ok=True)
@@ -184,7 +183,7 @@ class MonitoringSystemLauncher:
 
             # Start the monitoring API endpoints using our instance
             import monitoring_api
-            from monitoring_api import app, socketio, _inject_socketio_callbacks
+            from monitoring_api import _inject_socketio_callbacks, app, socketio
             # Set the shared instance and wire up real-time metric push
             monitoring_api.monitoring_system = self.monitoring_system
             _inject_socketio_callbacks()
@@ -243,8 +242,9 @@ class MonitoringSystemLauncher:
                 return
             
             # Create sample metrics
-            from monitoring_manager import MonitoringMetric
             import random
+
+            from monitoring_manager import MonitoringMetric
             
             current_time = datetime.now()
             symbols = ['SOLUSDT', 'XRPUSDT', 'SUIUSDT', 'DOTUSDT', 'ADAUSDT', 'XLMUSDT']

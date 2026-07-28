@@ -24,32 +24,26 @@ import asyncio
 import json
 import logging
 import os
-import signal
-import sys
 import time
-import threading
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Dict, List, Optional, Union, Any, Callable, Set
-from dataclasses import dataclass, asdict
-from contextlib import asynccontextmanager
-from collections import defaultdict, deque
-import psutil
-import weakref
-import tracemalloc
+from typing import Any
+
 import pandas as pd
-import numpy as np
+import psutil
 
 # Import optimized components
 from optimized_data_collector import OptimizedDataCollector, OptimizedFeatureEngineer
-from optimized_ml_trainer import OptimizedTrainer, create_optimized_trainer
-from performance_profiler import PerformanceOptimizer, performance_optimizer
+from optimized_ml_trainer import create_optimized_trainer
+from performance_profiler import PerformanceOptimizer
 
 # Import other components
 try:
-    from news_analyzer import NewsAnalyzer
-    from backtester import Backtester, BacktestConfig
     from adaptive_retraining import AdaptiveRetraining
+    from backtester import BacktestConfig, Backtester
+    from news_analyzer import NewsAnalyzer
 except ImportError as e:
     logging.warning(f"Could not import some modules: {e}")
     NewsAnalyzer = None
@@ -70,7 +64,7 @@ class SystemMetrics:
     timestamp: datetime
     cpu_percent: float
     memory_percent: float
-    gpu_usage: Optional[Dict] = None
+    gpu_usage: dict | None = None
     active_tasks: int = 0
     queued_tasks: int = 0
     cache_hit_rate: float = 0.0
@@ -84,11 +78,11 @@ class TaskInfo:
     task_id: str
     task_type: str  # collect, analyze, train, monitor, backtest
     priority: int  # 1-10, higher is more important
-    dependencies: Set[str]
+    dependencies: set[str]
     estimated_duration: float
-    resource_requirements: Dict[str, Any]
+    resource_requirements: dict[str, Any]
     callback: Callable
-    metadata: Dict[str, Any] = None
+    metadata: dict[str, Any] = None
 
 
 class SystemCache:
@@ -101,7 +95,7 @@ class SystemCache:
         self.max_size = max_size
         self.default_ttl = default_ttl
         
-    async def get(self, key: str) -> Optional[Any]:
+    async def get(self, key: str) -> Any | None:
         """Get value from cache"""
         async with self._lock:
             if key not in self.cache:
@@ -116,7 +110,7 @@ class SystemCache:
             self.access_times[key] = time.time()
             return item['value']
     
-    async def set(self, key: str, value: Any, ttl: Optional[int] = None) -> None:
+    async def set(self, key: str, value: Any, ttl: int | None = None) -> None:
         """Set value in cache"""
         ttl = ttl or self.default_ttl
         expires_at = time.time() + ttl
@@ -155,7 +149,7 @@ class ResourceManager:
         
         self.metrics_history = deque(maxlen=1000)
     
-    def get_current_load(self) -> Dict[str, float]:
+    def get_current_load(self) -> dict[str, float]:
         """Get current system load"""
         return {
             'cpu_percent': psutil.cpu_percent(interval=0.1),
@@ -223,7 +217,7 @@ class TaskScheduler:
         logger.debug(f"Scheduled task {task_info.task_id} with priority {task_info.priority}")
         return task_info.task_id
     
-    async def get_next_task(self) -> Optional[TaskInfo]:
+    async def get_next_task(self) -> TaskInfo | None:
         """Get next task ready for execution"""
         while not self.task_queue.empty():
             _, task_id, task_info = await self.task_queue.get()
@@ -256,7 +250,7 @@ class TaskScheduler:
 class OptimizedSystemOrchestrator:
     """Main system orchestrator with performance optimization"""
     
-    def __init__(self, config: Dict[str, Any] = None):
+    def __init__(self, config: dict[str, Any] | None = None):
         self.config = config or self._default_config()
         
         # Initialize components
@@ -289,7 +283,7 @@ class OptimizedSystemOrchestrator:
         
         logger.info("Optimized System Orchestrator initialized")
     
-    def _default_config(self) -> Dict[str, Any]:
+    def _default_config(self) -> dict[str, Any]:
         """Default configuration"""
         return {
             'operation_mode': 'monitor',
@@ -503,7 +497,7 @@ class OptimizedSystemOrchestrator:
                 self.resource_manager.max_concurrent_tasks = max(4, int(self.resource_manager.max_concurrent_tasks * 0.8))
                 logger.debug("Decreased concurrent task limit")
     
-    async def collect_data_optimized(self, symbols: List[str] = None) -> Dict[str, Any]:
+    async def collect_data_optimized(self, symbols: list[str] | None = None) -> dict[str, Any]:
         """Optimized data collection"""
         if not symbols:
             symbols = self.config['symbols']
@@ -546,7 +540,7 @@ class OptimizedSystemOrchestrator:
         
         return result
     
-    async def analyze_data_optimized(self, data: Dict[str, Any]) -> Dict[str, Any]:
+    async def analyze_data_optimized(self, data: dict[str, Any]) -> dict[str, Any]:
         """Optimized data analysis"""
         logger.info("Starting optimized data analysis")
         
@@ -571,7 +565,7 @@ class OptimizedSystemOrchestrator:
         
         return analysis_results
     
-    async def train_models_optimized(self, analysis_data: Dict[str, Any]) -> Dict[str, Any]:
+    async def train_models_optimized(self, analysis_data: dict[str, Any]) -> dict[str, Any]:
         """Optimized model training"""
         training_results = {}
         
@@ -598,7 +592,7 @@ class OptimizedSystemOrchestrator:
         
         return training_results
     
-    async def _train_model_async(self, data: pd.DataFrame, model_name: str) -> Dict[str, Any]:
+    async def _train_model_async(self, data: pd.DataFrame, model_name: str) -> dict[str, Any]:
         """Async wrapper for model training"""
         loop = asyncio.get_event_loop()
         
@@ -744,7 +738,7 @@ class OptimizedSystemOrchestrator:
             
             # Start monitoring if configured
             if self.config['operation_mode'] == 'monitor':
-                monitoring_results = await self.run_optimized_monitoring(duration_minutes=30)
+                await self.run_optimized_monitoring(duration_minutes=30)
                 
                 logger.info("Monitoring completed")
                 logger.info(f"Final system health score: {self.system_health_score:.1f}")
@@ -823,7 +817,7 @@ class OptimizedSystemOrchestrator:
         
         logger.info(f"Performance report saved to {report_file}")
     
-    def _generate_performance_recommendations(self, metrics: List[SystemMetrics]) -> List[str]:
+    def _generate_performance_recommendations(self, metrics: list[SystemMetrics]) -> list[str]:
         """Generate performance recommendations"""
         recommendations = []
         
@@ -850,7 +844,7 @@ class OptimizedSystemOrchestrator:
 
 
 # Factory function
-def create_optimized_orchestrator(config: Dict[str, Any] = None) -> OptimizedSystemOrchestrator:
+def create_optimized_orchestrator(config: dict[str, Any] | None = None) -> OptimizedSystemOrchestrator:
     """Create optimized system orchestrator"""
     return OptimizedSystemOrchestrator(config)
 

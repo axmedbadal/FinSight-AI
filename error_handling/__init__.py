@@ -3,31 +3,36 @@ Global exception handler and error recovery system.
 Provides centralized error handling and recovery mechanisms.
 """
 
+import functools
+import logging
 import sys
 import traceback
-import logging
-import functools
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Callable, Dict, Optional, Type, Union
+from typing import Any, Dict, Optional, Type, Union
+
 from .exceptions import FinSightError
 
 # Import utility functions
 try:
     from .utils import (
-        quick_setup, demo_setup, safe_execute, monitor_performance,
-        ErrorHandlingIntegrator
+        ErrorHandlingIntegrator,
+        demo_setup,
+        monitor_performance,
+        quick_setup,
+        safe_execute,
     )
 except ImportError:
     # If utils not available, create simple versions
     def quick_setup(config_path=None):
-        from .utils import ErrorHandlingIntegrator
         from .config.config_manager import ErrorHandlingConfig
+        from .utils import ErrorHandlingIntegrator
         config = ErrorHandlingConfig() if config_path is None else None
         return ErrorHandlingIntegrator(config)
     
     def demo_setup():
-        from .utils import ErrorHandlingIntegrator
         from .config.config_manager import ErrorHandlingConfig
+        from .utils import ErrorHandlingIntegrator
         config = ErrorHandlingConfig()
         config.global_exception_handling['enable_recovery'] = True
         config.resource_management['monitoring_interval'] = 5
@@ -93,7 +98,7 @@ except ImportError:
 class GlobalExceptionHandler:
     """Global exception handler with recovery and logging capabilities."""
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         self.config = config or self._default_config()
         self.logger = self._setup_logger()
         self.recovery_strategies = {}
@@ -104,7 +109,7 @@ class GlobalExceptionHandler:
         # Register global exception handler
         self._register_global_handler()
     
-    def _default_config(self) -> Dict:
+    def _default_config(self) -> dict:
         """Default configuration for the error handler."""
         return {
             'max_retry_attempts': 3,
@@ -139,7 +144,7 @@ class GlobalExceptionHandler:
         """Register global exception handler."""
         sys.excepthook = self._handle_uncaught_exception
     
-    def _handle_uncaught_exception(self, exc_type: Type[Exception], exc_value: Exception, exc_traceback):
+    def _handle_uncaught_exception(self, exc_type: type[Exception], exc_value: Exception, exc_traceback):
         """Handle uncaught exceptions at the system level."""
         try:
             # Log the exception
@@ -219,12 +224,12 @@ class GlobalExceptionHandler:
         # For recoverable errors, return None or default value
         return None
     
-    def register_recovery_strategy(self, error_type: Type[FinSightError], strategy: Callable):
+    def register_recovery_strategy(self, error_type: type[FinSightError], strategy: Callable):
         """Register a recovery strategy for a specific error type."""
         self.recovery_strategies[error_type] = strategy
     
-    def _attempt_recovery(self, error: FinSightError, func: Optional[Callable] = None, 
-                         args: Optional[tuple] = None, kwargs: Optional[dict] = None) -> Any:
+    def _attempt_recovery(self, error: FinSightError, func: Callable | None = None, 
+                         args: tuple | None = None, kwargs: dict | None = None) -> Any:
         """Attempt to recover from an error."""
         if not error.recoverable:
             self.logger.warning(f"Error marked as non-recoverable: {error.error_code}")
@@ -249,8 +254,8 @@ class GlobalExceptionHandler:
             self.logger.error(f"Recovery failed for {error.error_code}: {recovery_error}")
             return None
     
-    def _default_recovery_strategy(self, error: FinSightError, func: Optional[Callable] = None,
-                                  args: Optional[tuple] = None, kwargs: Optional[dict] = None):
+    def _default_recovery_strategy(self, error: FinSightError, func: Callable | None = None,
+                                  args: tuple | None = None, kwargs: dict | None = None):
         """Default recovery strategy with retry logic."""
         max_attempts = self.config.get('max_retry_attempts', 3)
         retry_delay = self.config.get('retry_delay', 1.0)
@@ -323,7 +328,7 @@ def get_global_handler() -> GlobalExceptionHandler:
         _global_handler = GlobalExceptionHandler()
     return _global_handler
 
-def handle_exceptions(config: Optional[Dict] = None) -> Callable:
+def handle_exceptions(config: dict | None = None) -> Callable:
     """Decorator for automatic exception handling."""
     def decorator(func: Callable) -> Callable:
         handler = get_global_handler()
@@ -337,7 +342,7 @@ def handle_exceptions(config: Optional[Dict] = None) -> Callable:
 class ExceptionHandlingContext:
     """Context manager for exception handling."""
     
-    def __init__(self, context_name: str = "operation", config: Optional[Dict] = None):
+    def __init__(self, context_name: str = "operation", config: dict | None = None):
         self.context_name = context_name
         self.config = config or {}
         self.handler = get_global_handler()
@@ -371,7 +376,7 @@ class ExceptionHandlingContext:
 
 
 # Factory function for creating context-specific handlers
-def create_error_handler(component_name: str, config: Optional[Dict] = None) -> GlobalExceptionHandler:
+def create_error_handler(component_name: str, config: dict | None = None) -> GlobalExceptionHandler:
     """Create a component-specific error handler."""
     handler = GlobalExceptionHandler(config)
     handler.logger = logging.getLogger(f"{component_name}.error_handler")

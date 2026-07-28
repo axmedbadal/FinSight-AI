@@ -10,10 +10,11 @@ confirmation requirements. No exceptions.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ class Regime(str, Enum):
 # MTF alignment rules — single source of truth
 # ──────────────────────────────────────────────
 
-MTF_RULES: Dict[str, Dict[str, Any]] = {
+MTF_RULES: dict[str, dict[str, Any]] = {
     "5m":  {"confirm_tfs": ["15m", "1h"], "min_agreement": 2},
     "15m": {"confirm_tfs": ["1h", "4h"],  "min_agreement": 2},
     "1h":  {"confirm_tfs": ["4h", "1d"],  "min_agreement": 2},
@@ -38,7 +39,7 @@ MTF_RULES: Dict[str, Dict[str, Any]] = {
     "1d":  {"confirm_tfs": [],            "min_agreement": 0},
 }
 
-ADAPTIVE_CONFIDENCE_THRESHOLDS: Dict[str, float] = {
+ADAPTIVE_CONFIDENCE_THRESHOLDS: dict[str, float] = {
     "TRENDING_UP":   0.65,
     "TRENDING_DOWN": 0.65,
     "SIDEWAYS":      0.75,
@@ -46,7 +47,7 @@ ADAPTIVE_CONFIDENCE_THRESHOLDS: Dict[str, float] = {
     "UNKNOWN":       0.80,
 }
 
-REGIME_PERMISSIONS: Dict[str, List[str]] = {
+REGIME_PERMISSIONS: dict[str, list[str]] = {
     "MeanReversionAgent":  ["SIDEWAYS"],
     "PairsTradingAgent":   ["SIDEWAYS"],
     "MomentumAgent":       ["TRENDING_UP", "TRENDING_DOWN"],
@@ -75,14 +76,14 @@ class CheckResult:
     name: str
     passed: bool
     reason: str = ""
-    details: Optional[Dict[str, Any]] = None
+    details: dict[str, Any] | None = None
 
 
 @dataclass
 class SignalValidation:
     passed: bool
-    check_results: List[CheckResult]
-    rejected_by: Optional[str] = None
+    check_results: list[CheckResult]
+    rejected_by: str | None = None
     gate_timestamp: str = ""
 
     def __post_init__(self):
@@ -133,13 +134,13 @@ class VolatilityNormalizationCheck:
 class MTFAlignmentCheck:
     """Verify that higher timeframe trends align with the primary signal."""
 
-    def __init__(self, rules: Optional[Dict[str, Dict[str, Any]]] = None):
+    def __init__(self, rules: dict[str, dict[str, Any]] | None = None):
         self.rules = rules or MTF_RULES
 
     def check(
         self,
         primary_tf: str,
-        tf_directions: Dict[str, str],
+        tf_directions: dict[str, str],
     ) -> CheckResult:
         rule = self.rules.get(primary_tf, self.rules["15m"])
         confirm_tfs = rule["confirm_tfs"]
@@ -169,7 +170,7 @@ class MTFAlignmentCheck:
 class RegimeConsistencyCheck:
     """Reject if agent type is not permitted in current regime."""
 
-    def __init__(self, permissions: Optional[Dict[str, List[str]]] = None):
+    def __init__(self, permissions: dict[str, list[str]] | None = None):
         self.permissions = permissions or REGIME_PERMISSIONS
 
     def check(self, agent_type: str, regime: str) -> CheckResult:
@@ -206,7 +207,7 @@ class FreshnessCheck:
 class ConfidenceCalibrationCheck:
     """Reject if signal confidence is below regime-adaptive threshold."""
 
-    def __init__(self, thresholds: Optional[Dict[str, float]] = None):
+    def __init__(self, thresholds: dict[str, float] | None = None):
         self.thresholds = thresholds or ADAPTIVE_CONFIDENCE_THRESHOLDS
 
     def check(self, confidence: float, regime: str) -> CheckResult:
@@ -227,7 +228,7 @@ class MetaLabelerCheck:
         self.min_prob = min_prob
         self.bypass_on_none = bypass_on_none
 
-    def check(self, meta_prob_success: Optional[float]) -> CheckResult:
+    def check(self, meta_prob_success: float | None) -> CheckResult:
         if meta_prob_success is None:
             if self.bypass_on_none:
                 return CheckResult(
@@ -255,7 +256,7 @@ class IndependentConfirmationCheck:
     def __init__(self, min_sources: int = 2):
         self.min_sources = min_sources
 
-    def check(self, confirmations: Dict[str, Any]) -> CheckResult:
+    def check(self, confirmations: dict[str, Any]) -> CheckResult:
         active_sources = [
             src for src, data in confirmations.items()
             if isinstance(data, dict) and data.get("confirmed", False)
@@ -306,7 +307,7 @@ class SignalIntegrityGate:
         signal: Any,
         market_data: Any,
         regime: str,
-        meta_labeler_prob: Optional[float] = None,
+        meta_labeler_prob: float | None = None,
     ) -> SignalValidation:
         """
         Run all 8 checks against a signal. Returns SignalValidation with
@@ -319,8 +320,8 @@ class SignalIntegrityGate:
           market_data.timestamp, market_data.atr
         """
         try:
-            results: List[CheckResult] = []
-            checks: List[Tuple[str, Callable]] = []
+            results: list[CheckResult] = []
+            checks: list[tuple[str, Callable]] = []
 
             # Null-attribute validation: reject if required attrs are missing
             missing = []
@@ -412,11 +413,11 @@ class SignalIntegrityGate:
 
     def batch_validate(
         self,
-        signals: List[Any],
+        signals: list[Any],
         market_data: Any,
         regime: str,
-        meta_labeler_prob: Optional[float] = None,
-    ) -> List[SignalValidation]:
+        meta_labeler_prob: float | None = None,
+    ) -> list[SignalValidation]:
         """Validate multiple signals. Returns one result per signal."""
         return [
             self.validate(s, market_data, regime, meta_labeler_prob)

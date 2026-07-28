@@ -15,10 +15,10 @@ import json
 import logging
 import os
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -36,15 +36,15 @@ class SignalValidationRecord:
     atr_multiplier: float
     regime: str
     council_confidence: float
-    agents: List[Dict[str, Any]]
+    agents: list[dict[str, Any]]
     predicted_slippage: float
     predicted_commission: float
     tv_validated: bool = False
-    tv_actual_entry: Optional[float] = None
-    tv_actual_stop: Optional[float] = None
-    tv_actual_exit: Optional[float] = None
-    tv_win: Optional[bool] = None
-    divergence_pct: Optional[float] = None
+    tv_actual_entry: float | None = None
+    tv_actual_stop: float | None = None
+    tv_actual_exit: float | None = None
+    tv_win: bool | None = None
+    divergence_pct: float | None = None
 
 
 # Language: Python
@@ -117,7 +117,7 @@ class SignalReplayValidator:
         atr_multiplier: float,
         regime: str,
         council_confidence: float,
-        agents: List[Dict[str, Any]],
+        agents: list[dict[str, Any]],
         predicted_slippage: float = 0.0005,
         predicted_commission: float = 0.001,
     ) -> str:
@@ -209,7 +209,7 @@ class SignalReplayValidator:
             logger.error("Failed to record validation: %s", e)
             return False
 
-    def get_unvalidated_signals(self, limit: int = 50) -> List[Dict[str, Any]]:
+    def get_unvalidated_signals(self, limit: int = 50) -> list[dict[str, Any]]:
         """Get signals pending TradingView validation."""
         try:
             conn = self._get_conn()
@@ -248,7 +248,7 @@ class SignalReplayValidator:
 
     def get_divergence_stats(
         self, symbol: str = "", timeframe: str = "", regime: str = ""
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Get divergence statistics filtered by symbol/timeframe/regime."""
         try:
             conn = self._get_conn()
@@ -284,8 +284,8 @@ class SignalReplayValidator:
             wins = sum(1 for r in rows if r[4] == 1)
             win_rate = wins / total if total > 0 else 0
 
-            by_symbol: Dict[str, list] = {}
-            by_regime: Dict[str, list] = {}
+            by_symbol: dict[str, list] = {}
+            by_regime: dict[str, list] = {}
             for r in rows:
                 by_symbol.setdefault(r[0], []).append(r[3])
                 by_regime.setdefault(r[2], []).append(r[3])
@@ -301,7 +301,7 @@ class SignalReplayValidator:
             logger.error("Failed to get divergence stats: %s", e)
             return {"total": 0, "avg_divergence": 0, "win_rate": 0, "by_symbol": {}, "by_regime": {}}
 
-    def get_drift_summary(self) -> Dict[str, Any]:
+    def get_drift_summary(self) -> dict[str, Any]:
         """Get drift summary for overview banner."""
         try:
             conn = self._get_conn()

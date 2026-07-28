@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from signal_preprocessor import SignalPreprocessor, QualityReport
+from signal_preprocessor import SignalPreprocessor
 
 
 @pytest.fixture

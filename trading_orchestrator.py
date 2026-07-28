@@ -8,10 +8,10 @@ and OrderExecutor into a single process() call.
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from council_v2 import CouncilOrchestrator, CouncilSignal
-from order_executor import OrderExecutor, ExecStats, OrderResult
+from order_executor import ExecStats, OrderExecutor, OrderResult
 
 logger = logging.getLogger(__name__)
 
@@ -20,12 +20,12 @@ logger = logging.getLogger(__name__)
 class OrchestratorResult:
     symbol: str = ""
     regime: str = ""
-    council_signal: Optional[CouncilSignal] = None
-    order_result: Optional[OrderResult] = None
-    gate_stats: Dict[str, int] = field(default_factory=lambda: {"total": 0, "passed": 0, "rejected": 0})
-    hcm_stats: Dict[str, int] = field(default_factory=dict)
-    exec_stats: Optional[ExecStats] = None
-    errors: List[str] = field(default_factory=list)
+    council_signal: CouncilSignal | None = None
+    order_result: OrderResult | None = None
+    gate_stats: dict[str, int] = field(default_factory=lambda: {"total": 0, "passed": 0, "rejected": 0})
+    hcm_stats: dict[str, int] = field(default_factory=dict)
+    exec_stats: ExecStats | None = None
+    errors: list[str] = field(default_factory=list)
     timestamp: str = ""
 
 
@@ -66,13 +66,12 @@ class TradingOrchestrator:
         features: Any,
         regime: str,
         sentiment: float = 0.0,
-        market_price: Optional[float] = None,
+        market_price: float | None = None,
         market_data: Any = None,
     ) -> OrchestratorResult:
-        import pandas as pd
-        errors: List[str] = []
-        council_signal: Optional[CouncilSignal] = None
-        order_result: Optional[OrderResult] = None
+        errors: list[str] = []
+        council_signal: CouncilSignal | None = None
+        order_result: OrderResult | None = None
 
         if market_price is None and not features.empty:
             market_price = float(features["close"].iloc[-1])
@@ -121,7 +120,7 @@ class TradingOrchestrator:
             timestamp=datetime.now(timezone.utc).isoformat(),
         )
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         return {
             "council": self._council.get_status(),
             "executor": {

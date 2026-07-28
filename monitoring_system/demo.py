@@ -5,11 +5,8 @@ Tests all components and provides a quick demonstration
 """
 
 import asyncio
-import json
-import os
-import sys
-import time
 import sqlite3
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -25,10 +22,9 @@ async def demo_monitoring_system():
     
     try:
         # Import monitoring system components
-        from monitoring_manager import ComprehensiveMonitoringSystem, DatabaseManager
+
         from component_integrations import ComprehensiveIntegrator
-        from monitoring_api import app, socketio
-        import threading
+        from monitoring_manager import ComprehensiveMonitoringSystem, DatabaseManager
         
         print("\n1. Testing Database Manager...")
         db_manager = DatabaseManager("./data/demo_monitoring.db")
@@ -71,9 +67,9 @@ async def demo_monitoring_system():
         print("✅ Sample metrics created and stored")
         
         print("\n3. Testing Alert Manager...")
-        from monitoring_manager import AlertManager, Alert
+        from monitoring_manager import Alert, AlertManager
         
-        alert_manager = AlertManager(db_manager)
+        AlertManager(db_manager)
         
         # Create sample alerts
         sample_alerts = [
@@ -214,7 +210,7 @@ async def demo_monitoring_system():
         print(f"   • Metrics collected: {metric_count}")
         print(f"   • Active alerts: {active_alerts}")
         print(f"   • Mobile app: {mobile_app_path}")
-        print(f"   • Dashboard: ./monitoring_system/dashboard.html")
+        print("   • Dashboard: ./monitoring_system/dashboard.html")
         
         print("\n🚀 To start the full system:")
         print("   python ./monitoring_system/start_monitoring.py")
@@ -248,7 +244,7 @@ async def test_individual_components():
     # Test SystemHealthMonitor
     try:
         from monitoring_manager import SystemHealthMonitor
-        monitor = SystemHealthMonitor()
+        SystemHealthMonitor()
         print("✅ SystemHealthMonitor initialized")
     except Exception as e:
         print(f"❌ SystemHealthMonitor failed: {e}")
@@ -256,7 +252,7 @@ async def test_individual_components():
     # Test DataQualityMonitor
     try:
         from monitoring_manager import DataQualityMonitor
-        monitor = DataQualityMonitor()
+        DataQualityMonitor()
         print("✅ DataQualityMonitor initialized")
     except Exception as e:
         print(f"❌ DataQualityMonitor failed: {e}")
@@ -264,7 +260,7 @@ async def test_individual_components():
     # Test ModelPerformanceMonitor
     try:
         from monitoring_manager import ModelPerformanceMonitor
-        monitor = ModelPerformanceMonitor()
+        ModelPerformanceMonitor()
         print("✅ ModelPerformanceMonitor initialized")
     except Exception as e:
         print(f"❌ ModelPerformanceMonitor failed: {e}")
@@ -272,7 +268,7 @@ async def test_individual_components():
     # Test RiskMonitor
     try:
         from monitoring_manager import RiskMonitor
-        monitor = RiskMonitor()
+        RiskMonitor()
         print("✅ RiskMonitor initialized")
     except Exception as e:
         print(f"❌ RiskMonitor failed: {e}")
@@ -280,7 +276,7 @@ async def test_individual_components():
     # Test SignalMonitor
     try:
         from monitoring_manager import SignalMonitor
-        monitor = SignalMonitor()
+        SignalMonitor()
         print("✅ SignalMonitor initialized")
     except Exception as e:
         print(f"❌ SignalMonitor failed: {e}")

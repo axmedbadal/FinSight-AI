@@ -1,7 +1,10 @@
 """Tests for OrderExecutor — ATR-scaled exits, fractional Kelly, risk gate."""
 
 import pytest
-from order_executor import OrderExecutor, ExecStats, OrderRequest, OrderResult, REGIME_MULTIPLIERS
+
+from order_executor import (
+    OrderExecutor,
+)
 
 
 class FakePaperEngine:

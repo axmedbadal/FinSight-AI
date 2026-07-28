@@ -18,7 +18,6 @@ If no PostgreSQL server is available, the script runs in --dry-run mode
 and validates the migration logic without actually connecting.
 """
 import asyncio
-import concurrent.futures
 import json
 import logging
 import os
@@ -26,8 +25,6 @@ import sqlite3
 import sys
 import time
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Dict, List, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -184,7 +181,7 @@ TIMESCALEDB_SCHEMA = {
 HYPERTABLES = list(TIMESCALEDB_SCHEMA.keys())
 
 
-def read_sqlite_tables(db_path: str) -> Dict[str, List[dict]]:
+def read_sqlite_tables(db_path: str) -> dict[str, list[dict]]:
     """Read all tables from SQLite database."""
     if not os.path.exists(db_path):
         logger.warning(f"SQLite database not found: {db_path}")
@@ -212,7 +209,7 @@ def read_sqlite_tables(db_path: str) -> Dict[str, List[dict]]:
     return data
 
 
-def get_sqlite_row_counts(db_path: str) -> Dict[str, int]:
+def get_sqlite_row_counts(db_path: str) -> dict[str, int]:
     """Get row counts for all tables in SQLite."""
     if not os.path.exists(db_path):
         return {}
@@ -282,7 +279,7 @@ async def migrate_to_timescaledb(database_url: str, sqlite_path: str) -> bool:
 
 
 async def concurrent_write_benchmark(database_url: str, n_writers: int = 100,
-                                      interval_seconds: float = 1.0) -> Dict:
+                                      interval_seconds: float = 1.0) -> dict:
     """Run concurrent write benchmark: 100 writers at 1s interval.
 
     Verifies zero locks and measures throughput.
@@ -431,7 +428,7 @@ def main():
             "hypertables": HYPERTABLES,
             "benchmark": benchmark,
         }, f, indent=2)
-    print(f"\nResults saved to timescaledb_benchmark_results.json")
+    print("\nResults saved to timescaledb_benchmark_results.json")
 
     print("\n" + "=" * 60)
     print("MIGRATION SCRIPT: READY")

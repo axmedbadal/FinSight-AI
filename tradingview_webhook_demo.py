@@ -1,6 +1,7 @@
-import requests
-import time
 import json
+import time
+
+import requests
 
 WEBHOOK_URL = 'http://127.0.0.1:5000/api/webhook/tradingview'
 

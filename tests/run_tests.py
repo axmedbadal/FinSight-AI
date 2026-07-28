@@ -6,15 +6,14 @@ This script provides a comprehensive test runner with different execution modes
 and generates detailed reports and analytics.
 """
 
-import os
-import sys
-import subprocess
 import argparse
 import json
+import subprocess
+import sys
 import time
-from pathlib import Path
 from datetime import datetime
-from typing import Dict, List, Optional
+from pathlib import Path
+
 
 class TestRunner:
     """Main test runner class for FinSight AI"""
@@ -31,7 +30,7 @@ class TestRunner:
         for directory in [self.results_dir, self.coverage_dir, self.reports_dir, self.benchmarks_dir]:
             directory.mkdir(parents=True, exist_ok=True)
     
-    def run_command(self, command: List[str], capture_output: bool = True) -> subprocess.CompletedProcess:
+    def run_command(self, command: list[str], capture_output: bool = True) -> subprocess.CompletedProcess:
         """Execute a shell command"""
         print(f"Executing: {' '.join(command)}")
         return subprocess.run(
@@ -41,7 +40,7 @@ class TestRunner:
             cwd=self.project_root
         )
     
-    def run_unit_tests(self, marker: Optional[str] = None, parallel: bool = False) -> Dict:
+    def run_unit_tests(self, marker: str | None = None, parallel: bool = False) -> dict:
         """Run unit tests"""
         cmd = ["pytest"]
         
@@ -78,7 +77,7 @@ class TestRunner:
             "success": result.returncode == 0
         }
     
-    def run_integration_tests(self, parallel: bool = False) -> Dict:
+    def run_integration_tests(self, parallel: bool = False) -> dict:
         """Run integration tests"""
         cmd = ["pytest"]
         
@@ -111,7 +110,7 @@ class TestRunner:
             "success": result.returncode == 0
         }
     
-    def run_performance_tests(self) -> Dict:
+    def run_performance_tests(self) -> dict:
         """Run performance tests"""
         cmd = [
             "pytest",
@@ -136,7 +135,7 @@ class TestRunner:
             "success": result.returncode == 0
         }
     
-    def run_all_tests(self, parallel: bool = False) -> Dict:
+    def run_all_tests(self, parallel: bool = False) -> dict:
         """Run all tests"""
         cmd = ["pytest"]
         
@@ -169,7 +168,7 @@ class TestRunner:
             "success": result.returncode == 0
         }
     
-    def run_specific_module(self, module: str) -> Dict:
+    def run_specific_module(self, module: str) -> dict:
         """Run tests for a specific module"""
         cmd = [
             "pytest",
@@ -193,7 +192,7 @@ class TestRunner:
             "success": result.returncode == 0
         }
     
-    def generate_test_summary(self, results: List[Dict]) -> Dict:
+    def generate_test_summary(self, results: list[dict]) -> dict:
         """Generate comprehensive test summary"""
         total_time = sum(r["execution_time"] for r in results)
         successful_tests = [r for r in results if r["success"]]
@@ -230,7 +229,7 @@ class TestRunner:
         
         return summary
     
-    def print_summary(self, summary: Dict):
+    def print_summary(self, summary: dict):
         """Print test summary to console"""
         print("\n" + "="*80)
         print("FINIGHTS AI TEST EXECUTION SUMMARY")
@@ -244,7 +243,7 @@ class TestRunner:
         print(f"Total Execution Time: {summary_info['total_execution_time']:.2f} seconds")
         print(f"Overall Success: {'✅ YES' if summary_info['overall_success'] else '❌ NO'}")
         
-        print(f"\nGenerated Reports:")
+        print("\nGenerated Reports:")
         print(f"Coverage HTML: {summary['coverage_reports']['html_report']}")
         print(f"Coverage XML: {summary['coverage_reports']['xml_report']}")
         print(f"Test Report HTML: {summary['test_reports']['html_report']}")

@@ -17,8 +17,9 @@ Verifies the rebuilt dashboard meets all spec requirements:
 - Accessibility: WCAG 2.1 AA compliance features
 """
 
-import pytest
 from pathlib import Path
+
+import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 DASHBOARD_PATH = PROJECT_ROOT / "monitoring_system" / "dashboard.html"

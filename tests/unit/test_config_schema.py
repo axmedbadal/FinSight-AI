@@ -10,14 +10,14 @@ from pydantic import ValidationError
 from config_schema import (
     APPROVED_CRYPTO_PAIRS,
     APPROVED_TIMEFRAMES,
+    AgentAutoDisableConfig,
+    CircuitBreakerConfig,
     FinSightConfig,
-    load_and_validate_config,
-    validate_config_silently,
-    WinDefinition,
     MetaLabelerConfig,
     RiskManagementConfig,
-    CircuitBreakerConfig,
-    AgentAutoDisableConfig,
+    WinDefinition,
+    load_and_validate_config,
+    validate_config_silently,
 )
 
 

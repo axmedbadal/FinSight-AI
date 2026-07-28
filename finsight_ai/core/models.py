@@ -21,7 +21,6 @@ Version: 1.0.0
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Dict, Optional, Union
 from enum import Enum
 
 
@@ -154,7 +153,7 @@ class Portfolio:
     """
     name: str
     total_value: float
-    holdings: List[Dict[str, Union[str, float, int]]]
+    holdings: list[dict[str, str | float | int]]
     created_date: datetime
     
     def __post_init__(self):
@@ -177,7 +176,7 @@ class Portfolio:
         """
         return len(self.holdings)
     
-    def get_holding(self, symbol: str) -> Optional[Dict[str, Union[str, float, int]]]:
+    def get_holding(self, symbol: str) -> dict[str, str | float | int] | None:
         """Get specific holding by symbol.
         
         Args:
@@ -191,7 +190,7 @@ class Portfolio:
                 return holding
         return None
     
-    def calculate_concentration(self) -> Dict[str, float]:
+    def calculate_concentration(self) -> dict[str, float]:
         """Calculate portfolio concentration metrics.
         
         Returns:
@@ -252,13 +251,13 @@ class InvestmentRecommendation:
         ... )
     """
     symbol: str
-    action: Union[str, RecommendationAction]
+    action: str | RecommendationAction
     confidence: float
     reasoning: str
     timestamp: datetime
-    target_price: Optional[float] = None
-    stop_loss: Optional[float] = None
-    risk_level: Optional[str] = None
+    target_price: float | None = None
+    stop_loss: float | None = None
+    risk_level: str | None = None
     
     def __post_init__(self):
         """Validate recommendation data after initialization.

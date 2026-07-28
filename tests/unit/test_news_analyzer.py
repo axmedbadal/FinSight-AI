@@ -2,14 +2,16 @@
 Unit tests for news_analyzer.py module
 """
 
-import pytest
 import asyncio
-from unittest.mock import Mock, patch, AsyncMock
-from datetime import datetime, timedelta
-import json
+from datetime import datetime
+
+import pytest
 
 # Import testing framework components
-from tests.mocks.mock_data_generator import MockDataGenerator, NewsType, get_test_data_generator
+from tests.mocks.mock_data_generator import (
+    get_test_data_generator,
+)
+
 
 # Mock news analyzer for testing
 class MockNewsAnalyzer:
@@ -180,7 +182,7 @@ class TestNewsAnalyzerIntegration:
     async def test_end_to_end_processing(self):
         """Test end-to-end news processing pipeline"""
         analyzer = MockNewsAnalyzer()
-        generator = get_test_data_generator(seed=42)
+        get_test_data_generator(seed=42)
         
         # Generate test data
         symbols = ["BTCUSDT", "AAPL"]

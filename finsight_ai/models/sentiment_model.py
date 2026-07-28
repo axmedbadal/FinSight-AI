@@ -18,26 +18,21 @@ Features:
 import json
 import logging
 import os
-import time
-from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Tuple, Union, Any
-from dataclasses import dataclass, asdict
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import warnings
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
+from typing import Any
 
 import numpy as np
-import pandas as pd
 import torch
 from transformers import (
-    AutoTokenizer, 
-    AutoModelForSequenceClassification, 
-    pipeline,
-    BatchEncoding,
+    AutoModelForSequenceClassification,
+    AutoTokenizer,
+    PreTrainedModel,
     PreTrainedTokenizer,
-    PreTrainedModel
+    pipeline,
 )
-from torch.utils.data import DataLoader, TensorDataset
-import torch.nn.functional as F
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -63,7 +58,7 @@ class SentimentResult:
 @dataclass
 class SentimentBatch:
     """Batch sentiment analysis result"""
-    results: List[SentimentResult]
+    results: list[SentimentResult]
     aggregated_sentiment: float
     confidence: float
     market_impact: str  # high, medium, low
@@ -77,7 +72,7 @@ class MarketContext:
     volatility: float
     volume: int
     market_phase: str  # recovery, growth, decline, consolidation
-    sector_sentiment: Dict[str, float]
+    sector_sentiment: dict[str, float]
 
 
 class SentimentModel:
@@ -148,7 +143,7 @@ class SentimentModel:
     def __init__(
         self,
         model_type: str = 'finbert',
-        device: Optional[str] = None,
+        device: str | None = None,
         batch_size: int = 32,
         max_length: int = 512,
         cache_dir: str = './models/cache/',
@@ -178,9 +173,9 @@ class SentimentModel:
             self.device = device
             
         # Initialize model components
-        self.tokenizer: Optional[PreTrainedTokenizer] = None
-        self.model: Optional[PreTrainedModel] = None
-        self.pipeline: Optional[Any] = None
+        self.tokenizer: PreTrainedTokenizer | None = None
+        self.model: PreTrainedModel | None = None
+        self.pipeline: Any | None = None
         
         # Model cache
         self._model_cache = {}
@@ -237,7 +232,7 @@ class SentimentModel:
             logger.info(f"Model loaded successfully on {self.device}")
             
         except Exception as e:
-            logger.error(f"Failed to load model: {str(e)}")
+            logger.error(f"Failed to load model: {e!s}")
             raise
     
     def _preprocess_text(self, text: str) -> str:
@@ -287,7 +282,7 @@ class SentimentModel:
         self, 
         sentiment_score: float, 
         confidence: float,
-        market_context: Optional[MarketContext] = None
+        market_context: MarketContext | None = None
     ) -> str:
         """
         Convert sentiment score to trading signal
@@ -301,7 +296,6 @@ class SentimentModel:
             Trading signal (bullish, bearish, neutral)
         """
         # Adjust thresholds based on confidence
-        high_confidence_threshold = 0.8
         medium_confidence_threshold = 0.6
         
         # Adjust sentiment score based on confidence
@@ -332,7 +326,7 @@ class SentimentModel:
         text: str,
         source_type: str = 'news',
         source_name: str = 'general',
-        market_context: Optional[MarketContext] = None
+        market_context: MarketContext | None = None
     ) -> SentimentResult:
         """
         Analyze sentiment of a single text
@@ -413,7 +407,7 @@ class SentimentModel:
             )
             
         except Exception as e:
-            logger.error(f"Error analyzing text: {str(e)}")
+            logger.error(f"Error analyzing text: {e!s}")
             # Return neutral result on error
             return SentimentResult(
                 text=text,
@@ -429,10 +423,10 @@ class SentimentModel:
     
     def analyze_batch(
         self,
-        texts: List[str],
-        source_types: Optional[List[str]] = None,
-        source_names: Optional[List[str]] = None,
-        market_context: Optional[MarketContext] = None,
+        texts: list[str],
+        source_types: list[str] | None = None,
+        source_names: list[str] | None = None,
+        market_context: MarketContext | None = None,
         use_threading: bool = True
     ) -> SentimentBatch:
         """
@@ -483,7 +477,7 @@ class SentimentModel:
                         result = future.result()
                         results.append(result)
                     except Exception as e:
-                        logger.error(f"Error in batch processing: {str(e)}")
+                        logger.error(f"Error in batch processing: {e!s}")
         
         else:
             # Sequential processing
@@ -527,8 +521,8 @@ class SentimentModel:
     
     def analyze_news_data(
         self,
-        news_data: List[Dict[str, Any]],
-        market_context: Optional[MarketContext] = None
+        news_data: list[dict[str, Any]],
+        market_context: MarketContext | None = None
     ) -> SentimentBatch:
         """
         Analyze sentiment of news data
@@ -560,8 +554,8 @@ class SentimentModel:
     
     def analyze_social_media(
         self,
-        social_data: List[Dict[str, Any]],
-        market_context: Optional[MarketContext] = None
+        social_data: list[dict[str, Any]],
+        market_context: MarketContext | None = None
     ) -> SentimentBatch:
         """
         Analyze sentiment of social media data
@@ -590,8 +584,8 @@ class SentimentModel:
     
     def analyze_financial_reports(
         self,
-        report_data: List[Dict[str, Any]],
-        market_context: Optional[MarketContext] = None
+        report_data: list[dict[str, Any]],
+        market_context: MarketContext | None = None
     ) -> SentimentBatch:
         """
         Analyze sentiment of financial reports
@@ -620,8 +614,8 @@ class SentimentModel:
     
     def analyze_market_commentary(
         self,
-        commentary_data: List[Dict[str, Any]],
-        market_context: Optional[MarketContext] = None
+        commentary_data: list[dict[str, Any]],
+        market_context: MarketContext | None = None
     ) -> SentimentBatch:
         """
         Analyze sentiment of market commentary
@@ -650,9 +644,9 @@ class SentimentModel:
     
     def get_temporal_sentiment(
         self,
-        sentiment_results: List[SentimentResult],
+        sentiment_results: list[SentimentResult],
         time_window: timedelta = timedelta(hours=24)
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Analyze temporal sentiment trends
         
@@ -682,7 +676,7 @@ class SentimentModel:
             return {'trend': 'insufficient_data', 'change': 0.0, 'volatility': 0.0}
         
         # Calculate sentiment over time
-        timestamps = [r.timestamp for r in recent_results]
+        [r.timestamp for r in recent_results]
         scores = [r.weighted_score for r in recent_results]
         
         # Calculate trend
@@ -716,9 +710,9 @@ class SentimentModel:
     
     def generate_composite_score(
         self,
-        sentiment_batches: List[SentimentBatch],
-        weights: Optional[Dict[str, float]] = None
-    ) -> Dict[str, float]:
+        sentiment_batches: list[SentimentBatch],
+        weights: dict[str, float] | None = None
+    ) -> dict[str, float]:
         """
         Generate composite sentiment score from multiple sources
         
@@ -787,7 +781,7 @@ class SentimentModel:
     def save_results(
         self,
         sentiment_batch: SentimentBatch,
-        filename: Optional[str] = None,
+        filename: str | None = None,
         include_raw_text: bool = False
     ) -> str:
         """
@@ -841,7 +835,7 @@ class SentimentModel:
             return filepath
             
         except Exception as e:
-            logger.error(f"Failed to save results: {str(e)}")
+            logger.error(f"Failed to save results: {e!s}")
             raise
     
     def clear_cache(self) -> None:
@@ -849,7 +843,7 @@ class SentimentModel:
         self._model_cache.clear()
         logger.info("Model cache cleared")
     
-    def get_model_info(self) -> Dict[str, Any]:
+    def get_model_info(self) -> dict[str, Any]:
         """Get information about the loaded model"""
         return {
             'model_type': self.model_type,
@@ -861,7 +855,7 @@ class SentimentModel:
             'memory_usage': self._get_memory_usage()
         }
     
-    def _get_memory_usage(self) -> Dict[str, float]:
+    def _get_memory_usage(self) -> dict[str, float]:
         """Get memory usage information"""
         try:
             if torch.cuda.is_available():
@@ -882,7 +876,7 @@ def create_market_context(
     volatility: float = 0.2,
     volume: int = 1000000,
     market_phase: str = 'consolidation',
-    sector_sentiment: Optional[Dict[str, float]] = None
+    sector_sentiment: dict[str, float] | None = None
 ) -> MarketContext:
     """
     Create a MarketContext object
@@ -906,7 +900,7 @@ def create_market_context(
     )
 
 
-def load_sentiment_results(filepath: str) -> Dict[str, Any]:
+def load_sentiment_results(filepath: str) -> dict[str, Any]:
     """
     Load sentiment analysis results from JSON file
     
@@ -920,7 +914,7 @@ def load_sentiment_results(filepath: str) -> Dict[str, Any]:
         with open(filepath, 'r', encoding='utf-8') as f:
             return json.load(f)
     except Exception as e:
-        logger.error(f"Failed to load sentiment results: {str(e)}")
+        logger.error(f"Failed to load sentiment results: {e!s}")
         raise
 
 

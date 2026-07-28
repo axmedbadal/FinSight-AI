@@ -18,14 +18,12 @@ Available examples:
 """
 
 import asyncio
-import json
 import sys
-from pathlib import Path
 
 # Add workspace to path
 sys.path.append('/workspace')
 
-from news_analyzer import NewsAnalyzer, load_config, background_news_monitor
+from news_analyzer import NewsAnalyzer, background_news_monitor, load_config
 
 
 async def example_basic_analysis():
@@ -48,7 +46,7 @@ async def example_basic_analysis():
         save_to_file=True
     )
     
-    print(f"\nResults:")
+    print("\nResults:")
     print(f"- Total articles processed: {results['total_articles_processed']}")
     print(f"- High relevance articles: {results['high_relevance_articles']}")
     print(f"- Saved to: {results['saved_file']}")
@@ -56,7 +54,7 @@ async def example_basic_analysis():
     # Show sentiment summary
     if 'sentiment_summary' in results:
         summary = results['sentiment_summary']
-        print(f"\nSentiment Analysis:")
+        print("\nSentiment Analysis:")
         print(f"- Average sentiment: {summary.get('average_sentiment', 0):.3f}")
         print(f"- Sentiment trend: {summary.get('sentiment_trend', 'Unknown')}")
 
@@ -87,7 +85,7 @@ async def example_financial_focus():
         save_to_file=True
     )
     
-    print(f"\nFinancial Analysis Results:")
+    print("\nFinancial Analysis Results:")
     print(f"- Articles processed: {results['total_articles_processed']}")
     print(f"- High relevance: {results['high_relevance_articles']}")
     print(f"- Sources: {results['sources']}")
@@ -96,7 +94,7 @@ async def example_financial_focus():
     if 'sentiment_summary' in results:
         ticker_analysis = results['sentiment_summary'].get('ticker_analysis', {})
         if ticker_analysis:
-            print(f"\nTop Ticker Analysis:")
+            print("\nTop Ticker Analysis:")
             most_mentioned = ticker_analysis.get('most_mentioned', {})
             if most_mentioned.get('ticker'):
                 print(f"- Most mentioned: {most_mentioned['ticker']} ({most_mentioned['mentions']} times)")
@@ -149,7 +147,7 @@ async def example_batch_analysis():
         print(f"- High relevance: {results['high_relevance_articles']}")
     
     # Summary
-    print(f"\n" + "=" * 40)
+    print("\n" + "=" * 40)
     print("BATCH ANALYSIS SUMMARY")
     print("=" * 40)
     
@@ -175,7 +173,7 @@ async def example_sentiment_analysis():
     analyzer = NewsAnalyzer(config)
     
     # Run analysis with focus on sentiment
-    results = await analyzer.run_analysis(
+    await analyzer.run_analysis(
         newsapi_keywords=['stock market', 'financial crisis', 'economic outlook'],
         finviz_limit=25,
         relevance_threshold=0.2,  # Lower threshold to capture sentiment
@@ -185,7 +183,7 @@ async def example_sentiment_analysis():
     # Get detailed market sentiment summary
     sentiment_summary = await analyzer.get_market_sentiment_summary(hours_back=24)
     
-    print(f"\nSentiment Analysis Results:")
+    print("\nSentiment Analysis Results:")
     print(f"- Total articles analyzed: {sentiment_summary.get('total_articles', 0)}")
     print(f"- Average sentiment: {sentiment_summary.get('average_sentiment', 0):.3f}")
     print(f"- Sentiment trend: {sentiment_summary.get('sentiment_trend', 'Unknown')}")
@@ -193,14 +191,14 @@ async def example_sentiment_analysis():
     # Show category breakdown
     categories = sentiment_summary.get('categories', {})
     if categories:
-        print(f"\nCategories:")
+        print("\nCategories:")
         for category, count in sorted(categories.items(), key=lambda x: x[1], reverse=True):
             print(f"- {category}: {count} articles")
     
     # Show ticker sentiment
     ticker_analysis = sentiment_summary.get('ticker_analysis', {})
     if ticker_analysis:
-        print(f"\nTicker Sentiment:")
+        print("\nTicker Sentiment:")
         
         most_mentioned = ticker_analysis.get('most_mentioned', {})
         if most_mentioned.get('ticker'):

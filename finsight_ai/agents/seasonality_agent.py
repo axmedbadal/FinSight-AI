@@ -1,9 +1,10 @@
 import logging
-import numpy as np
+from datetime import datetime, timezone
+from typing import Any
+
 import pandas as pd
-from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional, Any, Tuple
-from .base_agent import TradingAgent, AgentSignal, AgentSignalType
+
+from .base_agent import AgentSignal, AgentSignalType, TradingAgent
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ WEEKLY_SEASONAL_BIAS = {
 
 FUNDING_RESET_HOURS = [0, 8, 16]
 
-TOKEN_UNLOCK_CALENDAR: Dict[str, List[Dict]] = {
+TOKEN_UNLOCK_CALENDAR: dict[str, list[dict]] = {
     "SOLUSDT": [
         {"date": "2026-07-01", "amount": "1.2M", "notes": "Monthly SERUM unlock"},
     ],
@@ -45,14 +46,14 @@ TOKEN_UNLOCK_CALENDAR: Dict[str, List[Dict]] = {
 }
 
 
-def get_active_session(hour: int) -> Optional[str]:
+def get_active_session(hour: int) -> str | None:
     for name, (start, end) in SESSION_OVERLAPS.items():
         if start <= hour < end:
             return name
     return None
 
 
-def session_volatility_multiplier(session_name: Optional[str]) -> float:
+def session_volatility_multiplier(session_name: str | None) -> float:
     if session_name == "london_ny_overlap":
         return 1.4
     elif session_name in ("london_open", "ny_open"):
@@ -66,7 +67,7 @@ def session_volatility_multiplier(session_name: Optional[str]) -> float:
     return 1.0
 
 
-def funding_rate_cycle_adjustment(current_time: datetime, funding_rate: float) -> Tuple[float, float, Optional[str]]:
+def funding_rate_cycle_adjustment(current_time: datetime, funding_rate: float) -> tuple[float, float, str | None]:
     hour = current_time.hour
     nearest_reset = min(FUNDING_RESET_HOURS, key=lambda h: abs(h - hour))
     minutes_to_reset = abs((hour - nearest_reset) * 60 + current_time.minute)
@@ -74,7 +75,7 @@ def funding_rate_cycle_adjustment(current_time: datetime, funding_rate: float) -
 
     near_reset = minutes_to_reset <= 30
     funding_adjustment = 0.0
-    funding_note: Optional[str] = None
+    funding_note: str | None = None
 
     if abs(funding_rate) > 0.005:
         if funding_rate > 0.005:
@@ -89,7 +90,7 @@ def funding_rate_cycle_adjustment(current_time: datetime, funding_rate: float) -
     return funding_adjustment, reset_vol_boost, funding_note
 
 
-def token_unlock_adjustment(current_time: datetime, symbol: str) -> Tuple[float, Optional[str]]:
+def token_unlock_adjustment(current_time: datetime, symbol: str) -> tuple[float, str | None]:
     events = TOKEN_UNLOCK_CALENDAR.get(symbol, [])
     if not events:
         return 0.0, None
@@ -111,12 +112,12 @@ def token_unlock_adjustment(current_time: datetime, symbol: str) -> Tuple[float,
 
 def compute_seasonality(
     current_time: datetime,
-    weekly_bias: Dict[int, float],
+    weekly_bias: dict[int, float],
     price_trend: float = 0.0,
     volatility: float = 0.0,
     funding_rate: float = 0.0,
     symbol: str = "",
-) -> Tuple[str, float, Dict[str, Any]]:
+) -> tuple[str, float, dict[str, Any]]:
     hour = current_time.hour
     weekday = current_time.weekday()
     session = get_active_session(hour)
@@ -175,7 +176,7 @@ def compute_seasonality(
 
 
 class SeasonalityAgent(TradingAgent):
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         super().__init__(name="SeasonalityExpert", config=config)
         self.timezone = timezone.utc
 

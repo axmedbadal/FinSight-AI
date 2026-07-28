@@ -5,12 +5,12 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 
-import pytest
 import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from meta_labeler import MetaLabeler, FEATURE_NAMES, TrainingExample
+from meta_labeler import FEATURE_NAMES, MetaLabeler, TrainingExample
 
 
 class TestMetaLabelerFeatures:

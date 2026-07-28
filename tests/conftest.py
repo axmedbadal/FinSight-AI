@@ -4,27 +4,23 @@ Pytest Configuration and Fixtures for FinSight AI Testing Framework
 This module provides pytest fixtures and configuration for testing all FinSight AI modules.
 """
 
-import pytest
 import asyncio
-import tempfile
 import os
 import sys
+import tempfile
 from pathlib import Path
-from unittest.mock import Mock, patch, MagicMock
-from typing import AsyncGenerator, Generator
-import pandas as pd
+from unittest.mock import Mock, patch
+
 import numpy as np
+import pandas as pd
+import pytest
 
 # Add the parent directory to Python path to import FinSight modules
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 # Import our mock data generator
-from tests.mocks.mock_data_generator import (
-    MockDataGenerator, 
-    get_test_data_generator,
-    MarketCondition,
-    NewsType
-)
+from tests.mocks.mock_data_generator import MarketCondition, get_test_data_generator
+
 
 @pytest.fixture(scope="session")
 def event_loop():
@@ -244,8 +240,8 @@ async def async_news_analyzer():
 def performance_monitor():
     """Monitor performance metrics during tests"""
     import time
+
     import psutil
-    import threading
     
     class PerformanceMonitor:
         def __init__(self):

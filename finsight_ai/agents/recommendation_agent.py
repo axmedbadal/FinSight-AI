@@ -2,17 +2,48 @@
 Investment Recommendation Agent
 """
 
-from typing import Dict, Any, List
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from .base_agent import AgentSignal, AgentSignalType, TradingAgent
 
 
-class RecommendationAgent:
+class RecommendationAgent(TradingAgent):
     """Agent responsible for generating investment recommendations"""
 
-    def __init__(self):
-        self.name = "Recommendation Agent"
+    def __init__(self, config: dict | None = None):
+        super().__init__(name="RecommendationExpert", config=config)
         self.status = "initialized"
 
-    def recommend_investments(self, risk_profile: str, goals: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def _assess_market_health(self, features_df: pd.DataFrame) -> dict[str, Any]:
+        closes = features_df.get("close")
+        if closes is None or closes.empty or len(closes.dropna()) < 20:
+            return {"health": "unknown", "volatility_regime": "unknown", "drawdown": 0}
+
+        close_series = closes.dropna()
+        returns = close_series.pct_change().dropna()
+        volatility = float(returns.std() * np.sqrt(252))
+        drawdown = float((close_series / close_series.cummax() - 1).min())
+        recent_return = float((close_series.iloc[-1] / close_series.iloc[-min(20, len(close_series))] - 1))
+
+        if volatility < 0.3:
+            vol_regime = "low"
+        elif volatility < 0.6:
+            vol_regime = "moderate"
+        else:
+            vol_regime = "high"
+
+        return {
+            "volatility": round(volatility, 4),
+            "volatility_regime": vol_regime,
+            "max_drawdown": round(drawdown, 4),
+            "recent_return_20c": round(recent_return, 4),
+            "health": "good" if vol_regime in ("low", "moderate") and drawdown > -0.15 else "caution",
+        }
+
+    def recommend_investments(self, risk_profile: str, goals: dict[str, Any]) -> list[dict[str, Any]]:
         """Generate investment recommendations based on user profile"""
         profile_allocations = {
             'conservative': {'bonds': 0.60, 'stocks': 0.20, 'cash': 0.15, 'alternatives': 0.05},
@@ -39,7 +70,7 @@ class RecommendationAgent:
 
         return recommendations
 
-    def recommend_portfolio_rebalancing(self, current_portfolio: Dict[str, Any]) -> List[Dict[str, Any]]:
+    def recommend_portfolio_rebalancing(self, current_portfolio: dict[str, Any]) -> list[dict[str, Any]]:
         """Recommend portfolio rebalancing strategies"""
         if not current_portfolio:
             return [{"action": "No portfolio data available", "priority": "none"}]
@@ -86,3 +117,50 @@ class RecommendationAgent:
             'alternatives': "Diversification through REITs, commodities, or crypto (small allocation)"
         }
         return notes.get(asset_class, "")
+
+    def generate_signal(
+        self,
+        features_df: pd.DataFrame,
+        sentiment_score: float = 0.0,
+        market_regime: str = "UNKNOWN",
+        ml_score: float = 0.0,
+    ) -> AgentSignal:
+        symbol = features_df.get("symbol", [None]).iloc[0] if "symbol" in features_df.columns else "UNKNOWN"
+        if features_df is None or features_df.empty or 'close' not in features_df.columns:
+            return AgentSignal(
+                agent_name=self.name, symbol=symbol,
+                signal_type=AgentSignalType.NEUTRAL, confidence=0.0,
+                rationale="No data for market health assessment", metadata={},
+            )
+
+        health = self._assess_market_health(features_df)
+        vol_regime = health["volatility_regime"]
+        drawdown = health["max_drawdown"]
+        recent_return = health["recent_return_20c"]
+
+        if vol_regime == "high":
+            signal_type = AgentSignalType.NEUTRAL
+            confidence = 0.0
+            rationale = f"Risk-off: high volatility ({health['volatility']:.2f})"
+        elif drawdown < -0.20:
+            signal_type = AgentSignalType.BUY
+            confidence = min(abs(drawdown) * 2.0, 0.75)
+            rationale = f"Contrarian BUY: deep drawdown ({drawdown:.2%})"
+        elif vol_regime == "low" and recent_return > 0.02:
+            signal_type = AgentSignalType.BUY
+            confidence = min(recent_return * 5.0, 0.6)
+            rationale = f"Favorable: low vol ({health['volatility']:.2f}) + positive return"
+        elif vol_regime == "low" and recent_return < -0.02:
+            signal_type = AgentSignalType.SELL
+            confidence = min(abs(recent_return) * 3.0, 0.55)
+            rationale = f"Caution: low vol but negative return ({recent_return:.2%})"
+        else:
+            signal_type = AgentSignalType.NEUTRAL
+            confidence = 0.0
+            rationale = "No actionable recommendation"
+
+        return AgentSignal(
+            agent_name=self.name, symbol=symbol,
+            signal_type=signal_type, confidence=round(confidence, 4),
+            rationale=rationale, metadata=health,
+        )

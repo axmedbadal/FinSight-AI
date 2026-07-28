@@ -3,13 +3,13 @@
 import json
 import os
 import tempfile
-import pytest
 from dataclasses import dataclass
+
 from pair_report_generator import (
-    compute_pair_metrics,
-    aggregate_pair_metrics,
-    generate_pair_report,
     PairMetrics,
+    aggregate_pair_metrics,
+    compute_pair_metrics,
+    generate_pair_report,
 )
 
 
@@ -28,7 +28,6 @@ class FakePerfMetrics:
 
 
 import pandas as pd
-import numpy as np
 
 
 class TestComputePairMetrics:

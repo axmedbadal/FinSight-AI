@@ -5,10 +5,12 @@ This script validates all components of the feature_engineer.py module
 to ensure proper functionality and performance.
 """
 
-import numpy as np
-import pandas as pd
-from feature_engineer import FeatureEngineer, TechnicalIndicators, create_sample_data
 import warnings
+
+import numpy as np
+
+from feature_engineer import FeatureEngineer, TechnicalIndicators, create_sample_data
+
 warnings.filterwarnings('ignore')
 
 def test_technical_indicators():

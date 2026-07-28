@@ -3,9 +3,10 @@
 Demo script to test the main.py entry point
 """
 
+import json
 import subprocess
 import sys
-import json
+
 
 def create_demo_config():
     """Create a demo configuration file"""
@@ -46,7 +47,7 @@ def create_demo_config():
 def test_main_help():
     """Test the help functionality"""
     print("Testing help command...")
-    result = subprocess.run([sys.executable, 'main.py', '--help'], 
+    subprocess.run([sys.executable, 'main.py', '--help'], 
                           capture_output=True, text=True)
     print("✓ Help command works")
     return True

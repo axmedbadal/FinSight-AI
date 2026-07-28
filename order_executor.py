@@ -9,13 +9,13 @@ Sizing uses fractional Kelly (0.5) with max 0.5% risk; halved if trailing WR < 6
 """
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
-REGIME_MULTIPLIERS: Dict[str, float] = {
+REGIME_MULTIPLIERS: dict[str, float] = {
     "TRENDING_UP": 2.5,
     "TRENDING_DOWN": 2.5,
     "SIDEWAYS": 1.5,
@@ -80,7 +80,7 @@ class OrderExecutor:
         default_quantity: float = 0.1,
         slippage_pct: float = 0.0005,
         commission_pct: float = 0.001,
-        regime_multipliers: Optional[Dict[str, float]] = None,
+        regime_multipliers: dict[str, float] | None = None,
         max_risk_per_trade: float = 0.005,
         kelly_fraction: float = 0.5,
         signal_validator: Any = None,
@@ -94,7 +94,7 @@ class OrderExecutor:
         self._regime_multipliers = regime_multipliers or dict(REGIME_MULTIPLIERS)
         self._max_risk = max_risk_per_trade
         self._kelly_frac = kelly_fraction
-        self._trailing_trades: List[TradeRecord] = []
+        self._trailing_trades: list[TradeRecord] = []
         self._stats: ExecStats = ExecStats()
         self._validator = signal_validator
         self._slippage_model = slippage_model
@@ -107,7 +107,7 @@ class OrderExecutor:
         self._stats = ExecStats()
         self._trailing_trades.clear()
 
-    def _trailing_win_rate(self, n: int = 30) -> Optional[float]:
+    def _trailing_win_rate(self, n: int = 30) -> float | None:
         recent = self._trailing_trades[-n:]
         if len(recent) < 10:
             return None
@@ -135,7 +135,7 @@ class OrderExecutor:
         regime: str = "UNKNOWN",
         equity: float = 100000.0,
         reason: str = "",
-    ) -> Optional[OrderResult]:
+    ) -> OrderResult | None:
         if direction not in ("BUY", "SELL"):
             return None
 
@@ -186,7 +186,7 @@ class OrderExecutor:
             scaled = self._risk.get_scaled_position_pct(symbol)
             quantity *= max(scaled, 0.01)
 
-        order_request = OrderRequest(
+        OrderRequest(
             symbol=symbol, side=direction, order_type="MARKET",
             quantity=quantity, price=price_with_slippage,
             stop_loss=stop_loss, take_profit=take_profit,
@@ -242,7 +242,7 @@ class OrderExecutor:
         ))
         self._trailing_trades = self._trailing_trades[-50:]
 
-    def execute_council_signal(self, signal: Any, market_price: float, atr_value: float = 0.0, regime: str = "UNKNOWN", equity: float = 100000.0, timeframe: str = "15m") -> Optional[OrderResult]:
+    def execute_council_signal(self, signal: Any, market_price: float, atr_value: float = 0.0, regime: str = "UNKNOWN", equity: float = 100000.0, timeframe: str = "15m") -> OrderResult | None:
         if signal is None:
             return None
         sym = getattr(signal, "symbol", "")
@@ -266,7 +266,7 @@ class OrderExecutor:
 
                 agent_votes = []
                 committee_votes = getattr(signal, "committee_votes", {})
-                for committee, vote_data in committee_votes.items():
+                for vote_data in committee_votes.values():
                     if isinstance(vote_data, dict):
                         for agent_name, agent_info in vote_data.items():
                             if isinstance(agent_info, dict):

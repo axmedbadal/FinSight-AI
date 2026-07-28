@@ -10,10 +10,12 @@ Author: FinSight AI
 Date: 2026-05-17
 """
 
+from typing import Any
+
 import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
-from typing import Dict, List, Tuple, Optional, Any
+
 
 class PortfolioOptimizer:
     """
@@ -23,7 +25,7 @@ class PortfolioOptimizer:
     def __init__(self, risk_free_rate: float = 0.02):
         self.risk_free_rate = risk_free_rate
         
-    def calculate_metrics(self, weights: np.array, returns: pd.DataFrame) -> Tuple[float, float, float]:
+    def calculate_metrics(self, weights: np.array, returns: pd.DataFrame) -> tuple[float, float, float]:
         """
         Calculate portfolio return, volatility, and Sharpe ratio.
         """
@@ -32,7 +34,7 @@ class PortfolioOptimizer:
         sharpe = (port_return - self.risk_free_rate) / port_vol if port_vol != 0 else 0
         return port_return, port_vol, sharpe
 
-    def get_efficient_frontier(self, returns: pd.DataFrame, num_portfolios: int = 100) -> List[Dict[str, float]]:
+    def get_efficient_frontier(self, returns: pd.DataFrame, num_portfolios: int = 100) -> list[dict[str, float]]:
         """
         Generate points for the Efficient Frontier visualization.
         """
@@ -53,7 +55,7 @@ class PortfolioOptimizer:
             
         return results
 
-    def optimize_sharpe(self, returns: pd.DataFrame) -> Dict[str, Any]:
+    def optimize_sharpe(self, returns: pd.DataFrame) -> dict[str, Any]:
         """
         Find the Tangency Portfolio (Maximum Sharpe Ratio).
         """
@@ -80,7 +82,7 @@ class PortfolioOptimizer:
             'sharpe': sharpe
         }
 
-    def optimize_min_volatility(self, returns: pd.DataFrame) -> Dict[str, Any]:
+    def optimize_min_volatility(self, returns: pd.DataFrame) -> dict[str, Any]:
         """
         Find the Minimum Variance Portfolio.
         """

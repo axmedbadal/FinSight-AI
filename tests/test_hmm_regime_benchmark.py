@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from hmm_regime_benchmark import HMMRegimeBenchmark, BenchmarkResult
+from hmm_regime_benchmark import BenchmarkResult, HMMRegimeBenchmark
 
 
 def _make_ohlcv(n=200):

@@ -1,12 +1,12 @@
 """Tests for circuit_breakers.py — Circuit breaker system."""
 
+from datetime import datetime
+
 import pytest
-from datetime import datetime, timedelta
 
 from circuit_breakers import (
-    CircuitBreaker,
     BreakerStatus,
-    HaltRecord,
+    CircuitBreaker,
 )
 from config_schema import CircuitBreakerConfig
 
@@ -66,7 +66,6 @@ class TestCircuitBreaker:
             cb.record_trade("XLMUSDT", 0.01, datetime.utcnow())
         # 15 wins out of 30 = 50% — below 55% threshold, so halted
         # Let me use a more clear-cut case
-        pass
 
     def test_atr_spike_halt(self, cb):
         """ATR spike exceeding std dev threshold should halt."""

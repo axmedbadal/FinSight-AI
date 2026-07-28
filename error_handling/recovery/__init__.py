@@ -3,17 +3,22 @@ Agent failure recovery mechanisms and strategies.
 Provides automated recovery for agent-based systems.
 """
 
-import time
-import random
 import logging
-from typing import Any, Callable, Dict, List, Optional, Type, Union
+import random
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from ..exceptions import (
-    AgentError, AgentNotFoundError, AgentInitializationError, 
-    AgentExecutionError, FinSightError
-)
+from typing import Any, Dict, List, Optional, Type, Union
+
 from .. import get_global_handler
+from ..exceptions import (
+    AgentError,
+    AgentExecutionError,
+    AgentInitializationError,
+    AgentNotFoundError,
+    FinSightError,
+)
 
 
 @dataclass
@@ -23,7 +28,7 @@ class AgentState:
     status: str  # 'healthy', 'degraded', 'failed', 'recovering'
     last_health_check: datetime
     failure_count: int
-    last_failure_time: Optional[datetime] = None
+    last_failure_time: datetime | None = None
     recovery_attempts: int = 0
     max_recovery_attempts: int = 5
     circuit_breaker_open: bool = False
@@ -42,10 +47,10 @@ class RecoveryAction:
 class AgentRecoveryManager:
     """Manages agent failure detection and recovery."""
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         self.config = config or self._default_config()
         self.logger = logging.getLogger('agent_recovery')
-        self.agent_states: Dict[str, AgentState] = {}
+        self.agent_states: dict[str, AgentState] = {}
         self.recovery_strategies = {}
         self.health_check_interval = self.config.get('health_check_interval', 30)
         self.failure_threshold = self.config.get('failure_threshold', 3)
@@ -53,7 +58,7 @@ class AgentRecoveryManager:
         
         self._register_default_strategies()
     
-    def _default_config(self) -> Dict:
+    def _default_config(self) -> dict:
         """Default configuration for agent recovery."""
         return {
             'health_check_interval': 30,  # seconds
@@ -77,12 +82,12 @@ class AgentRecoveryManager:
             AgentExecutionError, self._handle_execution_failure
         )
     
-    def register_recovery_strategy(self, error_type: Type[AgentError], strategy: Callable):
+    def register_recovery_strategy(self, error_type: type[AgentError], strategy: Callable):
         """Register a recovery strategy for a specific error type."""
         self.recovery_strategies[error_type] = strategy
     
     def register_agent(self, agent_id: str, agent_instance: Any, 
-                      health_check_func: Optional[Callable] = None):
+                      health_check_func: Callable | None = None):
         """Register an agent for monitoring and recovery."""
         self.agent_states[agent_id] = AgentState(
             agent_id=agent_id,
@@ -106,7 +111,7 @@ class AgentRecoveryManager:
         self._health_check_functions[agent_id] = health_check_func
     
     def handle_agent_failure(self, agent_id: str, error: AgentError, 
-                           context: Optional[Dict] = None) -> bool:
+                           context: dict | None = None) -> bool:
         """Handle agent failure and attempt recovery."""
         if agent_id not in self.agent_states:
             self.logger.error(f"Agent {agent_id} not registered")
@@ -144,13 +149,10 @@ class AgentRecoveryManager:
             return False
         
         # Check circuit breaker
-        if self.config.get('enable_circuit_breaker', True) and agent_state.circuit_breaker_open:
-            return False
-        
-        return True
+        return not (self.config.get('enable_circuit_breaker', True) and agent_state.circuit_breaker_open)
     
     def _attempt_recovery(self, agent_id: str, error: AgentError, 
-                         context: Optional[Dict] = None) -> bool:
+                         context: dict | None = None) -> bool:
         """Attempt to recover an agent."""
         agent_state = self.agent_states[agent_id]
         agent_state.status = 'recovering'
@@ -185,7 +187,7 @@ class AgentRecoveryManager:
             return False
     
     def _default_recovery_strategy(self, agent_id: str, error: AgentError, 
-                                  context: Optional[Dict] = None) -> bool:
+                                  context: dict | None = None) -> bool:
         """Default recovery strategy - restart agent."""
         self.logger.info(f"Applying default recovery strategy for {agent_id}")
         
@@ -193,13 +195,10 @@ class AgentRecoveryManager:
         time.sleep(1)  # Simulate restart time
         
         # Check if agent is healthy after restart
-        if self._is_agent_healthy(agent_id):
-            return True
-        
-        return False
+        return bool(self._is_agent_healthy(agent_id))
     
     def _handle_agent_not_found(self, agent_id: str, error: AgentNotFoundError, 
-                               context: Optional[Dict] = None) -> bool:
+                               context: dict | None = None) -> bool:
         """Handle agent not found error."""
         self.logger.warning(f"Agent {agent_id} not found, attempting to recreate")
         
@@ -212,7 +211,7 @@ class AgentRecoveryManager:
         return True  # Assume success for simulation
     
     def _handle_initialization_failure(self, agent_id: str, error: AgentInitializationError, 
-                                      context: Optional[Dict] = None) -> bool:
+                                      context: dict | None = None) -> bool:
         """Handle agent initialization failure."""
         self.logger.warning(f"Agent {agent_id} initialization failed, retrying")
         
@@ -228,7 +227,7 @@ class AgentRecoveryManager:
         return True  # Assume success for simulation
     
     def _handle_execution_failure(self, agent_id: str, error: AgentExecutionError, 
-                                 context: Optional[Dict] = None) -> bool:
+                                 context: dict | None = None) -> bool:
         """Handle agent execution failure."""
         self.logger.warning(f"Agent {agent_id} execution failed, checking health")
         
@@ -264,7 +263,7 @@ class AgentRecoveryManager:
         # Default: assume healthy
         return True
     
-    def get_agent_status(self, agent_id: str) -> Optional[Dict]:
+    def get_agent_status(self, agent_id: str) -> dict | None:
         """Get the current status of an agent."""
         if agent_id not in self.agent_states:
             return None
@@ -279,7 +278,7 @@ class AgentRecoveryManager:
             'circuit_breaker_open': agent_state.circuit_breaker_open
         }
     
-    def get_all_agent_status(self) -> Dict[str, Dict]:
+    def get_all_agent_status(self) -> dict[str, dict]:
         """Get status of all registered agents."""
         return {agent_id: self.get_agent_status(agent_id) for agent_id in self.agent_states}
     
@@ -312,14 +311,14 @@ class AgentRecoveryManager:
 class FallbackAgentManager:
     """Manages fallback agents when primary agents fail."""
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         self.config = config or {}
         self.logger = logging.getLogger('fallback_agents')
-        self.agent_pools: Dict[str, List[Any]] = {}  # component -> list of agents
-        self.active_fallbacks: Dict[str, Any] = {}
+        self.agent_pools: dict[str, list[Any]] = {}  # component -> list of agents
+        self.active_fallbacks: dict[str, Any] = {}
     
-    def register_agent_pool(self, component: str, agents: List[Any], 
-                           priority_order: Optional[List[int]] = None):
+    def register_agent_pool(self, component: str, agents: list[Any], 
+                           priority_order: list[int] | None = None):
         """Register a pool of fallback agents for a component."""
         self.agent_pools[component] = {
             'agents': agents,
@@ -328,7 +327,7 @@ class FallbackAgentManager:
         }
         self.logger.info(f"Registered agent pool for {component} with {len(agents)} agents")
     
-    def get_fallback_agent(self, component: str) -> Optional[Any]:
+    def get_fallback_agent(self, component: str) -> Any | None:
         """Get a fallback agent for a component."""
         if component not in self.agent_pools:
             self.logger.warning(f"No fallback agents registered for {component}")
@@ -368,9 +367,9 @@ class RecoveryOrchestrator:
         self.logger = logging.getLogger('recovery_orchestrator')
         self.agent_recovery = AgentRecoveryManager()
         self.fallback_manager = FallbackAgentManager()
-        self.recovery_log: List[Dict] = []
+        self.recovery_log: list[dict] = []
     
-    def execute_recovery_workflow(self, error: FinSightError, context: Optional[Dict] = None) -> bool:
+    def execute_recovery_workflow(self, error: FinSightError, context: dict | None = None) -> bool:
         """Execute a comprehensive recovery workflow."""
         workflow_start = datetime.now()
         recovery_actions = []
@@ -413,7 +412,7 @@ class RecoveryOrchestrator:
             self._log_recovery_attempt(workflow_start, error, recovery_actions, False)
             return False
     
-    def _identify_affected_components(self, error: FinSightError, context: Optional[Dict] = None) -> List[str]:
+    def _identify_affected_components(self, error: FinSightError, context: dict | None = None) -> list[str]:
         """Identify which components are affected by the error."""
         components = []
         
@@ -428,13 +427,13 @@ class RecoveryOrchestrator:
         # Add more identification logic based on error type and context
         return components
     
-    def _attempt_agent_recovery(self, component: str, error: FinSightError, context: Optional[Dict] = None) -> bool:
+    def _attempt_agent_recovery(self, component: str, error: FinSightError, context: dict | None = None) -> bool:
         """Attempt to recover an agent component."""
         if isinstance(error, AgentError):
             return self.agent_recovery.handle_agent_failure(component, error, context)
         return False
     
-    def _validate_recovery(self, components: List[str], actions: List[Dict]) -> bool:
+    def _validate_recovery(self, components: list[str], actions: list[dict]) -> bool:
         """Validate that recovery was successful."""
         # Check if all critical components are operational
         for component in components:
@@ -446,7 +445,7 @@ class RecoveryOrchestrator:
         return True
     
     def _log_recovery_attempt(self, start_time: datetime, error: FinSightError, 
-                             actions: List[Dict], success: bool):
+                             actions: list[dict], success: bool):
         """Log the recovery attempt for analysis."""
         self.recovery_log.append({
             'timestamp': start_time.isoformat(),
@@ -459,7 +458,7 @@ class RecoveryOrchestrator:
 
 
 # Factory functions
-def create_agent_recovery_system(config: Optional[Dict] = None) -> AgentRecoveryManager:
+def create_agent_recovery_system(config: dict | None = None) -> AgentRecoveryManager:
     """Create a configured agent recovery system."""
     return AgentRecoveryManager(config)
 

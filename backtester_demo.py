@@ -13,17 +13,22 @@ Requirements:
     - yfinance (for real market data)
 """
 
-import pandas as pd
+import logging
+import warnings
+from datetime import datetime, timedelta
+
 import numpy as np
 import yfinance as yf
+
 from backtester import (
-    Backtester, BacktestConfig, ReportGenerator,
-    SMAStrategy, RSIStrategy, MACDStrategy,
-    create_sample_data
+    BacktestConfig,
+    Backtester,
+    MACDStrategy,
+    ReportGenerator,
+    RSIStrategy,
+    SMAStrategy,
+    create_sample_data,
 )
-import logging
-from datetime import datetime, timedelta
-import warnings
 
 # Suppress warnings
 warnings.filterwarnings('ignore')
@@ -283,7 +288,7 @@ def demo_stress_testing():
     base_result = backtester.run_backtest(data, strategy)
     base_return = base_result['performance_metrics'].total_return
     
-    print(f"\\nScenario Analysis:")
+    print("\\nScenario Analysis:")
     print(f"Baseline return: {base_return:.2%}")
     
     for scenario_name, metrics in stress_results.items():
@@ -313,7 +318,7 @@ def demo_comprehensive_report():
         print(f"Generating report for {strategy.name}...")
         
         # Run backtest
-        result = backtester.run_backtest(data, strategy)
+        backtester.run_backtest(data, strategy)
         
         # Generate comprehensive report
         additional_data = {
@@ -348,7 +353,7 @@ def main():
         print("\\n" + "=" * 60)
         print("ALL DEMONSTRATIONS COMPLETED SUCCESSFULLY!")
         print("=" * 60)
-        print(f"Check output/reports/ for generated reports and charts")
+        print("Check output/reports/ for generated reports and charts")
         
     except Exception as e:
         print(f"\\nError during demonstration: {e}")

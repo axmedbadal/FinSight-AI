@@ -3,16 +3,18 @@ Resource management and monitoring system.
 Provides comprehensive monitoring for memory, CPU, GPU, and other system resources.
 """
 
+import gc
 import logging
-import psutil
-import time
 import threading
-from typing import Dict, List, Optional, Callable, Any
+import time
+from collections import defaultdict, deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from collections import deque, defaultdict
 from enum import Enum
-import gc
+from typing import Any
+
+import psutil
 
 # Optional GPU monitoring (will be imported conditionally)
 try:
@@ -53,7 +55,7 @@ class ResourceMetrics:
     available: float
     threshold_warning: float = 80.0
     threshold_critical: float = 95.0
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -66,13 +68,13 @@ class MemoryLeakDetection:
     baseline_memory: float
     current_memory: float
     duration_minutes: float
-    recommendations: List[str]
+    recommendations: list[str]
 
 
 class SystemResourceMonitor:
     """Comprehensive system resource monitoring."""
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         self.config = config or self._default_config()
         self.logger = logging.getLogger('resource_monitor')
         
@@ -82,31 +84,31 @@ class SystemResourceMonitor:
         self.memory_leak_detection_enabled = self.config.get('memory_leak_detection', True)
         
         # Resource history
-        self.resource_history: Dict[ResourceType, deque] = defaultdict(
+        self.resource_history: dict[ResourceType, deque] = defaultdict(
             lambda: deque(maxlen=self.history_size)
         )
         
         # Alert callbacks
-        self.alert_callbacks: List[Callable] = []
+        self.alert_callbacks: list[Callable] = []
         
         # Memory leak detection
-        self.memory_baselines: Dict[int, float] = {}
-        self.memory_baseline_time: Dict[int, datetime] = {}
-        self.process_memory_history: Dict[int, deque] = defaultdict(
+        self.memory_baselines: dict[int, float] = {}
+        self.memory_baseline_time: dict[int, datetime] = {}
+        self.process_memory_history: dict[int, deque] = defaultdict(
             lambda: deque(maxlen=144)  # 24 hours at 10-second intervals
         )
         
         # Monitoring control
         self.monitoring_active = False
-        self.monitoring_thread: Optional[threading.Thread] = None
+        self.monitoring_thread: threading.Thread | None = None
         
         # Auto-recovery settings
         self.auto_recovery_enabled = self.config.get('auto_recovery', True)
-        self.recovery_actions: Dict[ResourceType, Callable] = {}
+        self.recovery_actions: dict[ResourceType, Callable] = {}
         
         self._register_default_recovery_actions()
     
-    def _default_config(self) -> Dict:
+    def _default_config(self) -> dict:
         """Default configuration for resource monitor."""
         return {
             'monitoring_interval': 10,  # seconds
@@ -406,7 +408,7 @@ class SystemResourceMonitor:
     
     def _auto_recover_if_needed(self):
         """Attempt automatic recovery for resource issues."""
-        current_time = datetime.now()
+        datetime.now()
         
         for resource_type, history in self.resource_history.items():
             if not history:
@@ -437,8 +439,7 @@ class SystemResourceMonitor:
             sys.clear_cache()
         
         # Clear module caches
-        import importlib
-        modules_to_clear = [name for name in sys.modules.keys() if name.startswith('temp_')]
+        modules_to_clear = [name for name in sys.modules if name.startswith('temp_')]
         for module_name in modules_to_clear:
             if module_name in sys.modules:
                 del sys.modules[module_name]
@@ -514,7 +515,7 @@ class SystemResourceMonitor:
         """Clean up old monitoring data."""
         cutoff_time = datetime.now() - timedelta(days=1)
         
-        for resource_type, history in self.resource_history.items():
+        for history in self.resource_history.values():
             # Remove old entries
             while history and history[0].timestamp < cutoff_time:
                 history.popleft()
@@ -535,7 +536,7 @@ class SystemResourceMonitor:
             self.memory_baseline_time.pop(pid, None)
             self.process_memory_history.pop(pid, None)
     
-    def get_current_metrics(self) -> Dict[ResourceType, ResourceMetrics]:
+    def get_current_metrics(self) -> dict[ResourceType, ResourceMetrics]:
         """Get current resource metrics."""
         current_metrics = {}
         
@@ -546,7 +547,7 @@ class SystemResourceMonitor:
         return current_metrics
     
     def get_resource_history(self, resource_type: ResourceType, 
-                           duration_minutes: int = 60) -> List[ResourceMetrics]:
+                           duration_minutes: int = 60) -> list[ResourceMetrics]:
         """Get resource usage history for a specific time duration."""
         if resource_type not in self.resource_history:
             return []
@@ -558,7 +559,7 @@ class SystemResourceMonitor:
             if metric.timestamp >= cutoff_time
         ]
     
-    def get_resource_status_summary(self) -> Dict[str, Any]:
+    def get_resource_status_summary(self) -> dict[str, Any]:
         """Get comprehensive resource status summary."""
         current_metrics = self.get_current_metrics()
         
@@ -612,7 +613,7 @@ class SystemResourceMonitor:
 class ResourceExhaustionHandler:
     """Handles resource exhaustion scenarios."""
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         self.config = config or self._default_config()
         self.logger = logging.getLogger('resource_exhaustion_handler')
         self.monitor = SystemResourceMonitor(config.get('monitor_config'))
@@ -628,7 +629,7 @@ class ResourceExhaustionHandler:
         # Start monitoring
         self.monitor.start_monitoring()
     
-    def _default_config(self) -> Dict:
+    def _default_config(self) -> dict:
         """Default configuration for resource exhaustion handler."""
         return {
             'monitor_config': {
@@ -701,8 +702,8 @@ class ResourceExhaustionHandler:
     
     def _clear_caches(self):
         """Clear various system caches."""
-        import sys
         import importlib
+        import sys
         
         # Clear import cache
         importlib.invalidate_caches()
@@ -712,7 +713,7 @@ class ResourceExhaustionHandler:
             sys.clear_cache()
         
         # Clear module caches for temporary modules
-        temp_modules = [name for name in sys.modules.keys() if name.startswith('temp_')]
+        temp_modules = [name for name in sys.modules if name.startswith('temp_')]
         for module_name in temp_modules:
             if module_name in sys.modules:
                 del sys.modules[module_name]
@@ -727,10 +728,9 @@ class ResourceExhaustionHandler:
             
             # Try to minimize memory footprint
             if hasattr(current_process, 'memory_info'):
-                memory_info = current_process.memory_info()
+                current_process.memory_info()
                 # This is more of an informational action - actual working set
                 # reduction would require system-level operations
-                pass
                 
         except Exception as e:
             self.logger.warning(f"Failed to reduce working set: {e}")
@@ -883,6 +883,6 @@ class ResourceExhaustionHandler:
 
 
 # Factory function
-def create_resource_monitor(config: Optional[Dict] = None) -> SystemResourceMonitor:
+def create_resource_monitor(config: dict | None = None) -> SystemResourceMonitor:
     """Create a configured system resource monitor."""
     return SystemResourceMonitor(config)

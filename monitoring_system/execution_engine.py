@@ -472,7 +472,9 @@ class PaperTradingEngine:
         cursor = conn.cursor()
         
         try:
-            # Get equity history (last 2000 points to prevent unbounded memory)
+            cursor.execute("SELECT COUNT(*) FROM paper_positions WHERE status='OPEN'")
+            open_positions = cursor.fetchone()[0]
+
             cursor.execute("""
                 SELECT total_equity, timestamp FROM (
                     SELECT total_equity, timestamp FROM paper_equity_history
@@ -486,7 +488,8 @@ class PaperTradingEngine:
                     'total_return': 0,
                     'sharpe_ratio': 0,
                     'max_drawdown': 0,
-                    'equity_curve': []
+                    'equity_curve': [],
+                    'open_positions': open_positions
                 }
             
             equity_curve = [row['total_equity'] for row in equity_rows]
@@ -511,6 +514,7 @@ class PaperTradingEngine:
                 'sharpe_ratio': float(sharpe),
                 'max_drawdown': float(max_drawdown),
                 'current_equity': current_equity,
+                'open_positions': open_positions,
                 'equity_curve': [
                     {'time': row['timestamp'], 'value': row['total_equity']} 
                     for row in equity_rows

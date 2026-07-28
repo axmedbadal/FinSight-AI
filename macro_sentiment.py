@@ -15,9 +15,8 @@ Date: 2026-05-17
 import json
 import logging
 import os
-import time
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from datetime import datetime, timezone
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +34,9 @@ class MacroSentimentTracker:
         self.logger = logging.getLogger('macro_sentiment')
         self._api_key = fred_api_key or os.environ.get("FRED_API_KEY", "")
         self._cache_dir = cache_dir
-        self._cache: Dict[str, Dict] = {}
+        self._cache: dict[str, dict] = {}
         self._status = "DEGRADED"
-        self._last_update: Optional[datetime] = None
+        self._last_update: datetime | None = None
         os.makedirs(cache_dir, exist_ok=True)
         self._load_cache()
 
@@ -71,7 +70,7 @@ class MacroSentimentTracker:
         except Exception as e:
             self.logger.debug("Failed to save macro cache: %s", e)
 
-    def _fetch_fred_series(self, series_id: str) -> Optional[float]:
+    def _fetch_fred_series(self, series_id: str) -> float | None:
         """Fetch a series from FRED API."""
         if not self._api_key:
             return None
@@ -110,7 +109,7 @@ class MacroSentimentTracker:
             return val
         return self._cache.get("cpi", 3.4)
 
-    def update(self) -> Dict[str, Any]:
+    def update(self) -> dict[str, Any]:
         """Fetch fresh data and update status."""
         fed_rate = self.fetch_fed_rates()
         cpi = self.fetch_cpi_data()
@@ -151,7 +150,7 @@ class MacroSentimentTracker:
 
         return max(-1.0, min(1.0, score))
 
-    def get_summary(self) -> Dict:
+    def get_summary(self) -> dict:
         """Get full macro summary."""
         if not self._last_update:
             self.update()
@@ -164,7 +163,7 @@ class MacroSentimentTracker:
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         """Get feed status for dashboard."""
         return {
             "status": self._status,

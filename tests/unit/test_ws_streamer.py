@@ -1,16 +1,14 @@
 """Tests for ws_streamer.py — Binance WebSocket streaming."""
 
-import json
 import time
-from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from ws_streamer import (
     BinanceWSStreamer,
-    build_stream_name,
     build_multi_stream_url,
+    build_stream_name,
     normalize_symbol,
     ohlcv_from_kline,
 )

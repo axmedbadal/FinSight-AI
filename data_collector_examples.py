@@ -8,13 +8,13 @@ for collecting financial market data.
 
 import asyncio
 import sys
-import os
 from pathlib import Path
 
 # Add workspace to path
 sys.path.insert(0, '/workspace')
 
 from data_collector import DataCollector
+
 
 async def example_crypto_collection():
     """Example: Collect cryptocurrency data"""
@@ -43,7 +43,7 @@ async def example_crypto_collection():
             print(f"  - {Path(file).name}")
     
     except Exception as e:
-        print(f"✗ Collection failed: {str(e)}")
+        print(f"✗ Collection failed: {e!s}")
     
     finally:
         await collector.cleanup()
@@ -81,7 +81,7 @@ async def example_stock_collection():
             print(f"  - {Path(file).name}")
     
     except Exception as e:
-        print(f"✗ Collection failed: {str(e)}")
+        print(f"✗ Collection failed: {e!s}")
     
     finally:
         await collector.cleanup()
@@ -108,7 +108,7 @@ async def example_forex_collection():
             print(f"  - {Path(file).name}")
     
     except Exception as e:
-        print(f"✗ Collection failed: {str(e)}")
+        print(f"✗ Collection failed: {e!s}")
     
     finally:
         await collector.cleanup()
@@ -134,7 +134,7 @@ async def example_economic_indicators():
         print("\nNote: Economic indicators require API key for full functionality")
     
     except Exception as e:
-        print(f"✗ Collection failed: {str(e)}")
+        print(f"✗ Collection failed: {e!s}")
     
     finally:
         await collector.cleanup()
@@ -154,8 +154,8 @@ async def example_comprehensive_collection():
         
         results = await collector.collect_all_data()
         
-        print(f"\n✓ Comprehensive collection completed!")
-        print(f"Results summary:")
+        print("\n✓ Comprehensive collection completed!")
+        print("Results summary:")
         total_files = 0
         for data_type, files in results.items():
             count = len(files)
@@ -163,10 +163,10 @@ async def example_comprehensive_collection():
             print(f"  - {data_type.capitalize()}: {count} files")
         
         print(f"\nTotal files saved: {total_files}")
-        print(f"Data saved to: /workspace/data/raw/")
+        print("Data saved to: /workspace/data/raw/")
     
     except Exception as e:
-        print(f"✗ Comprehensive collection failed: {str(e)}")
+        print(f"✗ Comprehensive collection failed: {e!s}")
     
     finally:
         await collector.cleanup()
@@ -208,12 +208,12 @@ async def example_custom_usage():
             periods=custom_periods
         )
         
-        print(f"\n✓ Custom collection completed!")
+        print("\n✓ Custom collection completed!")
         print(f"Crypto files: {len(crypto_files)}")
         print(f"Stock files: {len(stock_files)}")
     
     except Exception as e:
-        print(f"✗ Custom collection failed: {str(e)}")
+        print(f"✗ Custom collection failed: {e!s}")
     
     finally:
         await collector.cleanup()
@@ -257,7 +257,7 @@ async def main():
             print(f"\n⚠ Example '{name}' interrupted by user")
             break
         except Exception as e:
-            print(f"✗ Example '{name}' failed: {str(e)}")
+            print(f"✗ Example '{name}' failed: {e!s}")
             continue
     
     print("\n" + "="*60)

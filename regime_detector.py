@@ -11,15 +11,15 @@ Author: FinSight AI
 Date: 2026-05-17
 """
 
-import numpy as np
-import pandas as pd
 import logging
 import pickle
-from pathlib import Path
-from typing import Dict, List, Tuple, Optional, Any, Union
-from enum import Enum
-from datetime import datetime
 import warnings
+from datetime import datetime
+from enum import Enum
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
 # Suppress HMM warnings
@@ -45,7 +45,7 @@ class RegimeDetector:
     
     def __init__(self, 
                  n_states: int = 4, 
-                 model_path: Optional[str] = "models/regime_hmm.pkl",
+                 model_path: str | None = "models/regime_hmm.pkl",
                  data_dir: str = "data"):
         """
         Initialize the regime detector.
@@ -180,9 +180,8 @@ class RegimeDetector:
         """
         Interpret HMM states based on their mean returns and volatility.
         """
-        states = self.model.predict(X)
+        self.model.predict(X)
         means = self.model.means_
-        covars = self.model.covars_
         
         # Calculate average volatility for each state (diagonal elements of covariance matrix)
         # For covariance_type="full", covars has shape (n_components, n_features, n_features)
@@ -254,7 +253,7 @@ class RegimeDetector:
             self.logger.error(f"Error detecting regime: {e}")
             return MarketRegime.UNKNOWN
 
-    def get_regime_probabilities(self, df: pd.DataFrame) -> Dict[MarketRegime, float]:
+    def get_regime_probabilities(self, df: pd.DataFrame) -> dict[MarketRegime, float]:
         """
         Get probabilities for each regime.
         """
@@ -287,7 +286,7 @@ if __name__ == "__main__":
     # Generate dummy data if no data exists
     try:
         # Try to load some real data if available
-        data_file = list(Path("data/raw").glob("*.csv"))[0]
+        data_file = next(iter(Path("data/raw").glob("*.csv")))
         df = pd.read_csv(data_file)
         df.columns = [c.lower() for c in df.columns]
         

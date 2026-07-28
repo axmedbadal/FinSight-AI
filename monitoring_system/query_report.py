@@ -1,4 +1,6 @@
-import urllib.request, json, sys
+import json
+import urllib.request
+
 BASE = "http://localhost:5000"
 
 def api(path):

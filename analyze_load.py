@@ -1,5 +1,9 @@
 """Analyze what loads on the dashboard to identify bottlenecks."""
-import time, subprocess, sys, os, urllib.request
+import os
+import subprocess
+import sys
+import time
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 

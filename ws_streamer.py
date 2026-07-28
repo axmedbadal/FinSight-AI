@@ -12,12 +12,11 @@ import asyncio
 import csv
 import json
 import logging
-import os
 import time
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
 
 import websockets
 
@@ -50,11 +49,11 @@ def build_stream_name(symbol: str, timeframe: str) -> str:
     return f"{normalize_symbol(symbol)}@kline_{BINANCE_INTERVAL_MAP[timeframe]}"
 
 
-def build_multi_stream_url(streams: List[str]) -> str:
+def build_multi_stream_url(streams: list[str]) -> str:
     return f"{BINANCE_WS_BASE}?streams={'/'.join(streams)}"
 
 
-def ohlcv_from_kline(kline: dict) -> Optional[dict]:
+def ohlcv_from_kline(kline: dict) -> dict | None:
     try:
         k = kline["k"]
         return {
@@ -76,7 +75,7 @@ def ohlcv_from_kline(kline: dict) -> Optional[dict]:
 class StreamState:
     symbol: str
     timeframe: str
-    latest_candle: Optional[dict] = None
+    latest_candle: dict | None = None
     last_update: float = 0.0
     reconnect_count: int = 0
 
@@ -90,12 +89,12 @@ class BinanceWSStreamer:
 
     def __init__(
         self,
-        symbols: List[str],
-        timeframes: List[str],
+        symbols: list[str],
+        timeframes: list[str],
         csv_dir: str = "data/raw",
         reconnect_delay: float = 1.0,
         max_reconnect_delay: float = 60.0,
-        on_candle: Optional[Callable] = None,
+        on_candle: Callable | None = None,
     ):
         self.symbols = symbols
         self.timeframes = timeframes
@@ -104,7 +103,7 @@ class BinanceWSStreamer:
         self._max_reconnect_delay = max_reconnect_delay
         self._on_candle = on_candle
 
-        self._streams: Dict[str, StreamState] = {}
+        self._streams: dict[str, StreamState] = {}
         for sym in symbols:
             for tf in timeframes:
                 key = f"{sym}_{tf}"
@@ -112,13 +111,13 @@ class BinanceWSStreamer:
 
         self._running = False
         self._ws = None
-        self._task: Optional[asyncio.Task] = None
+        self._task: asyncio.Task | None = None
 
     @property
-    def stream_keys(self) -> List[str]:
+    def stream_keys(self) -> list[str]:
         return list(self._streams.keys())
 
-    def get_candle(self, symbol: str, timeframe: str) -> Optional[dict]:
+    def get_candle(self, symbol: str, timeframe: str) -> dict | None:
         key = f"{symbol}_{timeframe}"
         state = self._streams.get(key)
         if state is None:
@@ -131,7 +130,7 @@ class BinanceWSStreamer:
 
         return state.latest_candle
 
-    def get_all_candles(self) -> Dict[str, Optional[dict]]:
+    def get_all_candles(self) -> dict[str, dict | None]:
         return {key: self.get_candle(s, tf) for key, (s, tf) in
                 [(k, (v.symbol, v.timeframe)) for k, v in self._streams.items()]}
 

@@ -28,8 +28,8 @@ Version: 2.0.0
 """
 
 import asyncio
-import sys
 import os
+import sys
 from pathlib import Path
 
 # Add the project root and monitoring system to the Python path
@@ -42,27 +42,27 @@ if str(_HERE) not in sys.path:
 
 import json
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Dict, List, Any, Optional, Callable
-from dataclasses import dataclass, asdict
 from pathlib import Path
+from typing import Any
 
 # DB abstraction layer — routes through db_layer for configurable backend
 sys.path.insert(0, str(_HERE.parent))
-from db_layer import get_sync_connection as _db_get_sync_connection, pg_compatible_ddl as _pg_ddl, get_backend_name
-from collections import deque
-import threading
 import logging
-from concurrent.futures import ThreadPoolExecutor
+import threading
+from collections import deque
+
 import psutil
 import websockets
-import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
-import requests
+
+from db_layer import get_backend_name
+from db_layer import get_sync_connection as _db_get_sync_connection
+from db_layer import pg_compatible_ddl as _pg_ddl
+from macro_sentiment import MacroSentimentTracker
 from portfolio_optimizer import PortfolioOptimizer
 from probation_manager import ProbationManager
-from macro_sentiment import MacroSentimentTracker
 from voice_insights import VoiceInsightsEngine
 
 # Setup logging
@@ -99,7 +99,7 @@ class MonitoringMetric:
     timestamp: datetime
     metric_type: str  # 'performance', 'system', 'data', 'risk', 'signal'
     severity: str = 'normal'  # 'normal', 'warning', 'critical'
-    metadata: Optional[Dict[str, Any]] = None
+    metadata: dict[str, Any] | None = None
 
 @dataclass
 class Alert:
@@ -141,14 +141,15 @@ class Alert:
     category: str
     timestamp: datetime
     acknowledged: bool = False
-    acknowledged_by: Optional[str] = None
-    acknowledged_at: Optional[datetime] = None
+    acknowledged_by: str | None = None
+    acknowledged_at: datetime | None = None
     escalation_level: int = 0
     resolved: bool = False
-    metadata: Optional[Dict[str, Any]] = None
+    metadata: dict[str, Any] | None = None
 
-import queue
 import atexit
+import queue
+
 
 class DatabaseWriterQueue:
     """Singleton queue for serializing database writes within a process."""
@@ -158,7 +159,7 @@ class DatabaseWriterQueue:
     def __new__(cls, db_path):
         with cls._lock:
             if cls._instance is None:
-                cls._instance = super(DatabaseWriterQueue, cls).__new__(cls)
+                cls._instance = super().__new__(cls)
                 cls._instance.db_path = db_path
                 cls._instance.queue = queue.Queue()
                 cls._instance.running = True
@@ -215,7 +216,7 @@ class DatabaseManager:
         >>> alerts = db_manager.get_recent_alerts(hours=24)
     """
     
-    def __init__(self, db_path: str = None):
+    def __init__(self, db_path: str | None = None):
         """Initialize database manager.
         
         Args:
@@ -543,7 +544,6 @@ class RealTimeMonitor:
     
     async def monitor(self):
         """Override in subclasses to implement specific monitoring logic"""
-        pass
     
     def add_callback(self, callback: Callable):
         """Add callback for when metrics are collected"""
@@ -702,7 +702,6 @@ class DataQualityMonitor(RealTimeMonitor):
         """Monitor data quality metrics using real file system checks"""
         try:
             import time
-            from pathlib import Path
 
             # Check actual data freshness from raw CSV files
             data_dir = _ROOT / 'data' / 'raw'
@@ -798,7 +797,6 @@ class ModelPerformanceMonitor(RealTimeMonitor):
     
     async def monitor(self):
         """Monitor model performance metrics using real file system checks"""
-        from pathlib import Path
         import time
 
         # Check actual model files on disk
@@ -960,7 +958,6 @@ class RiskMonitor(RealTimeMonitor):
         # Simplified VaR calculation
         # In practice, this would use historical data and proper statistical methods
         volatility = 0.02  # 2% daily volatility assumption
-        confidence_level = 0.95
         z_score = 1.645  # 95% confidence
         
         return portfolio_equity * volatility * z_score * (days ** 0.5)
@@ -1027,12 +1024,12 @@ class SignalMonitor(RealTimeMonitor):
                 metric_type="signal"
             ))
     
-    def get_recent_signals(self, minutes: int = 5) -> List[Dict]:
+    def get_recent_signals(self, minutes: int = 5) -> list[dict]:
         """Get signals from the last N minutes"""
         cutoff = datetime.now() - timedelta(minutes=minutes)
         return [s for s in self.signal_history if s.get('timestamp', datetime.min) > cutoff]
     
-    def get_signal_distribution(self) -> Dict[str, int]:
+    def get_signal_distribution(self) -> dict[str, int]:
         """Get distribution of signal types"""
         distribution = {}
         for signal in self.signal_history:
@@ -1043,7 +1040,7 @@ class SignalMonitor(RealTimeMonitor):
 class MarketDataStreamer(RealTimeMonitor):
     """Streams real-time market data via WebSockets"""
     
-    def __init__(self, symbols: List[str] = None):
+    def __init__(self, symbols: list[str] | None = None):
         super().__init__("MarketDataStreamer", 0)  # Continuous streaming
         self.symbols = symbols or ["SOLUSDT", "XRPUSDT", "SUIUSDT", "DOTUSDT", "ADAUSDT", "XLMUSDT"]
         self.bm = None
@@ -1138,9 +1135,9 @@ class PortfolioManager(RealTimeMonitor):
     def _fetch_live_price(self, symbol: str) -> float:
         """Get latest market price: try local CSV -> Binance REST -> realistic range"""
         try:
-            from pathlib import Path
-            import pandas as pd
             import glob
+
+            import pandas as pd
             root = _ROOT / 'data' / 'raw'
             patterns = [
                 f'*_{symbol}_1h_*.csv',
@@ -1226,7 +1223,7 @@ class AlertManager:
         self.callbacks = []
     
     async def create_alert(self, title: str, description: str, severity: str, 
-                          category: str, metadata: Dict[str, Any] = None) -> str:
+                          category: str, metadata: dict[str, Any] | None = None) -> str:
         """Create a new alert"""
         alert_id = f"{category}_{int(time.time())}"
         
@@ -1413,7 +1410,7 @@ class ComprehensiveMonitoringSystem:
             logger.error(f"Failed to trigger automated retraining: {e}")
             return None
             
-    def reload_config(self, config_dict: Dict[str, Any]):
+    def reload_config(self, config_dict: dict[str, Any]):
         """Dynamically reload configuration"""
         logger.info("Reloading monitoring system configuration...")
         
@@ -1524,7 +1521,7 @@ class ComprehensiveMonitoringSystem:
                         pass
                 await asyncio.sleep(60)
     
-    def get_monitoring_summary(self) -> Dict[str, Any]:
+    def get_monitoring_summary(self) -> dict[str, Any]:
         """Get a summary of current monitoring status"""
         conn = _db_get_sync_connection(self.db_manager.db_path)
         cursor = conn.cursor()
@@ -1561,14 +1558,15 @@ class ComprehensiveMonitoringSystem:
             'monitoring_status': 'active'
         }
 
-    def get_efficient_frontier_data(self, symbols: List[str]) -> Dict[str, Any]:
+    def get_efficient_frontier_data(self, symbols: list[str]) -> dict[str, Any]:
         """
         Calculate and return Efficient Frontier data for the dashboard.
         """
         try:
-            import pandas as pd
             import glob
             import os
+
+            import pandas as pd
             
             # Load historical returns for symbols
             all_returns = {}
@@ -1607,7 +1605,7 @@ class ComprehensiveMonitoringSystem:
             logger.error(f"Error calculating efficient frontier: {e}")
             return {"success": False, "error": str(e)}
 
-    def get_probation_status(self) -> Dict[str, Any]:
+    def get_probation_status(self) -> dict[str, Any]:
         """
         Return the status of models in probation.
         """
@@ -1621,7 +1619,7 @@ class ComprehensiveMonitoringSystem:
         """
         return self.voice_engine.process_query(query, symbol)
 
-    def get_macro_summary(self) -> Dict[str, Any]:
+    def get_macro_summary(self) -> dict[str, Any]:
         """
         Return macro economic sentiment summary.
         """

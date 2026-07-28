@@ -1,7 +1,7 @@
 """Download all CDN libraries locally for <500ms cold-cache load."""
-import urllib.request
-import os
 import concurrent.futures
+import os
+import urllib.request
 
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "monitoring_system", "static")
 os.makedirs(os.path.join(STATIC, "js"), exist_ok=True)

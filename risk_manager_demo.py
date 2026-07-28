@@ -3,10 +3,10 @@ Demonstration of Risk Manager with Diversified Portfolio
 Shows risk management capabilities with proper diversification
 """
 
-from risk_manager import RiskManager, RiskLimits, Position
 from datetime import datetime, timedelta
-import numpy as np
-import pandas as pd
+
+from risk_manager import Position, RiskLimits, RiskManager
+
 
 def create_diversified_portfolio():
     """Create a well-diversified sample portfolio"""
@@ -104,21 +104,21 @@ def main():
     print(f"Sharpe Ratio: {risk_metrics.sharpe_ratio:.3f}")
     print(f"Maximum Drawdown: {risk_metrics.max_drawdown:.2%}")
     
-    print(f"\n=== EXPOSURE ANALYSIS ===")
-    print(f"Sector Exposures:")
+    print("\n=== EXPOSURE ANALYSIS ===")
+    print("Sector Exposures:")
     for sector, exposure in risk_metrics.sector_exposures.items():
         print(f"  {sector}: {exposure:.1%}")
     
-    print(f"\nGeographic Exposures:")
+    print("\nGeographic Exposures:")
     for region, exposure in risk_metrics.geographic_exposures.items():
         print(f"  {region}: {exposure:.1%}")
     
-    print(f"\nAsset Class Exposures:")
+    print("\nAsset Class Exposures:")
     for asset_class, exposure in risk_metrics.asset_class_exposures.items():
         print(f"  {asset_class}: {exposure:.1%}")
     
     # Perform stress testing
-    print(f"\n=== STRESS TESTING ===")
+    print("\n=== STRESS TESTING ===")
     stress_results = risk_manager.perform_stress_testing()
     for scenario, results in stress_results.items():
         print(f"{scenario.title()} Scenario:")
@@ -127,20 +127,20 @@ def main():
         print(f"  VaR Impact: ${results['var_impact']:,.2f}")
     
     # Generate risk dashboard
-    print(f"\n=== RISK DASHBOARD ===")
+    print("\n=== RISK DASHBOARD ===")
     dashboard_data = risk_manager.get_risk_dashboard_data()
     
     print(f"Overall Risk Score: {dashboard_data['risk_score']:.1f}/100")
-    print(f"Dynamic Adjustments:")
+    print("Dynamic Adjustments:")
     for adj_type, factor in dashboard_data['dynamic_adjustments'].items():
         print(f"  {adj_type.replace('_', ' ').title()}: {factor:.3f}")
     
-    print(f"\nRisk Management Recommendations:")
+    print("\nRisk Management Recommendations:")
     for i, recommendation in enumerate(dashboard_data['recommendations'], 1):
         print(f"  {i}. {recommendation}")
     
     # Test position sizing algorithms
-    print(f"\n=== POSITION SIZING DEMONSTRATION ===")
+    print("\n=== POSITION SIZING DEMONSTRATION ===")
     
     test_signals = {
         'NVDA': {
@@ -170,7 +170,7 @@ def main():
         print(f"{symbol} Position Size: {position_size:.0f} shares (${position_size * signal['current_price']:,.0f})")
     
     # Signal integration test
-    print(f"\n=== SIGNAL GENERATOR INTEGRATION ===")
+    print("\n=== SIGNAL GENERATOR INTEGRATION ===")
     adjusted_signals = risk_manager.integrate_with_signal_generator(test_signals)
     
     for symbol, adjusted_signal in adjusted_signals.items():
@@ -180,13 +180,13 @@ def main():
         print(f"  Risk Score: {adjusted_signal['risk_score']:.1f}/100")
     
     # Save comprehensive risk metrics
-    print(f"\n=== SAVING RISK METRICS ===")
+    print("\n=== SAVING RISK METRICS ===")
     risk_manager.save_risk_metrics('/workspace/data/processed/risk_metrics.json')
     
     print("✓ Risk metrics saved to /workspace/data/processed/risk_metrics.json")
     print("✓ Risk manager log updated in /workspace/logs/risk_manager.log")
     
-    print(f"\n=== RISK MANAGER SUMMARY ===")
+    print("\n=== RISK MANAGER SUMMARY ===")
     print("The risk manager successfully demonstrates:")
     print("✓ Kelly Criterion, Fixed Fractional, and Volatility-adjusted position sizing")
     print("✓ Comprehensive risk limit monitoring and enforcement")

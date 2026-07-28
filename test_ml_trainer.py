@@ -8,23 +8,29 @@ Author: FinSight AI Team
 Date: 2025-11-06
 """
 
+import logging
 import os
 import sys
 import unittest
+import warnings
+from unittest.mock import patch
+
 import numpy as np
 import pandas as pd
 import torch
-from unittest.mock import patch, MagicMock
-import warnings
-import logging
 
 # Add current directory to path
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 from ml_trainer import (
-    ModelConfig, PricePredictionModel, ModelTrainer, 
-    DataPreprocessor, AttentionLayer, EnsemblePredictor,
-    DataDriftDetector, TrainingMetrics
+    AttentionLayer,
+    DataDriftDetector,
+    DataPreprocessor,
+    EnsemblePredictor,
+    ModelConfig,
+    ModelTrainer,
+    PricePredictionModel,
+    TrainingMetrics,
 )
 
 # Suppress warnings for cleaner output
@@ -246,7 +252,7 @@ class TestDataPreprocessor(unittest.TestCase):
     
     def test_scaler_saving_loading(self):
         """Test scaler save and load functionality."""
-        X, y = self.preprocessor.prepare_sequences(
+        _X, _y = self.preprocessor.prepare_sequences(
             self.sample_data,
             target_col='close',
             feature_cols=['rsi', 'volume']
@@ -408,8 +414,8 @@ class TestModelTrainer(unittest.TestCase):
         
         # Check number of batches (approximate)
         total_samples = len(self.sample_data) - self.config.sequence_length
-        expected_train_batches = int(total_samples * (1 - self.config.validation_split) / self.config.batch_size)
-        expected_val_batches = int(total_samples * self.config.validation_split / self.config.batch_size)
+        int(total_samples * (1 - self.config.validation_split) / self.config.batch_size)
+        int(total_samples * self.config.validation_split / self.config.batch_size)
         
         self.assertGreater(len(train_loader), 0)
         self.assertGreater(len(val_loader), 0)

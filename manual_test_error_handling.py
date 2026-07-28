@@ -4,21 +4,11 @@ Simple test of the error handling system.
 """
 
 import sys
-import logging
 
 # Add the error_handling module to the path
 sys.path.append('/workspace')
 
-from error_handling import (
-    quick_setup, demo_setup,
-    handle_exceptions, ExceptionHandlingContext
-)
-from error_handling.exceptions import (
-    FinSightError, AgentError, APIError, DataError, 
-    ModelError, RateLimitError, MemoryExhaustionError
-)
-from error_handling.monitoring import AlertSeverity, MonitoringEventType
-from error_handling.recovery.resource_management import ResourceType
+from error_handling import ExceptionHandlingContext, demo_setup, handle_exceptions
 
 print("=== Error Handling System Test ===")
 
@@ -43,7 +33,6 @@ try:
     with ExceptionHandlingContext("test_context"):
         print("   ✓ Context entered successfully")
         # This context should handle exceptions gracefully
-        pass
     print("   ✓ Context completed successfully")
 except Exception as e:
     print(f"   ✗ Context exception: {e}")

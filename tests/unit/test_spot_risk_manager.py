@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from spot_risk_manager import SpotRiskManager, PairRiskState
+from spot_risk_manager import SpotRiskManager
 
 
 class TestSpotRiskManager:
@@ -82,25 +82,25 @@ class TestSpotRiskManager:
 
     def test_can_open_position_exceeds_max(self):
         rm = SpotRiskManager(symbols=["SOLUSDT"])
-        ok, msg = rm.can_open_position("SOLUSDT", 0.5)
+        ok, _msg = rm.can_open_position("SOLUSDT", 0.5)
         assert ok is False
 
     def test_can_open_position_exceeds_total_exposure(self):
         rm = SpotRiskManager(symbols=["SOLUSDT", "XRPUSDT"])
         rm.open_trade("SOLUSDT", 0.4, 100.0)
-        ok, msg = rm.can_open_position("XRPUSDT", 0.2)
+        ok, _msg = rm.can_open_position("XRPUSDT", 0.2)
         assert ok is False
 
     def test_can_open_position_unknown_symbol(self):
         rm = SpotRiskManager(symbols=["SOLUSDT"])
-        ok, msg = rm.can_open_position("BTCUSDT", 0.05)
+        ok, _msg = rm.can_open_position("BTCUSDT", 0.05)
         assert ok is False
 
     def test_can_open_position_drawdown_halted(self):
         rm = SpotRiskManager(symbols=["SOLUSDT"], max_drawdown_pct=0.1)
         rm.update_equity(100000.0)
         rm.update_equity(88000.0)
-        ok, msg = rm.can_open_position("SOLUSDT", 0.05)
+        ok, _msg = rm.can_open_position("SOLUSDT", 0.05)
         assert ok is False
 
     def test_open_trade_sets_position(self):

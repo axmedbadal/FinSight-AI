@@ -11,26 +11,27 @@ Version: 1.0.0
 """
 
 import asyncio
+import gc
 import json
 import logging
 import os
 import sys
 import time
-import psutil
+import traceback
+from datetime import datetime
+from typing import Any
+
 import numpy as np
 import pandas as pd
-from datetime import datetime
-from pathlib import Path
-from typing import Dict, List, Any, Optional
-import tracemalloc
-import gc
-import traceback
+import psutil
+
+from optimized_data_collector import OptimizedDataCollector, OptimizedFeatureEngineer
+from optimized_ml_trainer import create_optimized_trainer
+from optimized_system_orchestrator import (
+    create_optimized_orchestrator,
+)
 
 # Import our optimized components
-from performance_profiler import PerformanceOptimizer, performance_optimizer
-from optimized_data_collector import OptimizedDataCollector, OptimizedFeatureEngineer
-from optimized_ml_trainer import OptimizedTrainer, create_optimized_trainer
-from optimized_system_orchestrator import OptimizedSystemOrchestrator, create_optimized_orchestrator
 
 # Configure logging
 logging.basicConfig(
@@ -55,7 +56,7 @@ class SystemOptimizer:
             'system_optimizations': []
         }
         
-    async def apply_all_optimizations(self) -> Dict[str, Any]:
+    async def apply_all_optimizations(self) -> dict[str, Any]:
         """Apply all available optimizations to the system"""
         logger.info("Starting comprehensive system optimization")
         
@@ -96,7 +97,7 @@ class SystemOptimizer:
             self.optimization_report['error'] = str(e)
             return self.optimization_report
     
-    async def _optimize_data_collection(self) -> Dict[str, Any]:
+    async def _optimize_data_collection(self) -> dict[str, Any]:
         """Optimize data collection components"""
         logger.info("Optimizing data collection")
         
@@ -145,7 +146,7 @@ class SystemOptimizer:
         
         return optimizations
     
-    async def _optimize_feature_engineering(self) -> Dict[str, Any]:
+    async def _optimize_feature_engineering(self) -> dict[str, Any]:
         """Optimize feature engineering"""
         logger.info("Optimizing feature engineering")
         
@@ -190,7 +191,7 @@ class SystemOptimizer:
         
         return optimizations
     
-    async def _optimize_ml_training(self) -> Dict[str, Any]:
+    async def _optimize_ml_training(self) -> dict[str, Any]:
         """Optimize ML training components"""
         logger.info("Optimizing ML training")
         
@@ -240,7 +241,7 @@ class SystemOptimizer:
         
         return optimizations
     
-    async def _optimize_system_level(self) -> Dict[str, Any]:
+    async def _optimize_system_level(self) -> dict[str, Any]:
         """Optimize system-level components"""
         logger.info("Optimizing system-level components")
         
@@ -289,7 +290,7 @@ class SystemOptimizer:
         
         return optimizations
     
-    async def _optimize_memory_management(self) -> Dict[str, Any]:
+    async def _optimize_memory_management(self) -> dict[str, Any]:
         """Optimize memory management"""
         logger.info("Optimizing memory management")
         
@@ -335,7 +336,7 @@ class SystemOptimizer:
         
         return optimizations
     
-    async def run_performance_benchmark(self) -> Dict[str, Any]:
+    async def run_performance_benchmark(self) -> dict[str, Any]:
         """Run comprehensive performance benchmark"""
         logger.info("Running comprehensive performance benchmark")
         
@@ -383,7 +384,7 @@ class SystemOptimizer:
             benchmark_results['error'] = str(e)
             return benchmark_results
     
-    async def _benchmark_data_collection(self) -> Dict[str, Any]:
+    async def _benchmark_data_collection(self) -> dict[str, Any]:
         """Benchmark data collection performance"""
         logger.info("Benchmarking data collection")
         
@@ -405,7 +406,7 @@ class SystemOptimizer:
             start_memory = psutil.Process().memory_info().rss / 1024 / 1024
             
             try:
-                result = await strategy_func()
+                await strategy_func()
                 execution_time = time.perf_counter() - start_time
                 end_memory = psutil.Process().memory_info().rss / 1024 / 1024
                 
@@ -442,7 +443,7 @@ class SystemOptimizer:
         """Test concurrent data collection"""
         await asyncio.gather(*[asyncio.sleep(0.01) for _ in symbols])
     
-    async def _benchmark_feature_engineering(self) -> Dict[str, Any]:
+    async def _benchmark_feature_engineering(self) -> dict[str, Any]:
         """Benchmark feature engineering performance"""
         logger.info("Benchmarking feature engineering")
         
@@ -486,7 +487,7 @@ class SystemOptimizer:
         
         return results
     
-    async def _benchmark_system_integration(self) -> Dict[str, Any]:
+    async def _benchmark_system_integration(self) -> dict[str, Any]:
         """Benchmark system integration performance"""
         logger.info("Benchmarking system integration")
         
@@ -532,11 +533,10 @@ class SystemOptimizer:
                 'initialization_failed': True
             }
     
-    async def _benchmark_memory_performance(self) -> Dict[str, Any]:
+    async def _benchmark_memory_performance(self) -> dict[str, Any]:
         """Benchmark memory performance"""
         logger.info("Benchmarking memory performance")
         
-        memory_snapshots = []
         
         # Test memory usage patterns
         test_scenarios = [
@@ -573,7 +573,6 @@ class SystemOptimizer:
     async def _test_small_objects(self):
         """Test small object creation/destruction"""
         for _ in range(1000):
-            data = {'key': 'value', 'number': 42}
             await asyncio.sleep(0.001)
     
     async def _test_large_objects(self):
@@ -589,7 +588,7 @@ class SystemOptimizer:
         for i in range(1000):
             chunk = np.random.randn(100, 50)
             # Process chunk
-            result = np.mean(chunk, axis=0)
+            np.mean(chunk, axis=0)
             del chunk
             if i % 100 == 0:
                 gc.collect()
@@ -601,7 +600,7 @@ class SystemOptimizer:
             del objects
             gc.collect()
     
-    def _calculate_performance_score(self, benchmarks: Dict[str, Any]) -> float:
+    def _calculate_performance_score(self, benchmarks: dict[str, Any]) -> float:
         """Calculate overall performance score"""
         scores = []
         
@@ -616,7 +615,7 @@ class SystemOptimizer:
         if 'feature_engineering' in benchmarks:
             fe_results = benchmarks['feature_engineering']
             throughput_scores = []
-            for key, result in fe_results.items():
+            for result in fe_results.values():
                 if 'throughput_points_per_second' in result:
                     throughput_scores.append(min(100, result['throughput_points_per_second'] / 100))
             
@@ -658,7 +657,7 @@ class SystemOptimizer:
         except Exception as e:
             logger.error(f"Error saving optimization report: {e}")
     
-    async def _save_benchmark_results(self, results: Dict[str, Any]):
+    async def _save_benchmark_results(self, results: dict[str, Any]):
         """Save benchmark results"""
         try:
             os.makedirs('/workspace/logs', exist_ok=True)
@@ -731,7 +730,7 @@ async def main():
         print("OPTIMIZATION COMPLETE")
         print("=" * 80)
         print(f"📊 Performance Score: {performance_score:.1f}/100")
-        print(f"📁 Reports saved to: /workspace/logs/")
+        print("📁 Reports saved to: /workspace/logs/")
         print("✅ System optimized and ready for production")
         print("=" * 80)
         

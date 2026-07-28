@@ -4,30 +4,21 @@ Comprehensive demonstration of the error handling and recovery system.
 This script demonstrates all major features of the system.
 """
 
+import random
 import sys
 import time
-import random
-import logging
-import pandas as pd
+from datetime import datetime
+from typing import Any
+
 import numpy as np
-from typing import Any, Dict, List
-from datetime import datetime, timedelta
-import threading
+import pandas as pd
 
 # Add the error_handling module to the path
 sys.path.append('/workspace')
 
-from error_handling import (
-    quick_setup, demo_setup,
-    handle_exceptions, ExceptionHandlingContext,
-    monitor_performance, safe_execute, cache_result
-)
-from error_handling.exceptions import (
-    FinSightError, AgentError, APIError, DataError, 
-    ModelError, RateLimitError, MemoryExhaustionError
-)
+from error_handling import demo_setup, handle_exceptions
+from error_handling.exceptions import AgentError, APIError, ModelError
 from error_handling.monitoring import AlertSeverity, MonitoringEventType
-from error_handling.recovery.resource_management import ResourceType
 
 
 class MockAgent:
@@ -39,7 +30,7 @@ class MockAgent:
         self.status = "healthy"
         self.request_count = 0
         
-    def process_request(self, data: Any) -> Dict[str, Any]:
+    def process_request(self, data: Any) -> dict[str, Any]:
         """Process a request (may fail randomly)."""
         self.request_count += 1
         
@@ -76,7 +67,7 @@ class MockAgent:
 class MockDataSource:
     """Mock data source with quality issues."""
     
-    def __init__(self, source_name: str, quality_issues: List[str] = None):
+    def __init__(self, source_name: str, quality_issues: list[str] | None = None):
         self.source_name = source_name
         self.quality_issues = quality_issues or []
         self.call_count = 0
@@ -111,7 +102,7 @@ class MockDataSource:
         
         return data
     
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         """Get data source status."""
         return {
             'source_name': self.source_name,
@@ -147,7 +138,7 @@ class MockModel:
         # Return random predictions
         return np.random.choice([0, 1], size=len(data))
     
-    def get_model_info(self) -> Dict[str, Any]:
+    def get_model_info(self) -> dict[str, Any]:
         """Get model information."""
         return {
             'model_name': self.model_name,
@@ -230,7 +221,7 @@ def demonstrate_api_error_handling():
         for i in range(3):
             try:
                 # Simulate API call with error handling
-                result = integrator.api_handler.handle_api_call(
+                integrator.api_handler.handle_api_call(
                     api_name, 
                     f"/api/v1/data/{i}",
                     timeout=10.0
@@ -272,7 +263,7 @@ def demonstrate_data_validation_and_recovery():
             print(f"  Raw data shape: {raw_data.shape}")
             
             # Validate and recover
-            processed_data, quality_metrics = integrator.data_recovery.validate_and_recover_data(
+            _processed_data, quality_metrics = integrator.data_recovery.validate_and_recover_data(
                 raw_data, 
                 data_source.source_name,
                 "financial_data"
@@ -313,7 +304,7 @@ def demonstrate_resource_monitoring():
         # Create memory pressure
         if i == 1:  # Second operation creates memory pressure
             print("  Creating memory pressure...")
-            large_data = [random.random() for _ in range(100000)]
+            [random.random() for _ in range(100000)]
             time.sleep(1)
         
         # Check resource status
@@ -478,11 +469,11 @@ def demonstrate_performance_monitoring():
                 # Simulate operation
                 if operation == 'data_processing':
                     # Simulate data processing
-                    data = pd.DataFrame({'values': np.random.random(1000)})
+                    pd.DataFrame({'values': np.random.random(1000)})
                     time.sleep(random.uniform(0.01, 0.1))
                 elif operation == 'model_prediction':
                     # Simulate model prediction
-                    data = np.random.random((100, 10))
+                    np.random.random((100, 10))
                     time.sleep(random.uniform(0.05, 0.2))
                 elif operation == 'risk_calculation':
                     # Simulate risk calculation
@@ -599,7 +590,7 @@ def demonstrate_system_integration():
     
     # Resource usage
     resource_status = integrator.resource_monitor.get_resource_status_summary()
-    print(f"\nResource Usage:")
+    print("\nResource Usage:")
     for resource, metrics in resource_status['resources'].items():
         print(f"  {resource}: {metrics['usage_percent']:.1f}% "
               f"({metrics['status']})")

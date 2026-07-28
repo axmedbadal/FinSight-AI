@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from council_v2 import CouncilOrchestrator, Committee, COMMITTEE_MAP
+from council_v2 import COMMITTEE_MAP, CouncilOrchestrator
 from signal_integrity_gate import REGIME_PERMISSIONS
 
 
@@ -99,7 +99,7 @@ class TestAgentSignals:
 
     def test_vol_breakout_agent(self, council, sample_features):
         close = sample_features["close"]
-        direction, conf = council._vol_breakout_signal(close, sample_features["high"], sample_features["low"], sample_features["volume"], sample_features, 0.0, "VOLATILE")
+        direction, _conf = council._vol_breakout_signal(close, sample_features["high"], sample_features["low"], sample_features["volume"], sample_features, 0.0, "VOLATILE")
         assert direction in ("BUY", "SELL", "NEUTRAL")
 
     def test_sentiment_agent_positive(self, council, sample_features):
@@ -108,16 +108,16 @@ class TestAgentSignals:
         assert conf > 0
 
     def test_sentiment_agent_negative(self, council, sample_features):
-        direction, conf = council._sentiment_signal(None, None, None, None, None, -0.5, "TRENDING_DOWN")
+        direction, _conf = council._sentiment_signal(None, None, None, None, None, -0.5, "TRENDING_DOWN")
         assert direction == "SELL"
 
     def test_sentiment_agent_neutral(self, council, sample_features):
-        direction, conf = council._sentiment_signal(None, None, None, None, None, 0.0, "SIDEWAYS")
+        direction, _conf = council._sentiment_signal(None, None, None, None, None, 0.0, "SIDEWAYS")
         assert direction == "NEUTRAL"
 
     def test_scalper_agent(self, council, sample_features):
         close = sample_features["close"]
-        direction, conf = council._scalper_signal(close, None, None, None, None, 0.0, "VOLATILE")
+        direction, _conf = council._scalper_signal(close, None, None, None, None, 0.0, "VOLATILE")
         assert direction in ("BUY", "SELL", "NEUTRAL")
 
 

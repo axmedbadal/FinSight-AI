@@ -9,7 +9,6 @@ Verifies:
 """
 
 import json
-import os
 import re
 from pathlib import Path
 
@@ -98,8 +97,8 @@ class TestPairsTradingMap:
 
 class TestConsensusPairBoosts:
     def test_pair_boosts_loaded_from_config(self):
-        from finsight_ai.agents.consensus_manager import ConsensusManager
         from finsight_ai.agents.base_agent import TradingAgent
+        from finsight_ai.agents.consensus_manager import ConsensusManager
         config = {
             "pair_strategy_boosts": {
                 "SOLUSDT": {"MomentumAgent": 1.3},
@@ -117,8 +116,12 @@ class TestConsensusPairBoosts:
         assert cm.pair_boosts["SOLUSDT"]["MomentumAgent"] == 1.3
 
     def test_aggregate_signals_accepts_symbol_param(self):
+        from finsight_ai.agents.base_agent import (
+            AgentSignal,
+            AgentSignalType,
+            TradingAgent,
+        )
         from finsight_ai.agents.consensus_manager import ConsensusManager
-        from finsight_ai.agents.base_agent import TradingAgent, AgentSignal, AgentSignalType
 
         class MockAgent(TradingAgent):
             def generate_signal(self, features_df, sentiment_score=0.0, market_regime="UNKNOWN", ml_score=0.0):
@@ -139,8 +142,12 @@ class TestConsensusPairBoosts:
 
     def test_pair_boost_increases_weight(self):
         """A pair-specific boost should increase the weighted score vs no boost."""
+        from finsight_ai.agents.base_agent import (
+            AgentSignal,
+            AgentSignalType,
+            TradingAgent,
+        )
         from finsight_ai.agents.consensus_manager import ConsensusManager
-        from finsight_ai.agents.base_agent import TradingAgent, AgentSignal, AgentSignalType
 
         class MockAgent(TradingAgent):
             def generate_signal(self, features_df, sentiment_score=0.0, market_regime="UNKNOWN", ml_score=0.0):
@@ -162,8 +169,8 @@ class TestConsensusPairBoosts:
         )
         cm_without = ConsensusManager(agents)
 
-        r_boosted = cm_with_boost.aggregate_signals([signal], symbol="SOLUSDT")
-        r_plain = cm_without.aggregate_signals([signal], symbol="SOLUSDT")
+        cm_with_boost.aggregate_signals([signal], symbol="SOLUSDT")
+        cm_without.aggregate_signals([signal], symbol="SOLUSDT")
         # With a 2.0 boost on the only agent, weighted_score is the same (normalized)
         # but confidence (= abs(normalized_score)) is same too. So test that it doesn't crash
         # and the boost is actually applied internally:
@@ -178,7 +185,7 @@ class TestEntryPointDefaults:
     def test_run_system_symbols(self):
         import importlib
         spec = importlib.util.spec_from_file_location("run_system", str(PROJECT_ROOT / "run_system.py"))
-        mod = importlib.util.module_from_spec(spec)
+        importlib.util.module_from_spec(spec)
         # We can't fully import it (side effects), so parse the source
         source = (PROJECT_ROOT / "run_system.py").read_text()
         # Check the default symbols line

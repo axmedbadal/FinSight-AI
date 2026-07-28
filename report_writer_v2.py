@@ -11,7 +11,6 @@ When enabled, all charts and HTML reports use theme.json colours for consistency
 with the v2 dashboard and mobile app.
 """
 
-import os
 import sys
 from pathlib import Path
 

@@ -6,24 +6,19 @@ This script demonstrates the key features of the testing framework
 and generates sample results to show the system capabilities.
 """
 
-import sys
-import os
-from pathlib import Path
-import asyncio
 import json
-import time
 import random
+import sys
+import time
 from datetime import datetime
+from pathlib import Path
 
 # Add project root to Python path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # Import testing framework components
-from tests.mocks.mock_data_generator import (
-    get_test_data_generator, 
-    MarketCondition,
-    NewsType
-)
+from tests.mocks.mock_data_generator import MarketCondition, get_test_data_generator
+
 
 # Define PerformanceMonitor class for demo
 class PerformanceMonitor:
@@ -79,7 +74,7 @@ def demo_mock_data_generation():
     )
     
     print(f"   Generated {len(price_data)} data points")
-    print(f"   Sample data point:")
+    print("   Sample data point:")
     sample = price_data[0]
     print(f"   - Timestamp: {sample.timestamp}")
     print(f"   - Open: ${sample.open:.2f}")
@@ -93,7 +88,7 @@ def demo_mock_data_generation():
     news_articles = generator.generate_news_articles(count=10)
     
     print(f"   Generated {len(news_articles)} news articles")
-    print(f"   Sample article:")
+    print("   Sample article:")
     sample_article = news_articles[0]
     print(f"   - Title: {sample_article.title}")
     print(f"   - Sentiment: {sample_article.sentiment_score:.2f}")
@@ -113,7 +108,7 @@ def demo_mock_data_generation():
     signals = generator.generate_trading_signals(count=5)
     
     print(f"   Generated {len(signals)} trading signals")
-    print(f"   Sample signal:")
+    print("   Sample signal:")
     sample_signal = signals[0]
     print(f"   - Symbol: {sample_signal.symbol}")
     print(f"   - Type: {sample_signal.signal_type}")
@@ -143,7 +138,7 @@ def demo_mock_data_generation():
     
     if closed_trades:
         sample_trade = closed_trades[0]
-        print(f"   Sample trade:")
+        print("   Sample trade:")
         print(f"   - Trade ID: {sample_trade['trade_id']}")
         print(f"   - Symbol: {sample_trade['symbol']}")
         print(f"   - Type: {sample_trade['trade_type']}")
@@ -201,8 +196,8 @@ def demo_performance_monitoring():
     monitor.start()
     print("Running simulated operations...")
     
-    import time
     import random
+    import time
     
     # Simulate various operations
     for i in range(5):
@@ -261,7 +256,7 @@ def demo_test_analytics():
         }
     }
     
-    print(f"Test Summary:")
+    print("Test Summary:")
     print(f"   Total Tests: {test_results['summary']['total_tests']}")
     print(f"   Passed: {test_results['summary']['passed']}")
     print(f"   Failed: {test_results['summary']['failed']}")
@@ -270,12 +265,12 @@ def demo_test_analytics():
     print(f"   Coverage: {test_results['summary']['coverage_percentage']:.1f}%")
     print(f"   Execution Time: {test_results['summary']['execution_time']:.1f} seconds")
     
-    print(f"\nModule Breakdown:")
+    print("\nModule Breakdown:")
     for module, results in test_results['module_breakdown'].items():
         success_rate = results['passed'] / results['total'] * 100
         print(f"   {module}: {results['passed']}/{results['total']} ({success_rate:.0f}%)")
     
-    print(f"\nPerformance Metrics:")
+    print("\nPerformance Metrics:")
     print(f"   Average Test Time: {test_results['performance_metrics']['avg_test_time']:.2f}s")
     print(f"   Fastest Test: {test_results['performance_metrics']['fastest_test']:.2f}s")
     print(f"   Slowest Test: {test_results['performance_metrics']['slowest_test']:.2f}s")
@@ -381,7 +376,7 @@ def main():
         # 5. Save results
         results_dir = save_demo_results(mock_stats, performance_summary, test_analytics)
         
-        print(f"\n" + "=" * 60)
+        print("\n" + "=" * 60)
         print("DEMONSTRATION COMPLETE!")
         print("=" * 60)
         print(f"Results saved to: {results_dir}")
@@ -396,9 +391,9 @@ def main():
         print("✅ Async operation support")
         print("✅ Error handling validation")
         
-        print(f"\nTo run the full test suite:")
+        print("\nTo run the full test suite:")
         print(f"cd {Path(__file__).parent}")
-        print(f"python run_tests.py --type all")
+        print("python run_tests.py --type all")
         
         return 0
         

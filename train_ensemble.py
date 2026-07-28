@@ -1,13 +1,15 @@
 """Train the heterogeneous ensemble on real feature data and verify end-to-end."""
-import sys
 import os
+import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
-from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from heterogeneous_ensemble import HeterogeneousEnsemble
+
 
 def load_feature_data(symbol="SOLUSDT"):
     """Load the latest feature file for a symbol."""
@@ -78,12 +80,12 @@ def main():
     )
 
     print(f"Base learners available: {list(ensemble._base_learners.keys())}")
-    print(f"Expected: LSTM, XGBoost, TabNet")
+    print("Expected: LSTM, XGBoost, TabNet")
 
     print("\nTraining ensemble (this may take a minute)...")
     result = ensemble.train(X, y)
 
-    print(f"\nTraining result:")
+    print("\nTraining result:")
     print(f"  trained: {result['trained']}")
     if result['trained']:
         print(f"  version: {result['version']}")

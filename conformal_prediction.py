@@ -25,9 +25,9 @@ Usage:
 """
 
 import logging
-import numpy as np
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +108,7 @@ class ConformalPredictor:
             n_calibration=self._calibration_size,
         )
 
-    def predict_batch(self, point_predictions: np.ndarray) -> List[ConformalInterval]:
+    def predict_batch(self, point_predictions: np.ndarray) -> list[ConformalInterval]:
         """Return conformal intervals for a batch of point predictions."""
         return [self.predict(float(p)) for p in point_predictions]
 
@@ -120,7 +120,7 @@ class ConformalPredictor:
         coverage = float(np.mean(residuals <= self._quantile))
         return coverage
 
-    def get_status(self) -> Dict[str, any]:
+    def get_status(self) -> dict[str, any]:
         return {
             "fitted": self._fitted,
             "confidence_level": self._confidence_level,
@@ -204,7 +204,7 @@ class CVPlusConformalPredictor:
             n_calibration=n,
         )
 
-    def get_status(self) -> Dict[str, any]:
+    def get_status(self) -> dict[str, any]:
         return {
             "fitted": self._fitted,
             "confidence_level": self._confidence_level,

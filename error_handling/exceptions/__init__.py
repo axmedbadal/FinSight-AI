@@ -33,7 +33,6 @@ class FinSightError(Exception):
 # Agent-specific exceptions
 class AgentError(FinSightError):
     """Base exception for agent-related errors."""
-    pass
 
 
 class AgentNotFoundError(AgentError):
@@ -80,7 +79,6 @@ class AgentExecutionError(AgentError):
 # API-specific exceptions
 class APIError(FinSightError):
     """Base exception for API-related errors."""
-    pass
 
 
 class RateLimitError(APIError):
@@ -134,7 +132,6 @@ class APIQuotaExceededError(APIError):
 # Data-related exceptions
 class DataError(FinSightError):
     """Base exception for data-related errors."""
-    pass
 
 
 class DataValidationError(DataError):
@@ -181,7 +178,6 @@ class DataCorruptionError(DataError):
 # Resource-related exceptions
 class ResourceError(FinSightError):
     """Base exception for resource-related errors."""
-    pass
 
 
 class MemoryExhaustionError(ResourceError):
@@ -189,7 +185,7 @@ class MemoryExhaustionError(ResourceError):
     
     def __init__(self, memory_usage=None, threshold=None, context=None):
         super().__init__(
-            f"System memory exhaustion detected",
+            "System memory exhaustion detected",
             error_code="MEMORY_EXHAUSTION",
             context={'memory_usage': memory_usage, 'threshold': threshold, **(context or {})},
             recoverable=True
@@ -210,7 +206,6 @@ class CPUOverloadError(ResourceError):
 
 class GPUError(ResourceError):
     """Base exception for GPU-related errors."""
-    pass
 
 
 class GPUOutOfMemoryError(GPUError):
@@ -228,7 +223,6 @@ class GPUOutOfMemoryError(GPUError):
 # Model-related exceptions
 class ModelError(FinSightError):
     """Base exception for model-related errors."""
-    pass
 
 
 class ModelLoadingError(ModelError):
@@ -258,7 +252,6 @@ class ModelPredictionError(ModelError):
 # Configuration exceptions
 class ConfigurationError(FinSightError):
     """Raised when configuration issues occur."""
-    pass
 
 
 class ConfigValidationError(ConfigurationError):
@@ -281,7 +274,6 @@ class ConfigValidationError(ConfigurationError):
 # Persistence exceptions
 class PersistenceError(FinSightError):
     """Base exception for persistence-related errors."""
-    pass
 
 
 class StateSaveError(PersistenceError):

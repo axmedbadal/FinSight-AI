@@ -8,10 +8,8 @@ per-pair exposure limits, and integration with the circuit breaker system.
 from __future__ import annotations
 
 import logging
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Dict, List, Optional
 
 from circuit_breakers import CircuitBreaker
 
@@ -23,10 +21,10 @@ class PairRiskState:
     symbol: str
     position_size_pct: float = 0.0
     max_position_pct: float = 0.1
-    entry_price: Optional[float] = None
-    current_price: Optional[float] = None
+    entry_price: float | None = None
+    current_price: float | None = None
     unrealized_pnl_pct: float = 0.0
-    atr_pct: Optional[float] = None
+    atr_pct: float | None = None
     volatility_score: float = 1.0
     last_update: float = 0.0
 
@@ -50,13 +48,13 @@ class SpotRiskManager:
 
     def __init__(
         self,
-        symbols: List[str],
+        symbols: list[str],
         initial_capital: float = 100000.0,
         max_drawdown_pct: float = 0.15,
         max_single_position_pct: float = 0.1,
         max_total_exposure_pct: float = 0.5,
         atr_period: int = 14,
-        circuit_breaker: Optional[CircuitBreaker] = None,
+        circuit_breaker: CircuitBreaker | None = None,
     ):
         self.initial_capital = initial_capital
         self.max_drawdown_pct = max_drawdown_pct
@@ -69,22 +67,21 @@ class SpotRiskManager:
         self.peak_equity = initial_capital
         self.drawdown_pct = 0.0
 
-        self.pairs: Dict[str, PairRiskState] = {
+        self.pairs: dict[str, PairRiskState] = {
             s: PairRiskState(symbol=s, max_position_pct=max_single_position_pct)
             for s in symbols
         }
 
-        self.equity_history: List[EquitySnapshot] = []
-        self._open_trades: Dict[str, dict] = {}
+        self.equity_history: list[EquitySnapshot] = []
+        self._open_trades: dict[str, dict] = {}
 
     # ─── Equity Tracking ───
 
-    def update_equity(self, total_equity: float, timestamp: Optional[datetime] = None):
+    def update_equity(self, total_equity: float, timestamp: datetime | None = None):
         ts = timestamp or datetime.now(timezone.utc)
         self.current_equity = total_equity
 
-        if total_equity > self.peak_equity:
-            self.peak_equity = total_equity
+        self.peak_equity = max(self.peak_equity, total_equity)
 
         self.drawdown_pct = (
             (self.peak_equity - self.current_equity) / self.peak_equity

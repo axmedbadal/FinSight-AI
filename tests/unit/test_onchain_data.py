@@ -1,10 +1,8 @@
 """Tests for onchain_data.py — On-chain data integration."""
 
-from datetime import datetime, timezone
 
-import pytest
 
-from onchain_data import OnchainDataClient, WhaleAlert, LiquidationEvent
+from onchain_data import OnchainDataClient
 
 
 class TestOnchainDataClient:

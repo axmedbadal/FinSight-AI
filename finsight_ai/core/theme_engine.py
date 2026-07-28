@@ -7,16 +7,18 @@ truth for the visual design system.
 """
 import json
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Optional
+
+from typing_extensions import Self
 
 
 class ThemeEngine:
     """Centralized theme loader and accessor."""
 
     _instance: Optional["ThemeEngine"] = None
-    _theme: Optional[Dict[str, Any]] = None
+    _theme: dict[str, Any] | None = None
 
-    def __new__(cls) -> "ThemeEngine":
+    def __new__(cls) -> Self:
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             cls._load_theme()
@@ -90,7 +92,7 @@ class ThemeEngine:
         # Light mode overrides
         light = self._theme.get("light")
         if isinstance(light, dict):
-            lines.append(f"\n[data-theme='light'], [data-theme='light'] :root {{")
+            lines.append("\n[data-theme='light'], [data-theme='light'] :root {")
             for category, values in light.items():
                 if not isinstance(values, dict):
                     continue
@@ -101,7 +103,7 @@ class ThemeEngine:
 
         return "\n".join(lines)
 
-    def react_native_styles(self) -> Dict[str, Any]:
+    def react_native_styles(self) -> dict[str, Any]:
         """Return a React-Native friendly style token dictionary."""
         return {
             "bgPrimary": self.get("colors.background.primary"),

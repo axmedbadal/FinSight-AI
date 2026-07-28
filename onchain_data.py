@@ -12,9 +12,9 @@ import asyncio
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Callable, Dict, List, Optional
 
 import websockets
 
@@ -64,10 +64,10 @@ class OnchainDataClient:
 
     def __init__(
         self,
-        symbols: List[str],
+        symbols: list[str],
         whale_threshold: float = WHALE_USDT_THRESHOLD,
-        on_whale: Optional[Callable] = None,
-        on_liquidation: Optional[Callable] = None,
+        on_whale: Callable | None = None,
+        on_liquidation: Callable | None = None,
         reconnect_delay: float = 5.0,
         max_reconnect_delay: float = 120.0,
     ):
@@ -78,12 +78,12 @@ class OnchainDataClient:
         self._reconnect_delay = reconnect_delay
         self._max_reconnect_delay = max_reconnect_delay
 
-        self.whale_alerts: List[WhaleAlert] = []
-        self.liquidations: List[LiquidationEvent] = []
-        self.tickers: Dict[str, Ticker24hr] = {}
+        self.whale_alerts: list[WhaleAlert] = []
+        self.liquidations: list[LiquidationEvent] = []
+        self.tickers: dict[str, Ticker24hr] = {}
 
         self._running = False
-        self._tasks: List[asyncio.Task] = []
+        self._tasks: list[asyncio.Task] = []
 
     async def start(self):
         if self._running:
@@ -197,13 +197,13 @@ class OnchainDataClient:
         except (KeyError, ValueError, TypeError):
             pass
 
-    def get_exchange_flow_proxy(self) -> Dict[str, float]:
+    def get_exchange_flow_proxy(self) -> dict[str, float]:
         """Returns net flow proxy per symbol based on recent whale activity."""
         if not self.whale_alerts:
             return {s: 0.0 for s in self.symbols}
 
         cutoff = time.time() - 3600
-        flow: Dict[str, float] = {}
+        flow: dict[str, float] = {}
         for alert in self.whale_alerts:
             if alert.timestamp.timestamp() < cutoff:
                 continue

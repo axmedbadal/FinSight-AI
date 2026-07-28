@@ -3,16 +3,15 @@
 import json
 import os
 import sqlite3
+import sys
 import tempfile
-import uuid
 from datetime import datetime, timezone
-from unittest.mock import MagicMock
 
 import pytest
-import sys
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from signal_replay_validator import SignalReplayValidator, SignalValidationRecord
+from signal_replay_validator import SignalReplayValidator
 
 
 @pytest.fixture

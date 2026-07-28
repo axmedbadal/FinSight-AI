@@ -9,19 +9,20 @@ Author: Claude
 Date: 2025-11-06
 """
 
-import sys
-import time
 import logging
+import time
+
 import numpy as np
 import pandas as pd
+
 from adaptive_retraining import (
-    AdaptiveRetrainingSystem, 
-    RetrainingConfig,
-    ModelMetrics,
-    PerformanceMonitor,
+    AdaptiveRetrainingSystem,
+    DataManager,
     DriftDetector,
-    DataManager
+    PerformanceMonitor,
+    RetrainingConfig,
 )
+
 
 def create_sample_data():
     """Create sample training data"""
@@ -81,7 +82,7 @@ def demonstrate_basic_usage():
     try:
         # Generate initial training data
         print("3. Generating initial training data...")
-        initial_data = create_sample_data()
+        create_sample_data()
         
         # Save initial data to data manager
         data_manager = DataManager()
@@ -138,8 +139,8 @@ def demonstrate_basic_usage():
         print("\n9. System demonstration completed successfully!")
         
     except Exception as e:
-        print(f"Error during demonstration: {str(e)}")
-        logging.error(f"Demo error: {str(e)}")
+        print(f"Error during demonstration: {e!s}")
+        logging.error(f"Demo error: {e!s}")
         
     finally:
         print("\n10. Stopping system...")
@@ -209,5 +210,5 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("\nDemonstration interrupted by user.")
     except Exception as e:
-        print(f"\nDemonstration failed: {str(e)}")
-        logging.error(f"Demo failed: {str(e)}")
+        print(f"\nDemonstration failed: {e!s}")
+        logging.error(f"Demo failed: {e!s}")

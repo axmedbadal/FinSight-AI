@@ -1,19 +1,22 @@
 """Tests for Deliverable 3: Real On-Chain & Macro Feeds."""
 
+import json
 import os
 import sys
 import tempfile
-import json
-from datetime import datetime, timezone, timedelta
-
-import pytest
+from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from whale_tracker import WhaleTracker
+from alpha_filters import (
+    apply_alpha_filters,
+    funding_convergence_adjustment,
+    liquidation_cluster_adjustment,
+    ofi_cross_venue_adjustment,
+)
+from feed_health import FeedHealthManager
 from macro_sentiment import MacroSentimentTracker
-from feed_health import FeedHealthManager, get_feed_health
-from alpha_filters import apply_alpha_filters, liquidation_cluster_adjustment, ofi_cross_venue_adjustment, funding_convergence_adjustment
+from whale_tracker import WhaleTracker
 
 
 class TestWhaleTracker:

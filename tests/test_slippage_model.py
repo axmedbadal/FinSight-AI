@@ -2,13 +2,14 @@
 
 import json
 import os
+import sys
 import tempfile
 
 import pytest
-import sys
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from slippage_model import SlippageModel, DEFAULT_REGIME_MULTIPLIERS
+from slippage_model import SlippageModel
 
 
 @pytest.fixture

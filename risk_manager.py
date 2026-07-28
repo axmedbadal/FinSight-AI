@@ -16,19 +16,20 @@ Date: 2025-11-06
 
 import json
 import logging
-import numpy as np
-import pandas as pd
+import warnings
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Tuple, Optional, Any, Union
-from dataclasses import dataclass, asdict
+from typing import Any
+
+import numpy as np
+import pandas as pd
 from scipy import stats
 from scipy.optimize import minimize
-import warnings
+
 warnings.filterwarnings('ignore')
 
 # Configure logging
-import os
 log_dir = Path('logs')
 log_dir.mkdir(parents=True, exist_ok=True)
 
@@ -57,9 +58,9 @@ class Position:
     volatility: float
     beta: float
     entry_time: datetime
-    stop_loss: Optional[float] = None
-    take_profit: Optional[float] = None
-    trailing_stop: Optional[float] = None
+    stop_loss: float | None = None
+    take_profit: float | None = None
+    trailing_stop: float | None = None
 
 
 @dataclass
@@ -88,13 +89,13 @@ class RiskMetrics:
     beta: float
     sharpe_ratio: float
     max_drawdown: float
-    sector_exposures: Dict[str, float]
-    geographic_exposures: Dict[str, float]
-    asset_class_exposures: Dict[str, float]
+    sector_exposures: dict[str, float]
+    geographic_exposures: dict[str, float]
+    asset_class_exposures: dict[str, float]
     correlation_risk: float
     concentration_risk: float
     trailing_stops_triggered: int
-    risk_alerts: List[str]
+    risk_alerts: list[str]
 
 
 @dataclass
@@ -103,8 +104,8 @@ class RiskCheck:
     approved: bool
     recommended_size: float
     risk_score: float
-    violations: List[str] = None
-    warnings: List[str] = None
+    violations: list[str] = None
+    warnings: list[str] = None
     
     def __post_init__(self):
         if self.violations is None:
@@ -193,8 +194,8 @@ class PositionSizer:
             
         return risk_amount / price_risk
     
-    def risk_parity(self, portfolio_value: float, volatilities: Dict[str, float],
-                   correlations: Dict[str, Dict[str, float]], target_risk: float) -> Dict[str, float]:
+    def risk_parity(self, portfolio_value: float, volatilities: dict[str, float],
+                   correlations: dict[str, dict[str, float]], target_risk: float) -> dict[str, float]:
         """
         Calculate risk parity allocation across assets
         
@@ -306,7 +307,7 @@ class StopLossManager:
         else:
             return entry_price + stop_distance
     
-    def time_based_stop(self, entry_time: datetime, max_holding_period: int) -> Optional[datetime]:
+    def time_based_stop(self, entry_time: datetime, max_holding_period: int) -> datetime | None:
         """
         Calculate time-based stop
         
@@ -323,7 +324,7 @@ class StopLossManager:
     
     def profit_taking_levels(self, entry_price: float, target_risk: float,
                            risk_reward_ratio: float = 2.0, 
-                           partial_profit_levels: List[float] = None) -> List[float]:
+                           partial_profit_levels: list[float] | None = None) -> list[float]:
         """
         Calculate profit-taking levels
         
@@ -425,8 +426,8 @@ class MarketRiskCalculator:
         
         return abs(tail_returns.mean())
     
-    def stress_test(self, portfolio_value: float, positions: List[Position],
-                   shock_scenarios: Dict[str, Dict[str, float]]) -> Dict[str, float]:
+    def stress_test(self, portfolio_value: float, positions: list[Position],
+                   shock_scenarios: dict[str, dict[str, float]]) -> dict[str, float]:
         """
         Perform stress testing on portfolio
         
@@ -458,7 +459,7 @@ class MarketRiskCalculator:
         
         return stress_results
     
-    def tail_risk_measurement(self, returns: pd.Series, confidence_levels: List[float] = None) -> Dict[float, float]:
+    def tail_risk_measurement(self, returns: pd.Series, confidence_levels: list[float] | None = None) -> dict[float, float]:
         """
         Measure tail risk at various confidence levels
         
@@ -497,7 +498,7 @@ class PortfolioRiskMonitor:
         self.peak_portfolio_value = 0.0
         self.risk_alerts = []
         
-    def monitor_positions(self, positions: List[Position], portfolio_value: float) -> Dict[str, Any]:
+    def monitor_positions(self, positions: list[Position], portfolio_value: float) -> dict[str, Any]:
         """
         Monitor position-level risk metrics
         
@@ -563,8 +564,8 @@ class PortfolioRiskMonitor:
         
         return position_metrics
     
-    def check_risk_limits(self, position_metrics: Dict[str, Any], 
-                         portfolio_value: float) -> List[str]:
+    def check_risk_limits(self, position_metrics: dict[str, Any], 
+                         portfolio_value: float) -> list[str]:
         """
         Check if risk limits are being violated
         
@@ -608,8 +609,8 @@ class PortfolioRiskMonitor:
         return violations
     
     def calculate_dynamic_adjustments(self, market_volatility: float, 
-                                    position_correlations: Dict[str, Dict[str, float]],
-                                    model_uncertainty: float) -> Dict[str, float]:
+                                    position_correlations: dict[str, dict[str, float]],
+                                    model_uncertainty: float) -> dict[str, float]:
         """
         Calculate dynamic risk adjustments based on market conditions
         
@@ -658,7 +659,7 @@ class RiskManager:
     """Main Risk Manager class coordinating all risk management components"""
     
     def __init__(self, risk_limits: RiskLimits = None, initial_capital: float = 1000000.0, 
-                 max_position_size: float = None, stop_loss: float = None, take_profit: float = None):
+                 max_position_size: float | None = None, stop_loss: float | None = None, take_profit: float | None = None):
         # Create risk limits with provided parameters
         if risk_limits is None:
             risk_limits = RiskLimits()
@@ -673,7 +674,7 @@ class RiskManager:
         self.market_risk_calculator = MarketRiskCalculator()
         self.portfolio_monitor = PortfolioRiskMonitor(self.risk_limits)
         
-        self.positions: List[Position] = []
+        self.positions: list[Position] = []
         self.portfolio_value = initial_capital
         self.portfolio_history = []
         self.risk_metrics_history = []
@@ -706,7 +707,7 @@ class RiskManager:
         logger.info(f"Position added: {position.symbol} - {position.quantity} shares at {position.entry_price}")
         return True
     
-    def check_risk(self, signals: List[Any], portfolio_value: float, positions: Dict[str, Any]) -> RiskCheck:
+    def check_risk(self, signals: list[Any], portfolio_value: float, positions: dict[str, Any]) -> RiskCheck:
         """
         Check risk for a potential trade based on signals.
         
@@ -843,7 +844,7 @@ class RiskManager:
         logger.warning(f"Position {symbol} not found for removal")
         return False
     
-    def update_position_prices(self, new_prices: Dict[str, float]) -> None:
+    def update_position_prices(self, new_prices: dict[str, float]) -> None:
         """
         Update current prices for all positions
         
@@ -854,8 +855,8 @@ class RiskManager:
             if position.symbol in new_prices:
                 position.current_price = new_prices[position.symbol]
     
-    def calculate_position_size(self, symbol: str, signal_data: Dict[str, Any],
-                              current_prices: Dict[str, float]) -> float:
+    def calculate_position_size(self, symbol: str, signal_data: dict[str, Any],
+                              current_prices: dict[str, float]) -> float:
         """
         Calculate optimal position size based on signal and risk parameters
         
@@ -937,7 +938,7 @@ class RiskManager:
         
         return False
     
-    def check_stop_losses(self) -> List[str]:
+    def check_stop_losses(self) -> list[str]:
         """
         Check which positions should be closed due to stop losses
 
@@ -1027,7 +1028,7 @@ class RiskManager:
         
         return risk_metrics
     
-    def perform_stress_testing(self, scenarios: Dict[str, Dict[str, float]] = None) -> Dict[str, Any]:
+    def perform_stress_testing(self, scenarios: dict[str, dict[str, float]] | None = None) -> dict[str, Any]:
         """
         Perform stress testing on the current portfolio
         
@@ -1039,10 +1040,10 @@ class RiskManager:
         """
         if scenarios is None:
             scenarios = {
-                'market_crash': {symbol: -0.20 for symbol in set(pos.symbol for pos in self.positions)},
+                'market_crash': {symbol: -0.20 for symbol in {pos.symbol for pos in self.positions}},
                 'sector_rotation': {symbol: -0.10 if pos.sector == 'Technology' else 0.05 
                                   for pos in self.positions for symbol in [pos.symbol]},
-                'correlation_spike': {symbol: -0.15 for symbol in set(pos.symbol for pos in self.positions)}
+                'correlation_spike': {symbol: -0.15 for symbol in {pos.symbol for pos in self.positions}}
             }
         
         stress_results = self.market_risk_calculator.stress_test(
@@ -1051,7 +1052,7 @@ class RiskManager:
         
         return stress_results
     
-    def get_risk_dashboard_data(self) -> Dict[str, Any]:
+    def get_risk_dashboard_data(self) -> dict[str, Any]:
         """
         Generate comprehensive risk dashboard data
         
@@ -1088,7 +1089,7 @@ class RiskManager:
         return dashboard_data
     
     def _calculate_overall_risk_score(self, risk_metrics: RiskMetrics, 
-                                    position_metrics: Dict[str, Any]) -> float:
+                                    position_metrics: dict[str, Any]) -> float:
         """
         Calculate overall risk score (0-100, where 100 is highest risk)
         
@@ -1131,8 +1132,8 @@ class RiskManager:
         return min(score, 100)  # Cap at 100
     
     def _generate_risk_recommendations(self, risk_metrics: RiskMetrics,
-                                     position_metrics: Dict[str, Any],
-                                     adjustments: Dict[str, float]) -> List[str]:
+                                     position_metrics: dict[str, Any],
+                                     adjustments: dict[str, float]) -> list[str]:
         """
         Generate actionable risk management recommendations
         
@@ -1193,7 +1194,7 @@ class RiskManager:
         except Exception as e:
             logger.error(f"Failed to save risk metrics: {e}")
     
-    def integrate_with_signal_generator(self, signal_data: Dict[str, Any]) -> Dict[str, Any]:
+    def integrate_with_signal_generator(self, signal_data: dict[str, Any]) -> dict[str, Any]:
         """
         Integrate risk management with signal generator
         
@@ -1228,7 +1229,7 @@ class RiskManager:
         
         return risk_adjusted_signals
     
-    def _calculate_signal_risk_score(self, signal: Dict[str, Any]) -> float:
+    def _calculate_signal_risk_score(self, signal: dict[str, Any]) -> float:
         """
         Calculate risk score for a trading signal
         
@@ -1256,7 +1257,7 @@ class RiskManager:
 
 
 # Example usage and testing functions
-def create_sample_portfolio() -> List[Position]:
+def create_sample_portfolio() -> list[Position]:
     """Create a sample portfolio for testing"""
     return [
         Position(
@@ -1311,7 +1312,7 @@ def main():
     logger.info(f"Max Drawdown: {risk_metrics.max_drawdown:.2%}")
     
     # Perform stress testing
-    stress_results = risk_manager.perform_stress_testing()
+    risk_manager.perform_stress_testing()
     logger.info("Stress test completed")
     
     # Get risk dashboard data
@@ -1335,7 +1336,7 @@ def main():
         }
     }
     
-    adjusted_signals = risk_manager.integrate_with_signal_generator(sample_signal)
+    risk_manager.integrate_with_signal_generator(sample_signal)
     logger.info("Signal integration completed")
     
     logger.info("Risk Manager Demo completed successfully")

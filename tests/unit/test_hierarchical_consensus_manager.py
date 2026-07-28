@@ -1,14 +1,12 @@
 """Tests for HierarchicalConsensusManager."""
 
 import pytest
-from hierarchical_consensus_manager import (
-    HierarchicalConsensusManager,
-    CommitteeVote,
-    ConsensusResult,
-    COMMITTEE_CONFIG,
-    COMMITTEE_BY_AGENT,
-)
 
+from hierarchical_consensus_manager import (
+    COMMITTEE_BY_AGENT,
+    COMMITTEE_CONFIG,
+    HierarchicalConsensusManager,
+)
 
 # ---------------------------------------------------------------------------
 # Standalone unit: committee / agent mapping

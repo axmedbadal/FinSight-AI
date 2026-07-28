@@ -8,30 +8,28 @@ Author: FinSight AI Team
 Date: 2025-11-06
 """
 
-import os
-import json
-import pickle
-import logging
-import warnings
-import traceback
-from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Dict, List, Tuple, Optional, Union, Any
-from dataclasses import dataclass, asdict
-from collections import defaultdict, deque
 import gc
+import json
+import logging
+import os
+import pickle
+import warnings
+from collections import defaultdict, deque
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
 
+import joblib
 import numpy as np
 import pandas as pd
 import torch
-import torch.nn as nn
-import torch.optim as optim
-from torch.utils.data import Dataset, DataLoader, TensorDataset
-from sklearn.preprocessing import StandardScaler, MinMaxScaler
-from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
-from sklearn.model_selection import TimeSeriesSplit
 from sklearn.linear_model import LogisticRegression
-import joblib
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.model_selection import TimeSeriesSplit
+from sklearn.preprocessing import MinMaxScaler, StandardScaler
+from torch import nn, optim
+from torch.utils.data import DataLoader, TensorDataset
 
 # Suppress warnings for cleaner output
 warnings.filterwarnings('ignore')
@@ -50,7 +48,7 @@ class NumpyEncoder(json.JSONEncoder):
             return float(obj)
         if isinstance(obj, np.ndarray):
             return obj.tolist()
-        return super(NumpyEncoder, self).default(obj)
+        return super().default(obj)
 
 
 @dataclass
@@ -83,7 +81,7 @@ class ModelConfig:
     clip_grad_norm: float = 1.0
     
     # Prediction settings
-    prediction_horizons: List[int] = None  # [1, 4, 24] for 1h, 4h, 1d
+    prediction_horizons: list[int] = None  # [1, 4, 24] for 1h, 4h, 1d
     confidence_interval: float = 0.95
     
     # Ensemble settings
@@ -103,14 +101,14 @@ class ModelConfig:
 @dataclass
 class TrainingMetrics:
     """Container for training and validation metrics."""
-    train_loss: List[float]
-    val_loss: List[float]
-    train_metrics: Dict[str, List[float]]
-    val_metrics: Dict[str, List[float]]
+    train_loss: list[float]
+    val_loss: list[float]
+    train_metrics: dict[str, list[float]]
+    val_metrics: dict[str, list[float]]
     final_train_loss: float
     final_val_loss: float
-    final_train_metrics: Dict[str, float]
-    final_val_metrics: Dict[str, float]
+    final_train_metrics: dict[str, float]
+    final_val_metrics: dict[str, float]
     training_time: float
     epoch_completed: int
     best_epoch: int
@@ -122,7 +120,7 @@ class AttentionLayer(nn.Module):
     """Multi-head attention layer for feature importance weighting."""
     
     def __init__(self, input_dim: int, attention_dim: int = 64, num_heads: int = 8):
-        super(AttentionLayer, self).__init__()
+        super().__init__()
         self.input_dim = input_dim
         self.attention_dim = attention_dim
         self.num_heads = num_heads
@@ -136,7 +134,7 @@ class AttentionLayer(nn.Module):
         self.dropout = nn.Dropout(0.1)
         
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        batch_size, seq_len, features = x.size()
+        batch_size, seq_len, _features = x.size()
         
         # Linear transformations for Q, K, V
         Q = self.query(x).view(batch_size, seq_len, self.num_heads, -1).transpose(1, 2)
@@ -162,7 +160,7 @@ class PricePredictionModel(nn.Module):
     """Advanced LSTM/GRU model with attention mechanisms for price prediction."""
     
     def __init__(self, config: ModelConfig):
-        super(PricePredictionModel, self).__init__()
+        super().__init__()
         
         self.config = config
         self.hidden_dim = config.hidden_dim
@@ -270,8 +268,8 @@ class PricePredictionModel(nn.Module):
                 nn.init.xavier_uniform_(module.weight)
                 nn.init.constant_(module.bias, 0)
     
-    def forward(self, x: torch.Tensor, return_attention: bool = False) -> Dict[str, torch.Tensor]:
-        batch_size, seq_len, features = x.size()
+    def forward(self, x: torch.Tensor, return_attention: bool = False) -> dict[str, torch.Tensor]:
+        _batch_size, _seq_len, _features = x.size()
         
         # RNN forward pass
         rnn_out, hidden = self.rnn(x)
@@ -303,17 +301,16 @@ class PricePredictionModel(nn.Module):
         # Feature importance scores
         feature_importance = torch.softmax(self.feature_importance(x).squeeze(-1), dim=-1)
         
-        if return_attention:
-            if self.attention is not None:
-                # Compute attention weights for visualization
-                attention_weights = self.attention.get_attention_weights()
-                return {
-                    'predictions': predictions,
-                    'uncertainties': uncertainties,
-                    'feature_importance': feature_importance,
-                    'attention_weights': attention_weights,
-                    'hidden_states': hidden
-                }
+        if return_attention and self.attention is not None:
+            # Compute attention weights for visualization
+            attention_weights = self.attention.get_attention_weights()
+            return {
+                'predictions': predictions,
+                'uncertainties': uncertainties,
+                'feature_importance': feature_importance,
+                'attention_weights': attention_weights,
+                'hidden_states': hidden
+            }
         
         return {
             'predictions': predictions,
@@ -338,7 +335,7 @@ class DataPreprocessor:
         
     def prepare_sequences(self, data: np.ndarray, 
                          target_col: str = 'close',
-                         feature_cols: List[str] = None) -> Tuple[np.ndarray, np.ndarray]:
+                         feature_cols: list[str] | None = None) -> tuple[np.ndarray, np.ndarray]:
         """Create sequences for time series prediction."""
         
         # Handle feature columns
@@ -397,11 +394,11 @@ class DataPreprocessor:
 class EnsemblePredictor:
     """Ensemble predictor for robust price forecasting."""
     
-    def __init__(self, models: List[PricePredictionModel], config: ModelConfig):
+    def __init__(self, models: list[PricePredictionModel], config: ModelConfig):
         self.models = models
         self.config = config
         
-    def predict(self, x: torch.Tensor) -> Dict[str, Dict[str, np.ndarray]]:
+    def predict(self, x: torch.Tensor) -> dict[str, dict[str, np.ndarray]]:
         """Make ensemble predictions with uncertainty quantification."""
         
         all_predictions = defaultdict(list)
@@ -442,7 +439,7 @@ class EnsemblePredictor:
             
             # Confidence intervals
             confidence_interval = self.config.confidence_interval
-            alpha = 1 - confidence_interval
+            1 - confidence_interval
             z_score = 1.96  # Approximation for 95% confidence interval
             
             lower_bound = mean_pred - z_score * total_std
@@ -499,7 +496,7 @@ class ModelTrainer:
     
     def prepare_data(self, data: pd.DataFrame, 
                     target_col: str = 'close',
-                    feature_cols: List[str] = None) -> Tuple[DataLoader, DataLoader]:
+                    feature_cols: list[str] | None = None) -> tuple[DataLoader, DataLoader]:
         """Prepare data for training."""
         
         logger.info("Preparing data for training...")
@@ -657,7 +654,6 @@ class ModelTrainer:
             
             # Calculate validation metrics
             val_metrics = {}
-            train_metrics = {}
             
             for horizon in self.config.prediction_horizons:
                 horizon_str = str(horizon)
@@ -770,7 +766,7 @@ class ModelTrainer:
     
     def train_ensemble(self, data: pd.DataFrame, 
                       target_col: str = 'close',
-                      feature_cols: List[str] = None) -> Dict[str, Any]:
+                      feature_cols: list[str] | None = None) -> dict[str, Any]:
         """Train an ensemble of models for robust prediction."""
         
         logger.info(f"Training ensemble of {self.config.ensemble_size} models...")
@@ -828,11 +824,11 @@ class ModelTrainer:
         return ensemble_info
     
     def evaluate_ensemble(self, ensemble_predictor: EnsemblePredictor, 
-                         data_loader: DataLoader) -> Dict[str, Dict[str, float]]:
+                         data_loader: DataLoader) -> dict[str, dict[str, float]]:
         """Evaluate ensemble performance on validation data."""
         
         all_predictions = defaultdict(lambda: defaultdict(list))
-        all_targets = defaultdict(list)
+        defaultdict(list)
         
         # Collect predictions from all models
         for batch in data_loader:
@@ -875,7 +871,7 @@ class ModelTrainer:
         
         return performance
     
-    def save_ensemble(self, ensemble_info: Dict[str, Any]):
+    def save_ensemble(self, ensemble_info: dict[str, Any]):
         """Save trained ensemble model."""
         
         self.model_version += 1
@@ -921,7 +917,7 @@ class ModelTrainer:
         
         logger.info(f"Ensemble saved to {version_dir}")
         
-    def update_model_registry(self, metadata: Dict[str, Any]):
+    def update_model_registry(self, metadata: dict[str, Any]):
         """Update model registry with new model information."""
         
         registry_path = self.model_dir / "model_registry.json"
@@ -954,7 +950,7 @@ class ModelTrainer:
             # Find best previous model
             best_previous_r2 = -float('inf')
             for model in registry['models'][:-1]:
-                if 'performance' in model and model['performance']:
+                if model.get('performance'):
                     r2_scores = [perf['r2_score'] for perf in model['performance'].values()]
                     avg_r2 = np.mean(r2_scores) if r2_scores else -float('inf')
                     best_previous_r2 = max(best_previous_r2, avg_r2)
@@ -969,7 +965,7 @@ class ModelTrainer:
         with open(registry_path, 'w') as f:
             json.dump(registry, f, indent=2, cls=NumpyEncoder)
     
-    def load_latest_model(self) -> Tuple[Optional[EnsemblePredictor], Optional[Dict[str, Any]]]:
+    def load_latest_model(self) -> tuple[EnsemblePredictor | None, dict[str, Any] | None]:
         """Load the latest trained ensemble model."""
         
         registry_path = self.model_dir / "model_registry.json"
@@ -1019,7 +1015,7 @@ class ModelTrainer:
     
     def predict(self, data: pd.DataFrame, 
                target_col: str = 'close',
-               feature_cols: List[str] = None) -> Dict[str, Any]:
+               feature_cols: list[str] | None = None) -> dict[str, Any]:
         """Make predictions using the latest trained model."""
         
         # Load latest model
@@ -1046,7 +1042,7 @@ class ModelTrainer:
         
         return result
     
-    def should_retrain(self, recent_performance: Dict[str, float]) -> Tuple[bool, str]:
+    def should_retrain(self, recent_performance: dict[str, float]) -> tuple[bool, str]:
         """Determine if the model should be retrained based on performance degradation."""
         
         # Check time-based retraining
@@ -1072,8 +1068,8 @@ class ModelTrainer:
     
     def retrain_model(self, data: pd.DataFrame, 
                      target_col: str = 'close',
-                     feature_cols: List[str] = None,
-                     force_retrain: bool = False) -> Dict[str, Any]:
+                     feature_cols: list[str] | None = None,
+                     force_retrain: bool = False) -> dict[str, Any]:
         """Retrain the model with new data."""
         
         if not force_retrain:
@@ -1099,7 +1095,7 @@ class ModelTrainer:
         
         return ensemble_info
     
-    def get_recent_performance(self) -> Dict[str, float]:
+    def get_recent_performance(self) -> dict[str, float]:
         """Get recent model performance metrics."""
         
         ensemble_predictor, metadata = self.load_latest_model()
@@ -1118,7 +1114,7 @@ class ModelTrainer:
     def cross_validate(self, data: pd.DataFrame, 
                       n_splits: int = 5,
                       target_col: str = 'close',
-                      feature_cols: List[str] = None) -> Dict[str, Any]:
+                      feature_cols: list[str] | None = None) -> dict[str, Any]:
         """Perform time series cross-validation."""
         
         logger.info(f"Starting {n_splits}-fold time series cross-validation...")
@@ -1211,7 +1207,7 @@ class ModelTrainer:
             'std_r2': np.std(r2_scores)
         }
         
-        logger.info(f"Cross-validation completed:")
+        logger.info("Cross-validation completed:")
         logger.info(f"  Mean MAE: {cv_results['overall_metrics']['mean_mae']:.6f} ± {cv_results['overall_metrics']['std_mae']:.6f}")
         logger.info(f"  Mean RMSE: {cv_results['overall_metrics']['mean_rmse']:.6f} ± {cv_results['overall_metrics']['std_rmse']:.6f}")
         logger.info(f"  Mean R²: {cv_results['overall_metrics']['mean_r2']:.4f} ± {cv_results['overall_metrics']['std_r2']:.4f}")
@@ -1238,7 +1234,7 @@ class DataDriftDetector:
                 'kurtosis': data[col].kurtosis()
             }
     
-    def detect_drift(self, data: pd.DataFrame) -> Dict[str, Any]:
+    def detect_drift(self, data: pd.DataFrame) -> dict[str, Any]:
         """Detect data drift compared to baseline."""
         
         drift_results = {
@@ -1356,7 +1352,7 @@ def main():
     logger.info("Starting ML Trainer demonstration...")
     
     # Create sample data
-    from feature_engineer import create_sample_data, FeatureEngineer
+    from feature_engineer import FeatureEngineer, create_sample_data
     
     logger.info("Creating sample data...")
     sample_data = create_sample_data('1h', 1000)

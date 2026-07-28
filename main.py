@@ -19,22 +19,24 @@ Date: 2025-11-06
 Version: 2.0.0
 """
 
-import asyncio
 import argparse
+import asyncio
 import json
 import logging
-from db_layer import get_sync_connection as _db_get_sync_connection, pg_compatible_ddl as _pg_ddl
 import os
-import sys
 import signal
+import sys
+import threading
 import time
+import traceback
+import warnings
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Any
-from dataclasses import dataclass, asdict
-import traceback
-import threading
-import warnings
+from typing import Any
+
+from db_layer import get_sync_connection as _db_get_sync_connection
+from db_layer import pg_compatible_ddl as _pg_ddl
 
 # Suppress warnings for cleaner output
 warnings.filterwarnings('ignore')
@@ -87,7 +89,8 @@ except ImportError as e:
     NewsAnalyzer = None
 
 try:
-    from adaptive_retraining import AdaptiveRetrainingSystem as AdaptiveRetraining, RetrainingConfig
+    from adaptive_retraining import AdaptiveRetrainingSystem as AdaptiveRetraining
+    from adaptive_retraining import RetrainingConfig
 except ImportError as e:
     print(f"Warning: AdaptiveRetraining could not be imported: {e}")
     AdaptiveRetraining = None
@@ -100,15 +103,15 @@ class SystemConfig:
     
     # Operation settings
     operation_mode: str = "monitor"
-    symbols: List[str] = None
-    timeframes: List[str] = None
-    crypto_spot_universe: List[str] = None
+    symbols: list[str] = None
+    timeframes: list[str] = None
+    crypto_spot_universe: list[str] = None
     default_timeframe: str = "15m"
     mtf_alignment_required: bool = True
     mtf_min_agreement: int = 2
     
     # Data collection settings
-    data_sources: List[str] = None
+    data_sources: list[str] = None
     collection_interval: int = 60  # seconds
     max_history_days: int = 365
     
@@ -129,7 +132,7 @@ class SystemConfig:
     
     # Monitoring settings
     monitoring_interval: int = 30
-    alert_thresholds: Dict[str, float] = None
+    alert_thresholds: dict[str, float] = None
     
     # Performance settings
     max_workers: int = 4
@@ -145,10 +148,10 @@ class SystemConfig:
     retry_attempts: int = 3
     
     # Component Configs
-    newsapi: Dict[str, Any] = None
-    finviz: Dict[str, Any] = None
-    processing: Dict[str, Any] = None
-    monitoring: Dict[str, Any] = None
+    newsapi: dict[str, Any] = None
+    finviz: dict[str, Any] = None
+    processing: dict[str, Any] = None
+    monitoring: dict[str, Any] = None
 
     sentiment_weight: float = 0.15
     use_calibrated_confidence: bool = True
@@ -167,13 +170,13 @@ class SystemConfig:
     output_dir: str = "output"
     
     # v5.1 config blocks (dicts for backward compatibility)
-    win_definition: Dict[str, Any] = None
-    meta_labeler: Dict[str, Any] = None
-    risk_management: Dict[str, Any] = None
-    circuit_breakers: Dict[str, Any] = None
-    agent_auto_disable: Dict[str, Any] = None
-    pair_strategy_boosts: Dict[str, Any] = None
-    dynamic_exits: Dict[str, Any] = None
+    win_definition: dict[str, Any] = None
+    meta_labeler: dict[str, Any] = None
+    risk_management: dict[str, Any] = None
+    circuit_breakers: dict[str, Any] = None
+    agent_auto_disable: dict[str, Any] = None
+    pair_strategy_boosts: dict[str, Any] = None
+    dynamic_exits: dict[str, Any] = None
     
     def __post_init__(self):
         if self.symbols is None:
@@ -730,7 +733,7 @@ class SystemOrchestrator:
         """Start the web dashboard (Flask + SocketIO) in a background thread"""
         try:
             import sys
-            project_root = str(Path('.').resolve())
+            project_root = str(Path.cwd())
             if project_root not in sys.path:
                 sys.path.insert(0, project_root)
             from monitoring_system.monitoring_api import start_dashboard_only
@@ -937,8 +940,8 @@ class SystemOrchestrator:
     
     async def _check_data_quality(self):
         """Check data quality metrics using real file ages."""
-        from pathlib import Path
         import time
+        from pathlib import Path
 
         data_dir = Path(self.config.data_dir)
         ages_minutes = []
@@ -996,7 +999,7 @@ class SystemOrchestrator:
         
         # Risk alerts
         if risk["risk_status"] != "within_limits":
-            alerts.append(f"Risk limits exceeded")
+            alerts.append("Risk limits exceeded")
         
         if alerts:
             for alert in alerts:
@@ -1110,8 +1113,9 @@ class SystemOrchestrator:
     async def _load_processed_data(self, symbol):
         """Load processed data for training from real feature files"""
         try:
-            import pandas as pd
             from pathlib import Path
+
+            import pandas as pd
 
             data_dir = Path(self.config.data_dir)
             features_dir = data_dir / "processed" / "features"
@@ -1488,9 +1492,8 @@ Examples:
     
     # Setup logging
     config.log_level = args.log_level
-    log_level = getattr(logging, config.log_level)
+    getattr(logging, config.log_level)
     if args.verbose:
-        log_level = logging.DEBUG
         config.log_level = 'DEBUG'
     
     # Print startup information

@@ -20,32 +20,33 @@ Date: 2025-11-06
 """
 
 import asyncio
+import hashlib
 import json
 import logging
 import random
 import re
-from db_layer import get_sync_connection as _db_get_sync_connection, get_backend_name as _backend_name
+
+# Configure logging
 import time
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple, Any
-from dataclasses import dataclass, asdict
-from concurrent.futures import ThreadPoolExecutor
-import hashlib
+from typing import Any
+
+import aiofiles
 
 # Third-party imports
 import aiohttp
-import aiofiles
 import requests
 from bs4 import BeautifulSoup
-import pandas as pd
-import numpy as np
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 
-# Configure logging
-import sys
+from db_layer import get_backend_name as _backend_name
+from db_layer import get_sync_connection as _db_get_sync_connection
+
 # sys.path.append('/workspace') # Removed hardcoded path
-from logging_config import setup_logging, get_logger
+from logging_config import get_logger, setup_logging
+
 
 # Data classes for structured data
 @dataclass
@@ -57,14 +58,14 @@ class NewsArticle:
     source: str
     published_at: datetime
     category: str
-    ticker_symbols: List[str]
+    ticker_symbols: list[str]
     sentiment_score: float
     relevance_score: float
     article_id: str
     content: str = ""
     image_url: str = ""
     
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
         data = asdict(self)
         data['published_at'] = self.published_at.isoformat()
@@ -80,10 +81,10 @@ class NewsArticle:
 @dataclass
 class MarketData:
     """Market sentiment and performance data."""
-    sector_performance: Dict[str, float]
-    market_sentiment: Dict[str, float]
-    top_movers: Dict[str, List[str]]
-    fear_greed_index: Optional[float] = None
+    sector_performance: dict[str, float]
+    market_sentiment: dict[str, float]
+    top_movers: dict[str, list[str]]
+    fear_greed_index: float | None = None
     timestamp: datetime = None
     
     def __post_init__(self):
@@ -122,11 +123,11 @@ class NewsAPIClient:
         return self.quota_used < self.quota_limit
     
     async def get_financial_news(self, 
-                                keywords: List[str] = None,
-                                categories: List[str] = None,
+                                keywords: list[str] | None = None,
+                                categories: list[str] | None = None,
                                 language: str = "en",
                                 page_size: int = 100,
-                                from_date: datetime = None) -> List[Dict[str, Any]]:
+                                from_date: datetime | None = None) -> list[dict[str, Any]]:
         """
         Fetch financial news from NewsAPI.
         
@@ -204,7 +205,7 @@ class FinvizScraper:
         self.last_request_time = 0
         self.min_interval = 2.0  # Minimum seconds between requests
     
-    def _rotate_user_agent(self) -> Dict[str, str]:
+    def _rotate_user_agent(self) -> dict[str, str]:
         """Rotate user agent to avoid detection."""
         user_agents = [
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -224,7 +225,7 @@ class FinvizScraper:
         
         self.last_request_time = time.time()
     
-    def _parse_finviz_page(self, html_content: str) -> List[Dict[str, Any]]:
+    def _parse_finviz_page(self, html_content: str) -> list[dict[str, Any]]:
         """Parse Finviz news page HTML."""
         try:
             soup = BeautifulSoup(html_content, 'html.parser')
@@ -316,7 +317,7 @@ class FinvizScraper:
             self.logger.error(f"Error parsing Finviz time '{time_text}': {e}")
             return datetime.now()
     
-    async def get_market_news(self, limit: int = 50) -> List[Dict[str, Any]]:
+    async def get_market_news(self, limit: int = 50) -> list[dict[str, Any]]:
         """
         Get market news from Finviz.
         
@@ -367,7 +368,7 @@ class DataProcessor:
         self.money_pattern = re.compile(r'\$[\d,]+(?:\.\d{2})?')
         self.percentage_pattern = re.compile(r'\d+(?:\.\d+)?%')
     
-    def extract_ticker_symbols(self, text: str) -> List[str]:
+    def extract_ticker_symbols(self, text: str) -> list[str]:
         """Extract stock ticker symbols from text."""
         potential_tickers = self.ticker_pattern.findall(text)
         
@@ -378,7 +379,7 @@ class DataProcessor:
             'FROM', 'THEY', 'KNOW', 'WANT', 'BEEN', 'GOOD', 'MUCH', 'SOME',
             'TIME', 'VERY', 'WHEN', 'COME', 'HERE', 'JUST', 'LIKE', 'LONG',
             'MAKE', 'MANY', 'OVER', 'SUCH', 'TAKE', 'THAN', 'THEIR', 'THEM',
-            'WAY', 'WHAT', 'WILL', 'WORK', 'WORLD', 'WOULD', 'GET', 'HAS', 'ITS'
+            'WAY', 'WHAT', 'WORK', 'WORLD', 'WOULD', 'GET', 'HAS', 'ITS'
         }
         
         # Filter out common words and short strings
@@ -414,7 +415,7 @@ class DataProcessor:
             self.logger.warning(f"Error calculating sentiment: {e}")
             return 0.0
     
-    def calculate_relevance_score(self, article: Dict[str, Any]) -> float:
+    def calculate_relevance_score(self, article: dict[str, Any]) -> float:
         """Calculate relevance score for financial news."""
         title = article.get('title', '').lower()
         description = article.get('description', '').lower()
@@ -451,7 +452,7 @@ class DataProcessor:
         
         return min(score, 1.0)  # Cap at 1.0
     
-    def clean_article(self, raw_article: Dict[str, Any]) -> NewsArticle:
+    def clean_article(self, raw_article: dict[str, Any]) -> NewsArticle:
         """Clean and process raw article data."""
         try:
             # Extract text content
@@ -509,7 +510,7 @@ class DataProcessor:
 class NewsAnalyzer:
     """Main news analysis orchestrator."""
     
-    def __init__(self, config: Dict[str, Any]):
+    def __init__(self, config: dict[str, Any]):
         """Initialize the news analyzer with configuration."""
         # Setup logger
         setup_logging('logs')
@@ -630,8 +631,8 @@ class NewsAnalyzer:
             return False
     
     async def fetch_news_concurrent(self, 
-                                  newsapi_params: Dict[str, Any] = None,
-                                  finviz_limit: int = 50) -> List[NewsArticle]:
+                                  newsapi_params: dict[str, Any] | None = None,
+                                  finviz_limit: int = 50) -> list[NewsArticle]:
         """Fetch news from multiple sources concurrently."""
         tasks = []
         
@@ -662,7 +663,7 @@ class NewsAnalyzer:
         
         return results
     
-    async def process_articles(self, raw_articles: Dict[str, List[Dict[str, Any]]]) -> List[NewsArticle]:
+    async def process_articles(self, raw_articles: dict[str, list[dict[str, Any]]]) -> list[NewsArticle]:
         """Process raw articles into structured NewsArticle objects."""
         all_processed = []
         
@@ -689,7 +690,7 @@ class NewsAnalyzer:
         self.logger.info(f"Processed {len(all_processed)} unique articles total")
         return all_processed
     
-    async def _process_single_article(self, raw_article: Dict[str, Any]) -> NewsArticle:
+    async def _process_single_article(self, raw_article: dict[str, Any]) -> NewsArticle:
         """Process a single raw article."""
         try:
             return self.data_processor.clean_article(raw_article)
@@ -697,7 +698,7 @@ class NewsAnalyzer:
             self.logger.warning(f"Error processing article: {e}")
             return None
     
-    async def save_processed_news(self, articles: List[NewsArticle]) -> str:
+    async def save_processed_news(self, articles: list[NewsArticle]) -> str:
         """Save processed news to JSON file."""
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         filename = f"news_analysis_{timestamp}.json"
@@ -771,7 +772,7 @@ class NewsAnalyzer:
         else:
             return 'Negative'
     
-    async def get_market_sentiment_summary(self, hours_back: int = 24) -> Dict[str, Any]:
+    async def get_market_sentiment_summary(self, hours_back: int = 24) -> dict[str, Any]:
         """Generate market sentiment summary from recent articles."""
         try:
             with _db_get_sync_connection(self.db_path) as conn:
@@ -856,11 +857,11 @@ class NewsAnalyzer:
             return {"error": str(e)}
     
     async def run_analysis(self, 
-                          newsapi_keywords: List[str] = None,
-                          newsapi_categories: List[str] = None,
+                          newsapi_keywords: list[str] | None = None,
+                          newsapi_categories: list[str] | None = None,
                           finviz_limit: int = 50,
                           relevance_threshold: float = 0.3,
-                          save_to_file: bool = True) -> Dict[str, Any]:
+                          save_to_file: bool = True) -> dict[str, Any]:
         """
         Run complete news analysis workflow.
         
@@ -928,7 +929,7 @@ class NewsAnalyzer:
             self.logger.error(f"Error in news analysis workflow: {e}")
             return {}
 
-    async def get_symbol_news(self, symbol: str, days_back: int = 7, max_articles: int = 100) -> List[Dict[str, Any]]:
+    async def get_symbol_news(self, symbol: str, days_back: int = 7, max_articles: int = 100) -> list[dict[str, Any]]:
         """
         Get news articles for a specific symbol.
         
@@ -1000,7 +1001,7 @@ async def background_news_monitor(analyzer: NewsAnalyzer,
 
 
 # Configuration and utility functions
-def load_config(config_path: str = None) -> Dict[str, Any]:
+def load_config(config_path: str | None = None) -> dict[str, Any]:
     """Load configuration from file or environment."""
     config = {
         'newsapi_key': '',  # Set this in environment or config
@@ -1044,7 +1045,7 @@ async def main():
             save_to_file=True
         )
         
-        print(f"Analysis completed!")
+        print("Analysis completed!")
         print(f"Total articles processed: {results['total_articles_processed']}")
         print(f"High relevance articles: {results['high_relevance_articles']}")
         print(f"Results saved to: {results['saved_file']}")
@@ -1052,7 +1053,7 @@ async def main():
         # Print sentiment summary
         if 'sentiment_summary' in results:
             summary = results['sentiment_summary']
-            print(f"\nMarket Sentiment Summary:")
+            print("\nMarket Sentiment Summary:")
             print(f"Average sentiment: {summary.get('average_sentiment', 0):.3f}")
             print(f"Sentiment trend: {summary.get('sentiment_trend', 'Unknown')}")
             

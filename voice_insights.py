@@ -10,7 +10,8 @@ Date: 2026-05-17
 """
 
 import logging
-from typing import Dict, Any, Optional
+from typing import Any
+
 
 class VoiceInsightsEngine:
     """

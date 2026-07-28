@@ -5,16 +5,13 @@ This file demonstrates how to use the sentiment_model.py for various financial s
 """
 
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 # Import the sentiment model
 from models.sentiment_model import (
     SentimentModel,
-    SentimentResult,
-    SentimentBatch,
-    MarketContext,
     create_market_context,
-    load_sentiment_results
+    load_sentiment_results,
 )
 
 # Configure logging
@@ -301,5 +298,5 @@ if __name__ == "__main__":
         logger.info("All sentiment analysis examples completed successfully!")
         
     except Exception as e:
-        logger.error(f"Error running examples: {str(e)}")
+        logger.error(f"Error running examples: {e!s}")
         raise

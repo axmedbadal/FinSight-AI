@@ -1,24 +1,20 @@
 """Tests for SeasonalityAgent — session overlap and day-of-week patterns."""
 
+from datetime import datetime, timezone
+
 import numpy as np
 import pandas as pd
-import pytest
-from datetime import datetime, timezone, timedelta
-from unittest.mock import patch, MagicMock
 
+from finsight_ai.agents.base_agent import AgentSignalType
 from finsight_ai.agents.seasonality_agent import (
+    WEEKLY_SEASONAL_BIAS,
     SeasonalityAgent,
     compute_seasonality,
+    funding_rate_cycle_adjustment,
     get_active_session,
     session_volatility_multiplier,
-    funding_rate_cycle_adjustment,
     token_unlock_adjustment,
-    SESSION_OVERLAPS,
-    WEEKLY_SEASONAL_BIAS,
-    FUNDING_RESET_HOURS,
-    TOKEN_UNLOCK_CALENDAR,
 )
-from finsight_ai.agents.base_agent import AgentSignalType
 
 
 class TestSessionDetection:
@@ -48,34 +44,34 @@ class TestComputeSeasonality:
     def test_bullish_monday_london_open(self):
         dt = datetime(2026, 6, 22, 8, 0, tzinfo=timezone.utc)
         assert dt.weekday() == 0
-        direction, conf, meta = compute_seasonality(dt, WEEKLY_SEASONAL_BIAS)
+        direction, conf, _meta = compute_seasonality(dt, WEEKLY_SEASONAL_BIAS)
         assert direction == "BUY"
         assert conf > 0.3
 
     def test_thursday_mild_bearish(self):
         dt = datetime(2026, 6, 25, 14, 0, tzinfo=timezone.utc)
         assert dt.weekday() == 3
-        direction, conf, meta = compute_seasonality(dt, WEEKLY_SEASONAL_BIAS)
+        direction, conf, _meta = compute_seasonality(dt, WEEKLY_SEASONAL_BIAS)
         assert direction == "SELL"
         assert conf > 0.3
 
     def test_wednesday_low_activity(self):
         dt = datetime(2026, 6, 24, 3, 0, tzinfo=timezone.utc)
         assert dt.weekday() == 2
-        direction, conf, meta = compute_seasonality(dt, WEEKLY_SEASONAL_BIAS)
+        direction, conf, _meta = compute_seasonality(dt, WEEKLY_SEASONAL_BIAS)
         assert direction == "NEUTRAL"
         assert conf == 0.0
 
     def test_saturday_bullish(self):
         dt = datetime(2026, 6, 27, 14, 0, tzinfo=timezone.utc)
         assert dt.weekday() == 5
-        direction, conf, meta = compute_seasonality(dt, WEEKLY_SEASONAL_BIAS)
+        direction, conf, _meta = compute_seasonality(dt, WEEKLY_SEASONAL_BIAS)
         assert direction == "BUY"
         assert conf > 0.3
 
     def test_high_vol_session_trend_following(self):
         dt = datetime(2026, 6, 22, 14, 0, tzinfo=timezone.utc)
-        direction, conf, meta = compute_seasonality(dt, WEEKLY_SEASONAL_BIAS, price_trend=0.02)
+        direction, conf, _meta = compute_seasonality(dt, WEEKLY_SEASONAL_BIAS, price_trend=0.02)
         assert direction in ("BUY", "SELL")
         assert conf > 0.3
 
@@ -145,29 +141,29 @@ class TestSeasonalityAgent:
 class TestFundingRateCycle:
     def test_near_reset_detected(self):
         dt = datetime(2026, 6, 22, 7, 55, tzinfo=timezone.utc)
-        adj, boost, note = funding_rate_cycle_adjustment(dt, 0.0)
+        _adj, boost, _note = funding_rate_cycle_adjustment(dt, 0.0)
         assert boost == 1.15
 
     def test_far_from_reset(self):
         dt = datetime(2026, 6, 22, 10, 0, tzinfo=timezone.utc)
-        adj, boost, note = funding_rate_cycle_adjustment(dt, 0.0)
+        _adj, boost, _note = funding_rate_cycle_adjustment(dt, 0.0)
         assert boost == 1.0
 
     def test_high_funding_reduces_confidence(self):
         dt = datetime(2026, 6, 22, 8, 0, tzinfo=timezone.utc)
-        adj, boost, note = funding_rate_cycle_adjustment(dt, 0.008)
+        adj, _boost, note = funding_rate_cycle_adjustment(dt, 0.008)
         assert adj < 0
         assert note is not None
 
     def test_negative_funding_boosts_confidence(self):
         dt = datetime(2026, 6, 22, 8, 0, tzinfo=timezone.utc)
-        adj, boost, note = funding_rate_cycle_adjustment(dt, -0.006)
+        adj, _boost, note = funding_rate_cycle_adjustment(dt, -0.006)
         assert adj > 0
         assert note is not None
 
     def test_zero_funding_no_adjustment(self):
         dt = datetime(2026, 6, 22, 8, 0, tzinfo=timezone.utc)
-        adj, boost, note = funding_rate_cycle_adjustment(dt, 0.0)
+        adj, _boost, note = funding_rate_cycle_adjustment(dt, 0.0)
         assert adj == 0.0
         assert note is None
 
@@ -193,12 +189,12 @@ class TestTokenUnlock:
 
     def test_recent_unlock_small_reduction(self):
         dt = datetime(2026, 7, 2, 12, 0, tzinfo=timezone.utc)
-        adj, note = token_unlock_adjustment(dt, "SOLUSDT")
+        adj, _note = token_unlock_adjustment(dt, "SOLUSDT")
         assert adj < 0
 
     def test_compute_seasonality_includes_funding_and_unlock(self):
         dt = datetime(2026, 6, 28, 12, 0, tzinfo=timezone.utc)
-        direction, conf, meta = compute_seasonality(
+        _direction, _conf, meta = compute_seasonality(
             dt, WEEKLY_SEASONAL_BIAS,
             price_trend=0.01, funding_rate=0.006, symbol="SUIUSDT",
         )

@@ -2,13 +2,14 @@
 Unit tests for sentiment_model.py module
 """
 
-import pytest
 import asyncio
-import numpy as np
-from unittest.mock import Mock, patch, AsyncMock
+from unittest.mock import Mock
+
+import pytest
 
 # Import testing framework components
 from tests.mocks.mock_data_generator import get_test_data_generator
+
 
 class MockSentimentModel:
     def __init__(self):
@@ -204,11 +205,7 @@ class TestSentimentAnalysisIntegration:
         # Calculate accuracy (simplified)
         accurate_predictions = 0
         for result in results:
-            if result["actual_sentiment"] > 0.1 and result["predicted_sentiment"] == "positive":
-                accurate_predictions += 1
-            elif result["actual_sentiment"] < -0.1 and result["predicted_sentiment"] == "negative":
-                accurate_predictions += 1
-            elif abs(result["actual_sentiment"]) <= 0.1 and result["predicted_sentiment"] == "neutral":
+            if result["actual_sentiment"] > 0.1 and result["predicted_sentiment"] == "positive" or result["actual_sentiment"] < -0.1 and result["predicted_sentiment"] == "negative" or abs(result["actual_sentiment"]) <= 0.1 and result["predicted_sentiment"] == "neutral":
                 accurate_predictions += 1
         
         accuracy = accurate_predictions / len(results)

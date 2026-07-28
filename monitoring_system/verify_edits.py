@@ -1,4 +1,5 @@
 import os
+
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 # Check dashboard.html for key edit markers
@@ -16,7 +17,7 @@ checks = [
 
 for needle, label in checks:
     found = needle in dash
-    print("  %s: %s" % (label, "FOUND" if found else "MISSING"))
+    print("  {}: {}".format(label, "FOUND" if found else "MISSING"))
 
 print("dashboard.html size:", len(dash))
 
@@ -31,11 +32,12 @@ checks2 = [
 
 for needle, label in checks2:
     found = needle in api
-    print("  %s: %s" % (label, "FOUND" if found else "MISSING"))
+    print("  {}: {}".format(label, "FOUND" if found else "MISSING"))
 
 print("monitoring_api.py size:", len(api))
 
 # Now check what git thinks
 import subprocess
+
 r = subprocess.run(['git', 'diff', '--stat'], capture_output=True, text=True)
 print("\ngit diff --stat:\n" + (r.stdout or "(empty)"))

@@ -3,20 +3,19 @@ Integration modules for monitoring existing FinSight AI components
 Connects monitoring system with data collector, ML trainer, risk manager, etc.
 """
 
-import asyncio
 import json
 import logging
-from datetime import datetime, timedelta
-import sqlite3
 import sys
-from typing import Dict, List, Any, Optional
 import threading
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 # DB abstraction layer — routes through db_layer for configurable backend
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from db_layer import get_sync_connection as _db_get_sync_connection, get_backend_name as _get_backend
+from db_layer import get_backend_name as _get_backend
+from db_layer import get_sync_connection as _db_get_sync_connection
 
 # Setup logging
 logger = logging.getLogger(__name__)
@@ -32,7 +31,7 @@ class ComponentIntegrator:
     def __init__(self, monitoring_system):
         self.monitoring_system = monitoring_system
         self.running = False
-        self._last_alert_times: Dict[str, float] = {}
+        self._last_alert_times: dict[str, float] = {}
 
     def start_monitoring(self):
         """Start monitoring integration"""
@@ -55,14 +54,13 @@ class ComponentIntegrator:
 
     def collect_and_report_metrics(self):
         """Override in subclasses to collect component-specific metrics"""
-        pass
 
     def get_monitoring_interval(self) -> int:
         """Return monitoring interval in seconds"""
         return 30
 
     def create_alert_sync(self, title: str, description: str,
-                          severity: str, category: str) -> Optional[str]:
+                          severity: str, category: str) -> str | None:
         """Thread-safe synchronous alert creation with cooldown.
 
         Writes directly to the SQLite database so it can be safely called
@@ -547,52 +545,78 @@ class SignalGeneratorIntegrator(ComponentIntegrator):
     def __init__(self, monitoring_system):
         super().__init__(monitoring_system)
         self.signal_history = []
+        self._sg = None
+        self._exchange = None
         
+    def _get_signal_generator(self):
+        if self._sg is None:
+            from signal_generator import SignalGenerator
+            self._sg = SignalGenerator()
+        return self._sg
+    
+    def _get_exchange(self):
+        if self._exchange is None:
+            import ccxt
+            self._exchange = ccxt.binance({'options': {'defaultType': 'spot'}})
+        return self._exchange
+    
     def collect_and_report_metrics(self):
-        """Collect and report signal generation metrics"""
         try:
             self.monitor_signal_generation()
             self.track_signal_performance()
             self.analyze_signal_distribution()
-            
         except Exception as e:
             logger.error(f"Error collecting signal generator metrics: {e}")
     
-    def _realistic_price(self, symbol: str) -> float:
-        """Return a realistic simulated price for the given symbol."""
-        import random
-        mid, vol = self.REALISTIC_PRICE_RANGES.get(symbol, (200.0, 0.03))
-        return round(mid * (1 + random.uniform(-vol, vol)), 6 if mid < 1 else 2)
+    def _fetch_prices(self, symbols):
+        prices = {}
+        exchange = self._get_exchange()
+        for sym in symbols:
+            try:
+                ticker = exchange.fetch_ticker(sym.replace('USDT', '/USDT'))
+                if ticker and 'last' in ticker and ticker['last'] is not None:
+                    prices[sym] = float(ticker['last'])
+            except Exception:
+                mid = self.REALISTIC_PRICE_RANGES.get(sym, (200.0, 0.03))[0]
+                prices[sym] = mid
+        return prices
     
     def monitor_signal_generation(self):
-        """Monitor signal generation rate and quality"""
         try:
-            # This would integrate with actual signal generator
-            # For demo, simulate signal generation
+            sg = self._get_signal_generator()
+            symbols = [s for s in self.REALISTIC_PRICE_RANGES if s != 'AMZN']
             
-            import random
+            signals = sg.generate_signals(symbols)
+            if not signals:
+                return
             
-            # Simulate recent signals
+            prices = self._fetch_prices(symbols)
             current_time = datetime.now()
-            for i in range(random.randint(0, 3)):  # 0-3 new signals
-                sym = random.choice(['SOLUSDT', 'XRPUSDT', 'SUIUSDT', 'DOTUSDT', 'ADAUSDT', 'XLMUSDT'])
-                signal = {
-                    'timestamp': current_time,
-                    'symbol': sym,
-                    'type': random.choice(['buy', 'sell', 'hold']),
-                    'confidence': random.uniform(0.6, 0.95),
-                    'price': self._realistic_price(sym),
-                    'predicted_return': random.uniform(-0.1, 0.1)
-                }
-                self.signal_history.append(signal)
             
-            # Keep only recent signals (last 24 hours)
+            for sig in signals:
+                if sig.signal_type.value in ('BUY', 'SELL', 'STRONG_BUY', 'STRONG_SELL'):
+                    price = prices.get(sig.symbol)
+                    if price is None or price <= 0:
+                        continue
+                    signal_dict = {
+                        'timestamp': sig.timestamp,
+                        'symbol': sig.symbol,
+                        'type': sig.signal_type.value.lower(),
+                        'confidence': sig.confidence,
+                        'price': price,
+                        'predicted_return': float(sig.signal_strength.value) if hasattr(sig.signal_strength, 'value') else 0.0,
+                        'execute': True,
+                        'quantity': sig.position_size or 0.02,
+                        'signal_strength': float(sig.signal_strength.value) if hasattr(sig.signal_strength, 'value') else 0.0,
+                        'metadata': {'rationale': sig.rationale, 'timeframe': sig.timeframe},
+                    }
+                    self.monitoring_system.db_manager.insert_signal_performance(signal_dict)
+                    self.signal_history.append(signal_dict)
+            
             cutoff = current_time - timedelta(hours=24)
-            self.signal_history = [s for s in self.signal_history if s['timestamp'] > cutoff]
-            
-            # Calculate signal generation rate
-            recent_signals = [s for s in self.signal_history if s['timestamp'] > current_time - timedelta(minutes=5)]
-            signal_rate = len(recent_signals) / 5  # signals per minute
+            self.signal_history = [s for s in self.signal_history if s.get('timestamp', current_time) > cutoff]
+            recent_signals = [s for s in self.signal_history if s.get('timestamp', current_time) > current_time - timedelta(minutes=5)]
+            signal_rate = len(recent_signals) / 5
             
             self.monitoring_system.monitors['signals'].log_metric(
                 self.monitoring_system.monitors['signals'].MonitoringMetric(
@@ -602,11 +626,6 @@ class SignalGeneratorIntegrator(ComponentIntegrator):
                     metric_type="signal"
                 )
             )
-            
-            # Log individual signals
-            for signal in recent_signals:
-                self.monitoring_system.db_manager.insert_signal_performance(signal)
-                
         except Exception as e:
             logger.error(f"Error monitoring signal generation: {e}")
     
@@ -617,7 +636,6 @@ class SignalGeneratorIntegrator(ComponentIntegrator):
                 # Calculate signal accuracy (simplified)
                 # In reality, this would track actual vs predicted returns
                 
-                import random
                 
                 # Simulate signal performance calculation
                 signals_with_returns = [s for s in self.signal_history if 'actual_return' in s]
@@ -725,7 +743,7 @@ class NewsAnalyzerIntegrator(ComponentIntegrator):
                     if isinstance(sentiment_data, dict):
                         # Calculate average sentiment
                         sentiments = []
-                        for symbol, scores in sentiment_data.items():
+                        for scores in sentiment_data.values():
                             if isinstance(scores, list):
                                 sentiments.extend(scores)
                             elif isinstance(scores, (int, float)):
@@ -798,8 +816,8 @@ class NewsAnalyzerIntegrator(ComponentIntegrator):
             
             real_news = None
             try:
-                import sqlite3
                 import glob as _glob
+                import sqlite3
                 news_dbs = list(_glob.glob(str(_HERE.parent / 'data' / '*.db')))
                 news_dbs = [p for p in news_dbs if 'monitoring' not in p]
                 if not news_dbs:
@@ -944,7 +962,7 @@ class ComprehensiveIntegrator:
         
         logger.info("All component integrations stopped.")
     
-    def get_integration_status(self) -> Dict[str, bool]:
+    def get_integration_status(self) -> dict[str, bool]:
         """Get status of all integrations"""
         return {
             name: integrator.running 
@@ -955,7 +973,7 @@ class ComprehensiveIntegrator:
 def extend_database_manager():
     """Add methods to DatabaseManager for new monitoring tables"""
     
-    def insert_risk_metrics(self, risk_metrics: Dict[str, Any]):
+    def insert_risk_metrics(self, risk_metrics: dict[str, Any]):
         """Insert risk metrics into database"""
         conn = _db_get_sync_connection(self.db_path)
         cursor = conn.cursor()
@@ -979,7 +997,7 @@ def extend_database_manager():
         conn.commit()
         conn.close()
     
-    def insert_signal_performance(self, signal_data: Dict[str, Any]):
+    def insert_signal_performance(self, signal_data: dict[str, Any]):
         """Insert signal performance data into database"""
         conn = _db_get_sync_connection(self.db_path)
         cursor = conn.cursor()
@@ -996,7 +1014,7 @@ def extend_database_manager():
             signal_data.get('confidence', 0),
             signal_data.get('actual_return', 0),
             signal_data.get('timestamp', datetime.now()),
-            signal_data.get('executed', False),
+            True if signal_data.get('execute', False) else signal_data.get('executed', False),
             json.dumps(signal_data.get('metadata', {}))
         ))
 

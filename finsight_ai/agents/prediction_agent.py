@@ -2,19 +2,22 @@
 Financial Prediction Agent
 """
 
-import pandas as pd
+from typing import Any
+
 import numpy as np
-from typing import Dict, Any
+import pandas as pd
+
+from .base_agent import AgentSignal, AgentSignalType, TradingAgent
 
 
-class PredictionAgent:
+class PredictionAgent(TradingAgent):
     """Agent responsible for making financial predictions"""
 
-    def __init__(self):
-        self.name = "Prediction Agent"
+    def __init__(self, config: dict | None = None):
+        super().__init__(name="PredictionExpert", config=config)
         self.status = "initialized"
 
-    def predict_market_trends(self, data: pd.DataFrame) -> Dict[str, Any]:
+    def predict_market_trends(self, data: pd.DataFrame) -> dict[str, Any]:
         """Predict market trends based on historical data"""
         if data is None or data.empty or 'close' not in data.columns:
             return {"error": "Insufficient data for trend prediction"}
@@ -54,7 +57,7 @@ class PredictionAgent:
             "confidence": round(min(abs(momentum) / (volatility + 1e-8), 1.0), 3)
         }
 
-    def predict_stock_prices(self, stock_symbol: str) -> Dict[str, Any]:
+    def predict_stock_prices(self, stock_symbol: str) -> dict[str, Any]:
         """Predict future stock prices"""
         return {
             "symbol": stock_symbol,
@@ -63,7 +66,7 @@ class PredictionAgent:
             "status": "requires_data"
         }
 
-    def predict_portfolio_returns(self, portfolio: Dict[str, Any]) -> Dict[str, Any]:
+    def predict_portfolio_returns(self, portfolio: dict[str, Any]) -> dict[str, Any]:
         """Predict expected portfolio returns"""
         if not portfolio:
             return {"error": "No portfolio data provided"}
@@ -92,3 +95,50 @@ class PredictionAgent:
             "position_count": len(positions),
             "status": "estimated"
         }
+
+    def generate_signal(
+        self,
+        features_df: pd.DataFrame,
+        sentiment_score: float = 0.0,
+        market_regime: str = "UNKNOWN",
+        ml_score: float = 0.0,
+    ) -> AgentSignal:
+        symbol = features_df.get("symbol", [None]).iloc[0] if "symbol" in features_df.columns else "UNKNOWN"
+        if features_df is None or features_df.empty or 'close' not in features_df.columns:
+            return AgentSignal(
+                agent_name=self.name, symbol=symbol,
+                signal_type=AgentSignalType.NEUTRAL, confidence=0.0,
+                rationale="No close price data", metadata={},
+            )
+
+        prediction = self.predict_market_trends(features_df)
+        if "error" in prediction:
+            return AgentSignal(
+                agent_name=self.name, symbol=symbol,
+                signal_type=AgentSignalType.NEUTRAL, confidence=0.0,
+                rationale=prediction["error"], metadata={},
+            )
+
+        trend = prediction["trend"]
+        strength = prediction["strength"]
+        conf = prediction["confidence"]
+        momentum = prediction.get("momentum_annualized", 0)
+
+        if trend == "uptrend" and conf > 0.3:
+            signal_type = AgentSignalType.BUY
+            confidence = min(conf * strength * 1.2, 0.9)
+            rationale = f"Uptrend strength={strength:.2f} momentum={momentum:.4f}"
+        elif trend == "downtrend" and conf > 0.3:
+            signal_type = AgentSignalType.SELL
+            confidence = min(conf * strength * 1.2, 0.9)
+            rationale = f"Downtrend strength={strength:.2f} momentum={momentum:.4f}"
+        else:
+            signal_type = AgentSignalType.NEUTRAL
+            confidence = 0.0
+            rationale = "No clear trend direction"
+
+        return AgentSignal(
+            agent_name=self.name, symbol=symbol,
+            signal_type=signal_type, confidence=round(confidence, 4),
+            rationale=rationale, metadata=prediction,
+        )

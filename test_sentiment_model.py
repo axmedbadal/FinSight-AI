@@ -2,21 +2,15 @@
 Test script for the sentiment_model.py module
 """
 
+import logging
 import os
 import sys
-import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 # Add the project root to the Python path
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from finsight_ai.models.sentiment_model import (
-    SentimentModel,
-    SentimentResult,
-    SentimentBatch,
-    MarketContext,
-    create_market_context
-)
+from finsight_ai.models.sentiment_model import SentimentModel, create_market_context
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -134,7 +128,7 @@ def test_sentiment_model():
             weights={'news': 0.6, 'social_media': 0.4}
         )
         
-        logger.info(f"Composite Score Results:")
+        logger.info("Composite Score Results:")
         logger.info(f"  Composite Score: {composite_score['composite_score']:.3f}")
         logger.info(f"  Overall Confidence: {composite_score['confidence']:.3f}")
         logger.info(f"  Signal Strength: {composite_score['signal_strength']:.3f}")
@@ -146,7 +140,7 @@ def test_sentiment_model():
         logger.info(f"Final model info: {sentiment_model.get_model_info()}")
         
     except Exception as e:
-        logger.error(f"Test failed with error: {str(e)}")
+        logger.error(f"Test failed with error: {e!s}")
         raise
 
 if __name__ == "__main__":

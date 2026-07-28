@@ -17,19 +17,22 @@ Features:
 """
 
 import asyncio
-import aiohttp
-import logging
 import json
-import pandas as pd
-import numpy as np
-from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Union, Any, Tuple, Callable, AsyncContextManager
+import logging
 import os
-import sys
-from pathlib import Path
-import time
 import random
+import sys
+import time
+from collections.abc import Callable
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import (
+    Any,
+)
+
+import aiohttp
+import pandas as pd
 
 # Configure logging
 logging.basicConfig(
@@ -89,7 +92,7 @@ class RateLimiter:
         """
         self.max_calls: int = max_calls
         self.time_window: int = time_window
-        self.calls: List[float] = []
+        self.calls: list[float] = []
 
     async def wait(self) -> 'str':
         """
@@ -193,7 +196,7 @@ class DataCollector:
         index_symbols: Predefined list of major market index symbols
     """
 
-    def __init__(self, max_concurrent_requests: int = 10, data_dir: Optional[str] = None, max_workers: Optional[int] = None, enable_yahoo_finance: Optional[bool] = None, ws_streamer: Optional[Any] = None) -> None:
+    def __init__(self, max_concurrent_requests: int = 10, data_dir: str | None = None, max_workers: int | None = None, enable_yahoo_finance: bool | None = None, ws_streamer: Any | None = None) -> None:
         """..."""
         # Track consecutive Yahoo Finance 429s globally so we can back off
         self._yahoo_consecutive_failures = 0
@@ -245,14 +248,14 @@ class DataCollector:
         self.rate_limiter: RateLimiter = RateLimiter(20, 60)  # 20 requests per minute
         # Dedicated Yahoo rate limiter: ~5 req / 60s (more conservative to avoid 429)
         self._yahoo_rate_limiter: RateLimiter = RateLimiter(5, 60)
-        self.base_urls: Dict[str, str] = {
+        self.base_urls: dict[str, str] = {
             'binance': 'https://api.binance.com/api/v3',
             'binance_futures': 'https://fapi.binance.com/fapi/v1',
             'binance_us': 'https://api.binance.us/api/v3',
             'alpha_vantage': 'https://www.alphavantage.co/query'
         }
         self.semaphore: asyncio.Semaphore = asyncio.Semaphore(max_concurrent_requests)
-        self.session: Optional[aiohttp.ClientSession] = None
+        self.session: aiohttp.ClientSession | None = None
 
         # Check config.json for enable_yahoo_finance if not passed
         self.enable_yahoo_finance = True
@@ -272,8 +275,8 @@ class DataCollector:
                 logger.warning(f"Could not load config to check enable_yahoo_finance: {e}")
 
         # Initialize Yahoo Finance caches
-        self._yahoo_quote_cache: Dict[str, Dict[str, Any]] = {}
-        self._yahoo_history_cache: Dict[Tuple[str, str, str], pd.DataFrame] = {}
+        self._yahoo_quote_cache: dict[str, dict[str, Any]] = {}
+        self._yahoo_history_cache: dict[tuple[str, str, str], pd.DataFrame] = {}
 
         # Create data directories
         if data_dir is not None:
@@ -283,24 +286,24 @@ class DataCollector:
         self.data_dir.mkdir(parents=True, exist_ok=True)
 
         # Approved cryptocurrency universe (v5.1 spec: 6 pairs only)
-        self.crypto_symbols: List[str] = [
+        self.crypto_symbols: list[str] = [
             'SOLUSDT', 'XRPUSDT', 'SUIUSDT', 'DOTUSDT', 'ADAUSDT', 'XLMUSDT'
         ]
 
         # Major forex currency pairs
-        self.forex_pairs: List[str] = [
+        self.forex_pairs: list[str] = [
             'EUR/USD', 'GBP/USD', 'USD/JPY', 'USD/CHF', 'AUD/USD',
             'USD/CAD', 'NZD/USD', 'EUR/GBP', 'EUR/JPY', 'GBP/JPY'
         ]
 
         # Popular stock symbols (major tech and consumer companies)
-        self.stock_symbols: List[str] = [
+        self.stock_symbols: list[str] = [
             'AAPL', 'GOOGL', 'MSFT', 'AMZN', 'TSLA',
             'NVDA', 'META', 'NFLX', 'ADBE', 'CRM'
         ]
 
         # Major market indices
-        self.index_symbols: List[str] = [
+        self.index_symbols: list[str] = [
             '^GSPC', '^IXIC', '^DJI', '^RUT', '^VIX'
         ]
 
@@ -431,8 +434,8 @@ class DataCollector:
         except Exception as e:
             logger.debug(f"Failed to release yahoo rate-limit token: {e}")
 
-    async def make_request(self, url: str, params: Optional[Dict[str, Any]] = None,
-                          retry_count: int = 3) -> Optional[Dict[str, Any]]:
+    async def make_request(self, url: str, params: dict[str, Any] | None = None,
+                          retry_count: int = 3) -> dict[str, Any] | None:
         """
         Make HTTP request with comprehensive retry logic and error handling.
 
@@ -613,7 +616,7 @@ class DataCollector:
                 # Network-related errors (connection refused, DNS failure, etc.)
                 self._release_tokens(token, yahoo_token)
                 token = yahoo_token = None
-                logger.error(f"Network error on attempt {attempt + 1}/{retry_count} for {url}: {str(e)}")
+                logger.error(f"Network error on attempt {attempt + 1}/{retry_count} for {url}: {e!s}")
                 if attempt < retry_count - 1:
                     wait_time = 2 ** attempt + random.uniform(0, 1)
                     await asyncio.sleep(wait_time)
@@ -623,7 +626,7 @@ class DataCollector:
                 # Unexpected errors (JSON parsing, etc.)
                 self._release_tokens(token, yahoo_token)
                 token = yahoo_token = None
-                logger.error(f"Unexpected error on attempt {attempt + 1}/{retry_count} for {url}: {str(e)}")
+                logger.error(f"Unexpected error on attempt {attempt + 1}/{retry_count} for {url}: {e!s}")
                 if attempt < retry_count - 1:
                     wait_time = 2 ** attempt + random.uniform(0, 1)
                     await asyncio.sleep(wait_time)
@@ -634,7 +637,7 @@ class DataCollector:
         return None
 
     async def fetch_binance_klines(self, symbol: str, interval: str = '1h',
-                                   limit: int = 500) -> Optional[pd.DataFrame]:
+                                   limit: int = 500) -> pd.DataFrame | None:
         """
         Fetch OHLCV candlestick data from Binance API.
 
@@ -723,13 +726,13 @@ class DataCollector:
             return df
 
         except aiohttp.ClientError as e:
-            logger.error(f"Network error fetching Binance klines for {symbol}: {str(e)}")
+            logger.error(f"Network error fetching Binance klines for {symbol}: {e!s}")
             return None
         except Exception as e:
-            logger.critical(f"Unexpected critical error fetching Binance klines for {symbol}: {str(e)}")
+            logger.critical(f"Unexpected critical error fetching Binance klines for {symbol}: {e!s}")
             return None
 
-    async def fetch_binance_ticker(self, symbol: str) -> Optional[Dict]:
+    async def fetch_binance_ticker(self, symbol: str) -> dict | None:
         """
         Fetch current price from Binance
 
@@ -750,13 +753,13 @@ class DataCollector:
                 return None
 
         except aiohttp.ClientError as e:
-            logger.error(f"Network error fetching Binance ticker for {symbol}: {str(e)}")
+            logger.error(f"Network error fetching Binance ticker for {symbol}: {e!s}")
             return None
         except Exception as e:
-            logger.critical(f"Unexpected critical error fetching Binance ticker for {symbol}: {str(e)}")
+            logger.critical(f"Unexpected critical error fetching Binance ticker for {symbol}: {e!s}")
             return None
 
-    async def fetch_binance_funding_rate(self, symbol: str, limit: int = 100) -> Optional[pd.DataFrame]:
+    async def fetch_binance_funding_rate(self, symbol: str, limit: int = 100) -> pd.DataFrame | None:
         """Fetch historical funding rate from Binance Futures API."""
         try:
             data = await self.make_request(
@@ -774,13 +777,13 @@ class DataCollector:
             logger.info(f"Fetched {len(df)} funding rate records for {symbol}")
             return df
         except aiohttp.ClientError as e:
-            logger.error(f"Network error fetching funding rate for {symbol}: {str(e)}")
+            logger.error(f"Network error fetching funding rate for {symbol}: {e!s}")
             return None
         except Exception as e:
-            logger.error(f"Error fetching funding rate for {symbol}: {str(e)}")
+            logger.error(f"Error fetching funding rate for {symbol}: {e!s}")
             return None
 
-    async def fetch_binance_open_interest(self, symbol: str) -> Optional[Dict]:
+    async def fetch_binance_open_interest(self, symbol: str) -> dict | None:
         """Fetch current open interest from Binance Futures API."""
         try:
             data = await self.make_request(
@@ -794,13 +797,13 @@ class DataCollector:
             logger.error(f"Failed to fetch open interest for {symbol}")
             return None
         except aiohttp.ClientError as e:
-            logger.error(f"Network error fetching open interest for {symbol}: {str(e)}")
+            logger.error(f"Network error fetching open interest for {symbol}: {e!s}")
             return None
         except Exception as e:
-            logger.error(f"Error fetching open interest for {symbol}: {str(e)}")
+            logger.error(f"Error fetching open interest for {symbol}: {e!s}")
             return None
 
-    async def fetch_yahoo_quote(self, symbols: List[str]) -> Optional[pd.DataFrame]:
+    async def fetch_yahoo_quote(self, symbols: list[str]) -> pd.DataFrame | None:
         """
         Fetch quotes from Yahoo Finance
 
@@ -873,11 +876,11 @@ class DataCollector:
             return df
 
         except Exception as e:
-            logger.error(f"Error fetching Yahoo quotes: {str(e)}, falling back to cache")
+            logger.error(f"Error fetching Yahoo quotes: {e!s}, falling back to cache")
             return get_cached_quotes()
 
     async def fetch_yahoo_history(self, symbol: str, period: str = '1y',
-                                 interval: str = '1d') -> Optional[pd.DataFrame]:
+                                 interval: str = '1d') -> pd.DataFrame | None:
         """
         Fetch comprehensive historical market data from Yahoo Finance API.
 
@@ -995,11 +998,11 @@ class DataCollector:
             return df
 
         except Exception as e:
-            logger.error(f"Error fetching Yahoo history for {symbol}: {str(e)}, falling back to cache")
+            logger.error(f"Error fetching Yahoo history for {symbol}: {e!s}, falling back to cache")
             return get_cached_history()
 
     async def fetch_alpha_vantage_forex(self, from_symbol: str, to_symbol: str,
-                                       interval: str = '60min') -> Optional[pd.DataFrame]:
+                                       interval: str = '60min') -> pd.DataFrame | None:
         """
         Fetch foreign exchange (forex) rate data from Alpha Vantage API.
 
@@ -1091,7 +1094,7 @@ class DataCollector:
                 key = 'Time Series FX (Daily)'
 
             if key not in data:
-                logger.error(f"No time series data found in Alpha Vantage response")
+                logger.error("No time series data found in Alpha Vantage response")
                 return None
 
             time_series = data[key]
@@ -1115,11 +1118,11 @@ class DataCollector:
             return df
 
         except Exception as e:
-            logger.error(f"Error fetching Alpha Vantage forex data for {from_symbol}/{to_symbol}: {str(e)}")
+            logger.error(f"Error fetching Alpha Vantage forex data for {from_symbol}/{to_symbol}: {e!s}")
             return None
 
     async def fetch_alpha_vantage_crypto(self, symbol: str, market: str = 'USD',
-                                        interval: str = '60min') -> Optional[pd.DataFrame]:
+                                        interval: str = '60min') -> pd.DataFrame | None:
         """
         Fetch cryptocurrency data from Alpha Vantage
 
@@ -1154,7 +1157,7 @@ class DataCollector:
             if function == 'CRYPTO_INTRADAY':
                 key = f'Time Series Crypto ({interval})'
                 if key not in data:
-                    logger.error(f"No intraday crypto data found in Alpha Vantage response")
+                    logger.error("No intraday crypto data found in Alpha Vantage response")
                     return None
 
                 time_series = data[key]
@@ -1171,9 +1174,9 @@ class DataCollector:
                         'volume': float(values['5. volume'])
                     })
             else:
-                key = f'Time Series (Digital Currency Daily)'
+                key = 'Time Series (Digital Currency Daily)'
                 if key not in data:
-                    logger.error(f"No daily crypto data found in Alpha Vantage response")
+                    logger.error("No daily crypto data found in Alpha Vantage response")
                     return None
 
                 time_series = data[key]
@@ -1198,10 +1201,10 @@ class DataCollector:
             return df
 
         except Exception as e:
-            logger.error(f"Error fetching Alpha Vantage crypto data for {symbol}: {str(e)}")
+            logger.error(f"Error fetching Alpha Vantage crypto data for {symbol}: {e!s}")
             return None
 
-    async def fetch_alpha_vantage_indicators(self, indicator: str, **params) -> Optional[Dict]:
+    async def fetch_alpha_vantage_indicators(self, indicator: str, **params) -> dict | None:
         """
         Fetch economic indicators from Alpha Vantage
 
@@ -1225,10 +1228,10 @@ class DataCollector:
             return data
 
         except Exception as e:
-            logger.error(f"Error fetching Alpha Vantage indicator {indicator}: {str(e)}")
+            logger.error(f"Error fetching Alpha Vantage indicator {indicator}: {e!s}")
             return None
 
-    def _load_latest_local_csv(self, symbol: str, interval: str) -> Optional[pd.DataFrame]:
+    def _load_latest_local_csv(self, symbol: str, interval: str) -> pd.DataFrame | None:
         """Load the most recent local CSV for `symbol` matching the timeframe.
 
         Used as a graceful offline fallback when Yahoo Finance is rate-limited
@@ -1362,7 +1365,7 @@ class DataCollector:
 
         return df
 
-    def save_data(self, data: Union[pd.DataFrame, Dict[str, Any]], filename: str, data_type: str) -> Optional[Path]:
+    def save_data(self, data: pd.DataFrame | dict[str, Any], filename: str, data_type: str) -> Path | None:
         """
         Save collected data to file with timestamp
 
@@ -1381,7 +1384,7 @@ class DataCollector:
             if isinstance(data, pd.DataFrame):
                 data.to_csv(filepath)
                 logger.info(f"Saved {len(data)} rows of {data_type} data to {filepath}")
-            elif isinstance(data, Dict):
+            elif isinstance(data, dict):
                 with open(filepath, 'w') as f:
                     json.dump(data, f, indent=2, default=str)
                 logger.info(f"Saved {data_type} indicators data to {filepath}")
@@ -1389,12 +1392,12 @@ class DataCollector:
             return filepath
 
         except Exception as e:
-            logger.error(f"Error saving data to {filepath}: {str(e)}")
+            logger.error(f"Error saving data to {filepath}: {e!s}")
             return None
 
-    async def collect_crypto_data(self, symbols: Optional[List[str]] = None,
-                                 intervals: Optional[List[str]] = ['1h'],
-                                 limit: int = 500) -> List[str]:
+    async def collect_crypto_data(self, symbols: list[str] | None = None,
+                                 intervals: list[str] | None = None,
+                                 limit: int = 500) -> list[str]:
         """
         Collect comprehensive cryptocurrency data from multiple sources concurrently.
 
@@ -1455,6 +1458,8 @@ class DataCollector:
             collect_forex_data: For collecting forex data
             fetch_binance_klines: For primary Binance data source
         """
+        if intervals is None:
+            intervals = ['1h']
         if symbols is None:
             symbols = self.crypto_symbols[:5]  # Limit to first 5 to avoid rate limits
 
@@ -1511,8 +1516,8 @@ class DataCollector:
         logger.info(f"Crypto data collection completed. Saved {len(saved_files)} files.")
         return saved_files
 
-    async def collect_stock_data(self, symbols: Optional[List[str]] = None,
-                                periods: Optional[List[str]] = ['1y']) -> List[str]:
+    async def collect_stock_data(self, symbols: list[str] | None = None,
+                                periods: list[str] | None = None) -> list[str]:
         """
         Collect comprehensive stock market and index data from Yahoo Finance.
 
@@ -1576,6 +1581,8 @@ class DataCollector:
             fetch_yahoo_history: For historical price data
             collect_crypto_data: For cryptocurrency data collection
         """
+        if periods is None:
+            periods = ['1y']
         if symbols is None:
             symbols = self.stock_symbols[:5]  # Limit to first 5
 
@@ -1632,7 +1639,7 @@ class DataCollector:
         logger.info(f"Stock data collection completed. Saved {len(saved_files)} files.")
         return saved_files
 
-    async def collect_forex_data(self, pairs: Optional[List[str]] = None) -> List[str]:
+    async def collect_forex_data(self, pairs: list[str] | None = None) -> list[str]:
         """
         Collect forex data from Alpha Vantage
 
@@ -1673,7 +1680,7 @@ class DataCollector:
         logger.info(f"Forex data collection completed. Saved {len(saved_files)} files.")
         return saved_files
 
-    async def collect_economic_indicators(self) -> List[str]:
+    async def collect_economic_indicators(self) -> list[str]:
         """
         Collect economic indicators from Alpha Vantage
 
@@ -1698,9 +1705,7 @@ class DataCollector:
                 params = {}
                 if indicator == 'REAL_GDP':
                     params = {'interval': 'annual'}
-                elif indicator == 'INFLATION':
-                    params = {'interval': 'monthly'}
-                elif indicator == 'UNEMPLOYMENT':
+                elif indicator == 'INFLATION' or indicator == 'UNEMPLOYMENT':
                     params = {'interval': 'monthly'}
                 elif indicator == 'FEDERAL_FUNDS_RATE':
                     params = {'interval': 'daily'}
@@ -1716,12 +1721,12 @@ class DataCollector:
                 await asyncio.sleep(1)
 
             except Exception as e:
-                logger.error(f"Error collecting indicator {indicator}: {str(e)}")
+                logger.error(f"Error collecting indicator {indicator}: {e!s}")
 
         logger.info(f"Economic indicators collection completed. Saved {len(saved_files)} files.")
         return saved_files
 
-    async def collect_all_data(self) -> Dict[str, List[str]]:
+    async def collect_all_data(self) -> dict[str, list[str]]:
         """
         Collect data from all sources concurrently
 
@@ -1747,7 +1752,7 @@ class DataCollector:
                 results[data_type] = files
                 logger.info(f"{data_type.capitalize()} collection: {len(files)} files saved")
             except Exception as e:
-                logger.error(f"Error in {data_type} collection: {str(e)}")
+                logger.error(f"Error in {data_type} collection: {e!s}")
                 results[data_type] = []
 
         end_time = time.time()
@@ -1758,12 +1763,12 @@ class DataCollector:
         logger.info(f"""
         Data collection completed in {duration:.2f} seconds
         Total files saved: {total_files}
-        Breakdown: {dict((k, len(v)) for k, v in results.items())}
+        Breakdown: { {k: len(v) for k, v in results.items()} }
         """)
 
         return results
 
-    async def collect_symbol_data(self, symbol: str, timeframes: List[str] = None, days: int = 365) -> List[str]:
+    async def collect_symbol_data(self, symbol: str, timeframes: list[str] | None = None, days: int = 365) -> list[str]:
         """
         Collect historical data for a symbol across multiple timeframes.
 
@@ -1838,7 +1843,7 @@ class DataCollector:
 
         return saved_files
 
-    async def collect_latest_data(self, symbol: str) -> Optional[pd.DataFrame]:
+    async def collect_latest_data(self, symbol: str) -> pd.DataFrame | None:
         """
         Collect the latest data for a symbol.
 
@@ -1868,7 +1873,7 @@ class DataCollector:
             logger.error(f"Error collecting latest data for {symbol}: {e}")
             return None
 
-    async def load_symbol_data(self, symbol: str, timeframe: str = '1h') -> Optional[pd.DataFrame]:
+    async def load_symbol_data(self, symbol: str, timeframe: str = '1h') -> pd.DataFrame | None:
         """
         Load previously collected data for a symbol.
 
@@ -1948,7 +1953,7 @@ class DataCollector:
         return value * long_units[unit]
 
     @staticmethod
-    def _prices_to_dataframe(prices: List[Any]) -> pd.DataFrame:
+    def _prices_to_dataframe(prices: list[Any]) -> pd.DataFrame:
         """Convert list of price objects/dicts to DataFrame"""
         if not prices:
             return pd.DataFrame()
@@ -1976,7 +1981,7 @@ class DataCollector:
         return df
 
     @staticmethod
-    def _prices_to_json(prices: List[Any]) -> str:
+    def _prices_to_json(prices: list[Any]) -> str:
         """Convert prices to JSON string"""
         data = []
         for p in prices:
@@ -1989,20 +1994,18 @@ class DataCollector:
 
             # Handle datetime objects
             if 'timestamp' in d:
-                if isinstance(d['timestamp'], datetime):
-                    d['timestamp'] = d['timestamp'].isoformat()
-                elif hasattr(d['timestamp'], 'isoformat'): # Handle pandas Timestamp
+                if isinstance(d['timestamp'], datetime) or hasattr(d['timestamp'], 'isoformat'):
                     d['timestamp'] = d['timestamp'].isoformat()
             data.append(d)
 
         return json.dumps(data)
 
     @staticmethod
-    def _json_to_prices(json_str: str) -> List[Dict]:
+    def _json_to_prices(json_str: str) -> list[dict]:
         """Convert JSON string to price dictionaries"""
         return json.loads(json_str)
 
-    async def start_ws_streamer(self, symbols: Optional[List[str]] = None, timeframes: Optional[List[str]] = None, on_candle: Optional[Callable] = None) -> None:
+    async def start_ws_streamer(self, symbols: list[str] | None = None, timeframes: list[str] | None = None, on_candle: Callable | None = None) -> None:
         """Start WebSocket streaming via ws_streamer if configured."""
         if self._ws_streamer is not None:
             logger.info("WebSocket streamer already provided, starting...")
@@ -2058,7 +2061,7 @@ async def test_data_collector() -> None:
         logger.info(f"Test collection saved {len(crypto_files)} files")
 
     except Exception as e:
-        logger.error(f"Test failed: {str(e)}")
+        logger.error(f"Test failed: {e!s}")
     finally:
         await collector.cleanup()
 
@@ -2097,7 +2100,7 @@ async def main() -> None:
     except KeyboardInterrupt:
         logger.info("Collection interrupted by user")
     except Exception as e:
-        logger.error(f"Collection failed: {str(e)}")
+        logger.error(f"Collection failed: {e!s}")
         sys.exit(1)
     finally:
         await collector.cleanup()

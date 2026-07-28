@@ -25,20 +25,22 @@ Date: 2025-11-06
 Version: 2.0.0
 """
 
+import hashlib
+import json
 import logging
-import pandas as pd
-import numpy as np
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+import pickle
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
-import json
-import hashlib
-import pickle
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
 from ..exceptions import (
-    DataError, DataValidationError, MissingDataError, 
-    DataCorruptionError, FinSightError
+    DataCorruptionError,
 )
 
 
@@ -62,8 +64,8 @@ class DataQualityMetrics:
     uniqueness: float  # 0-1, absence of duplicates
     overall_score: float  # 0-1, overall quality score
     quality_level: DataQualityLevel
-    issues: List[str]
-    recommendations: List[str]
+    issues: list[str]
+    recommendations: list[str]
 
 
 @dataclass
@@ -74,7 +76,7 @@ class MissingDataInfo:
     missing_percentage: float
     data_type: str
     missing_pattern: str  # 'random', 'systematic', 'complete_case'
-    last_seen: Optional[datetime] = None
+    last_seen: datetime | None = None
 
 
 @dataclass
@@ -87,7 +89,7 @@ class DataBackup:
     size_bytes: int
     checksum: str
     data_type: str
-    metadata: Dict[str, Any]
+    metadata: dict[str, Any]
 
 
 class DataQualityChecker:
@@ -110,7 +112,7 @@ class DataQualityChecker:
         >>> print(f"Quality Score: {metrics.overall_score:.2%}")
     """
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         """Initialize data quality checker.
         
         Args:
@@ -124,7 +126,7 @@ class DataQualityChecker:
         
         self._register_default_rules()
     
-    def _default_config(self) -> Dict:
+    def _default_config(self) -> dict:
         """Default configuration for data quality checker."""
         return {
             'completeness_threshold': 0.95,
@@ -152,7 +154,7 @@ class DataQualityChecker:
         """Register a custom validation rule."""
         self.validation_rules[rule_name] = rule_func
     
-    def assess_data_quality(self, data: Union[pd.DataFrame, pd.Series], 
+    def assess_data_quality(self, data: pd.DataFrame | pd.Series, 
                           data_source: str = "unknown") -> DataQualityMetrics:
         """Assess the quality of data."""
         self.logger.info(f"Assessing data quality for {data_source}")
@@ -217,7 +219,7 @@ class DataQualityChecker:
         
         return quality_metrics
     
-    def _check_completeness(self, data: Union[pd.DataFrame, pd.Series]) -> Dict:
+    def _check_completeness(self, data: pd.DataFrame | pd.Series) -> dict:
         """Check data completeness."""
         if isinstance(data, pd.Series):
             total_count = len(data)
@@ -246,7 +248,7 @@ class DataQualityChecker:
             'recommendations': recommendations
         }
     
-    def _check_accuracy(self, data: Union[pd.DataFrame, pd.Series]) -> Dict:
+    def _check_accuracy(self, data: pd.DataFrame | pd.Series) -> dict:
         """Check data accuracy using type validation and range checks."""
         # This is a simplified accuracy check
         # In practice, accuracy checking would involve:
@@ -281,7 +283,7 @@ class DataQualityChecker:
             'recommendations': recommendations
         }
     
-    def _check_consistency(self, data: Union[pd.DataFrame, pd.Series]) -> Dict:
+    def _check_consistency(self, data: pd.DataFrame | pd.Series) -> dict:
         """Check data consistency."""
         issues = []
         recommendations = []
@@ -324,7 +326,7 @@ class DataQualityChecker:
             'recommendations': recommendations
         }
     
-    def _check_timeliness(self, data: Union[pd.DataFrame, pd.Series]) -> Dict:
+    def _check_timeliness(self, data: pd.DataFrame | pd.Series) -> dict:
         """Check data timeliness."""
         issues = []
         recommendations = []
@@ -357,7 +359,7 @@ class DataQualityChecker:
             'recommendations': recommendations
         }
     
-    def _check_validity(self, data: Union[pd.DataFrame, pd.Series]) -> Dict:
+    def _check_validity(self, data: pd.DataFrame | pd.Series) -> dict:
         """Check data validity against constraints."""
         issues = []
         recommendations = []
@@ -393,7 +395,7 @@ class DataQualityChecker:
             'recommendations': recommendations
         }
     
-    def _check_uniqueness(self, data: Union[pd.DataFrame, pd.Series]) -> Dict:
+    def _check_uniqueness(self, data: pd.DataFrame | pd.Series) -> dict:
         """Check data uniqueness."""
         issues = []
         recommendations = []
@@ -461,7 +463,7 @@ class DataQualityChecker:
 class MissingDataHandler:
     """Handles missing data detection and recovery."""
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         self.config = config or self._default_config()
         self.logger = logging.getLogger('missing_data_handler')
         self.missing_data_patterns = {}
@@ -469,7 +471,7 @@ class MissingDataHandler:
         
         self._register_default_strategies()
     
-    def _default_config(self) -> Dict:
+    def _default_config(self) -> dict:
         """Default configuration for missing data handler."""
         return {
             'missing_threshold': 0.05,  # 5% missing data threshold
@@ -492,7 +494,7 @@ class MissingDataHandler:
         """Register a custom imputation strategy."""
         self.imputation_strategies[strategy_name] = strategy_func
     
-    def analyze_missing_data(self, data: Union[pd.DataFrame, pd.Series]) -> List[MissingDataInfo]:
+    def analyze_missing_data(self, data: pd.DataFrame | pd.Series) -> list[MissingDataInfo]:
         """Analyze missing data patterns."""
         self.logger.info("Analyzing missing data patterns")
         
@@ -575,7 +577,7 @@ class MissingDataHandler:
         
         return "random"
     
-    def _estimate_last_seen(self, series: pd.Series) -> Optional[datetime]:
+    def _estimate_last_seen(self, series: pd.Series) -> datetime | None:
         """Estimate when data was last available (for time series)."""
         if not isinstance(series.index, pd.DatetimeIndex):
             return None
@@ -586,9 +588,9 @@ class MissingDataHandler:
         
         return non_null_values.index.max()
     
-    def handle_missing_data(self, data: Union[pd.DataFrame, pd.Series], 
+    def handle_missing_data(self, data: pd.DataFrame | pd.Series, 
                           strategy: str = 'auto',
-                          column_strategies: Optional[Dict[str, str]] = None) -> Union[pd.DataFrame, pd.Series]:
+                          column_strategies: dict[str, str] | None = None) -> pd.DataFrame | pd.Series:
         """Handle missing data using specified strategies."""
         self.logger.info(f"Handling missing data with strategy: {strategy}")
         
@@ -670,18 +672,18 @@ class MissingDataHandler:
 class DataBackupManager:
     """Manages data backups and recovery."""
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         self.config = config or self._default_config()
         self.logger = logging.getLogger('data_backup_manager')
         self.backup_location = Path(self.config.get('backup_location', './data_backups'))
         self.backup_location.mkdir(exist_ok=True)
-        self.backup_registry: Dict[str, DataBackup] = {}
+        self.backup_registry: dict[str, DataBackup] = {}
         self.retention_days = self.config.get('retention_days', 30)
         
         # Load existing backup registry
         self._load_backup_registry()
     
-    def _default_config(self) -> Dict:
+    def _default_config(self) -> dict:
         """Default configuration for backup manager."""
         return {
             'backup_location': './data_backups',
@@ -733,7 +735,7 @@ class DataBackupManager:
         self.logger.info(f"Created backup {backup_id} for {source_path}")
         return backup
     
-    def restore_backup(self, backup_id: str) -> Optional[Any]:
+    def restore_backup(self, backup_id: str) -> Any | None:
         """Restore data from backup."""
         if backup_id not in self.backup_registry:
             self.logger.error(f"Backup {backup_id} not found in registry")
@@ -777,7 +779,7 @@ class DataBackupManager:
         else:
             return 0
     
-    def _save_backup(self, data: Any, backup_path: Path, metadata: Dict):
+    def _save_backup(self, data: Any, backup_path: Path, metadata: dict):
         """Save data to backup file."""
         with open(backup_path, 'wb') as f:
             # Save metadata and data together
@@ -871,7 +873,7 @@ class DataBackupManager:
 class DataRecoverySystem:
     """Comprehensive data recovery system."""
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         self.config = config or {}
         self.quality_checker = DataQualityChecker(config.get('quality_checker'))
         self.missing_data_handler = MissingDataHandler(config.get('missing_data_handler'))
@@ -881,7 +883,7 @@ class DataRecoverySystem:
         self.recovery_log = []
     
     def validate_and_recover_data(self, data: Any, source_path: str, 
-                                data_type: str = "unknown") -> Tuple[Any, DataQualityMetrics]:
+                                data_type: str = "unknown") -> tuple[Any, DataQualityMetrics]:
         """Complete validation and recovery pipeline."""
         workflow_start = datetime.now()
         
@@ -957,7 +959,7 @@ class DataRecoverySystem:
             'final_issues': len(final_metrics.issues)
         })
     
-    def get_data_source_status(self, source_path: str) -> Optional[Dict]:
+    def get_data_source_status(self, source_path: str) -> dict | None:
         """Get status of data source including quality history."""
         # Get quality history
         quality_history = self.quality_checker.quality_history.get(source_path, [])
@@ -982,6 +984,6 @@ class DataRecoverySystem:
 
 
 # Factory functions
-def create_data_recovery_system(config: Optional[Dict] = None) -> DataRecoverySystem:
+def create_data_recovery_system(config: dict | None = None) -> DataRecoverySystem:
     """Create a configured data recovery system."""
     return DataRecoverySystem(config)

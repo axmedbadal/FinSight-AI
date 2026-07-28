@@ -15,10 +15,9 @@ Breakers:
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import List, Optional, Tuple
 
 from config_schema import CircuitBreakerConfig
 
@@ -58,16 +57,16 @@ class CircuitBreaker:
         self._daily_pnl: float = 0.0
         self._daily_start: datetime = datetime.utcnow()
         self._consecutive_losses: int = 0
-        self._trailing_trades: List[TradeRecord] = []
-        self._atr_history: List[float] = []
-        self._atr_mean: Optional[float] = None
-        self._atr_std: Optional[float] = None
-        self._halts: List[HaltRecord] = []
+        self._trailing_trades: list[TradeRecord] = []
+        self._atr_history: list[float] = []
+        self._atr_mean: float | None = None
+        self._atr_std: float | None = None
+        self._halts: list[HaltRecord] = []
         self._current_halts: dict = {}
 
     # ─── Trade Recording ───
 
-    def record_trade(self, symbol: str, pnl_pct: float, timestamp: Optional[datetime] = None) -> None:
+    def record_trade(self, symbol: str, pnl_pct: float, timestamp: datetime | None = None) -> None:
         """Record a completed trade for breaker evaluation."""
         ts = timestamp or datetime.utcnow()
         is_win = pnl_pct > 0
@@ -186,12 +185,12 @@ class CircuitBreaker:
         """Reset consecutive loss counter after a win."""
         self._consecutive_losses = 0
 
-    def get_halt_reasons(self) -> List[str]:
+    def get_halt_reasons(self) -> list[str]:
         """Return list of currently active halt reasons."""
         self.evaluate()
         return list(self._current_halts.keys())
 
-    def get_halt_details(self) -> List[HaltRecord]:
+    def get_halt_details(self) -> list[HaltRecord]:
         """Return detail records for all current halts."""
         self.evaluate()
         return list(self._current_halts.values())

@@ -3,15 +3,15 @@ Simplified test for core backtester functionality
 """
 
 import sys
+
 try:
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
 except Exception:
     pass
 
-import pandas as pd
-import numpy as np
 import warnings
+
 warnings.filterwarnings('ignore')
 
 def test_core_functionality():
@@ -22,8 +22,10 @@ def test_core_functionality():
     try:
         # Test basic imports
         from backtester import (
-            Backtester, BacktestConfig, 
-            SMAStrategy, create_sample_data
+            BacktestConfig,
+            Backtester,
+            SMAStrategy,
+            create_sample_data,
         )
         print("✓ Core imports successful")
         
@@ -76,7 +78,14 @@ def test_strategy_diversity():
     print("-" * 30)
     
     try:
-        from backtester import SMAStrategy, RSIStrategy, MACDStrategy, create_sample_data, Backtester, BacktestConfig
+        from backtester import (
+            BacktestConfig,
+            Backtester,
+            MACDStrategy,
+            RSIStrategy,
+            SMAStrategy,
+            create_sample_data,
+        )
         
         data = create_sample_data('2020-01-01', '2021-06-01', '1D')
         config = BacktestConfig(initial_capital=100000)

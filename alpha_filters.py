@@ -14,9 +14,9 @@ Feed Health Bypass:
 """
 
 import logging
-import numpy as np
+from typing import Any
+
 import pandas as pd
-from typing import Dict, Any, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -24,13 +24,13 @@ logger = logging.getLogger(__name__)
 def liquidation_cluster_adjustment(
     confidence: float,
     direction: str,
-    features: Optional[pd.DataFrame] = None,
+    features: pd.DataFrame | None = None,
     liquidation_heat: float = 0.0,
     market_price: float = 0.0,
     atr_value: float = 0.0,
-    feed_health: Optional[Dict[str, Any]] = None,
+    feed_health: dict[str, Any] | None = None,
     **kwargs,
-) -> Tuple[float, Dict[str, Any]]:
+) -> tuple[float, dict[str, Any]]:
     if confidence <= 0.0:
         return confidence, {"liquidation": "no_signal"}
 
@@ -59,11 +59,11 @@ def liquidation_cluster_adjustment(
 def ofi_cross_venue_adjustment(
     confidence: float,
     direction: str,
-    features: Optional[pd.DataFrame] = None,
+    features: pd.DataFrame | None = None,
     ofi_score: float = 0.0,
-    feed_health: Optional[Dict[str, Any]] = None,
+    feed_health: dict[str, Any] | None = None,
     **kwargs,
-) -> Tuple[float, Dict[str, Any]]:
+) -> tuple[float, dict[str, Any]]:
     if confidence <= 0.0:
         return confidence, {"ofi": "no_signal"}
 
@@ -99,11 +99,11 @@ def ofi_cross_venue_adjustment(
 def funding_convergence_adjustment(
     confidence: float,
     direction: str,
-    features: Optional[pd.DataFrame] = None,
+    features: pd.DataFrame | None = None,
     funding_rate: float = 0.0,
-    feed_health: Optional[Dict[str, Any]] = None,
+    feed_health: dict[str, Any] | None = None,
     **kwargs,
-) -> Tuple[float, Dict[str, Any]]:
+) -> tuple[float, dict[str, Any]]:
     if confidence <= 0.0:
         return confidence, {"funding": "no_signal"}
 
@@ -141,12 +141,12 @@ def funding_convergence_adjustment(
 def apply_alpha_filters(
     confidence: float,
     direction: str,
-    features: Optional[pd.DataFrame] = None,
+    features: pd.DataFrame | None = None,
     market_data: Any = None,
-    feed_health: Optional[Dict[str, Any]] = None,
+    feed_health: dict[str, Any] | None = None,
     **kwargs,
-) -> Tuple[float, Dict[str, Any]]:
-    meta: Dict[str, Any] = {"original_confidence": confidence}
+) -> tuple[float, dict[str, Any]]:
+    meta: dict[str, Any] = {"original_confidence": confidence}
 
     liq_heat = getattr(market_data, "liquidation_heat", 0.0) if market_data is not None else kwargs.get("liquidation_heat", 0.0)
     ofi_score = kwargs.get("ofi_score", 0.0)

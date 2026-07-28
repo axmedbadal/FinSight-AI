@@ -7,19 +7,21 @@ import functools
 import logging
 import time
 import traceback
-from typing import Any, Callable, Dict, Optional, Union, Type, List
+from collections.abc import Callable
 from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional, Type, Union
+
+from .. import get_global_handler
+from ..config.config_manager import ConfigManager, ErrorHandlingConfig
 
 # Import from correct paths
 from ..exceptions import FinSightError
-from .. import get_global_handler
+from ..monitoring import AlertManager, AlertSeverity, MonitoringEventType, SystemHealthMonitor
 from ..recovery import AgentRecoveryManager, RecoveryOrchestrator
 from ..recovery.api_recovery import APIErrorHandler
 from ..recovery.data_recovery import DataRecoverySystem
+from ..recovery.persistence_recovery import StateManager, StateType, SystemRestartRecovery
 from ..recovery.resource_management import SystemResourceMonitor
-from ..recovery.persistence_recovery import StateManager, SystemRestartRecovery
-from ..monitoring import AlertManager, SystemHealthMonitor
-from ..config.config_manager import ConfigManager, ErrorHandlingConfig
 
 
 # Decorators for easy integration
@@ -73,8 +75,8 @@ def monitor_performance(threshold_ms: float = 1000.0) -> Callable:
     return decorator
 
 
-def validate_input(expected_type: Type = None, 
-                  required_fields: Optional[List[str]] = None,
+def validate_input(expected_type: type | None = None, 
+                  required_fields: list[str] | None = None,
                   allow_none: bool = False) -> Callable:
     """Decorator to validate function inputs."""
     def decorator(func: Callable) -> Callable:
@@ -129,7 +131,7 @@ def cache_result(max_age_seconds: int = 300) -> Callable:
 class ErrorHandlingIntegrator:
     """Integrates error handling components with existing systems."""
     
-    def __init__(self, config: Optional[ErrorHandlingConfig] = None):
+    def __init__(self, config: ErrorHandlingConfig | None = None):
         self.config = config or ErrorHandlingConfig()
         self.logger = logging.getLogger('error_handling_integrator')
         
@@ -167,7 +169,7 @@ class ErrorHandlingIntegrator:
                 self.logger.error(f"Failed to apply logging configuration: {e}")
     
     def wrap_agent(self, agent_name: str, agent_instance: Any, 
-                  health_check_func: Optional[Callable] = None):
+                  health_check_func: Callable | None = None):
         """Wrap an agent with error handling and recovery."""
         self.agent_recovery.register_agent(agent_name, agent_instance, health_check_func)
         self.logger.info(f"Agent '{agent_name}' wrapped with error handling")
@@ -245,7 +247,7 @@ class ErrorHandlingIntegrator:
         except Exception as e:
             self.logger.error(f"Failed to save system state for {component_name}: {e}")
     
-    def load_system_state(self, component_name: str, state_id: Optional[str] = None):
+    def load_system_state(self, component_name: str, state_id: str | None = None):
         """Load system state."""
         try:
             if state_id:
@@ -277,7 +279,7 @@ class ErrorHandlingIntegrator:
                         lambda: 1.0
                     )
                     return result
-                except Exception as e:
+                except Exception:
                     # Log failure
                     self.health_monitor.register_health_checker(
                         f"{component_name}_failure",
@@ -287,7 +289,7 @@ class ErrorHandlingIntegrator:
             return wrapper
         return health_wrapper
     
-    def get_system_status(self) -> Dict[str, Any]:
+    def get_system_status(self) -> dict[str, Any]:
         """Get comprehensive system status."""
         status = {
             'timestamp': datetime.now().isoformat(),
@@ -317,7 +319,7 @@ class ErrorHandlingIntegrator:
 
 
 # Quick setup functions
-def quick_setup(config_path: Optional[str] = None) -> ErrorHandlingIntegrator:
+def quick_setup(config_path: str | None = None) -> ErrorHandlingIntegrator:
     """Quick setup of the error handling system."""
     # Load configuration
     config_manager = ConfigManager(config_path)
@@ -364,7 +366,7 @@ def handle_ml_model_errors(func: Callable) -> Callable:
             from .exceptions import ModelError
             logging.error(f"ML model operation failed: {e}")
             raise ModelError(
-                message=f"Model operation failed: {str(e)}",
+                message=f"Model operation failed: {e!s}",
                 error_code="MODEL_OPERATION_FAILED",
                 context={'function': func.__name__}
             )
@@ -381,20 +383,20 @@ def handle_data_pipeline_errors(func: Callable) -> Callable:
             from .exceptions import DataError
             logging.error(f"Data pipeline operation failed: {e}")
             raise DataError(
-                message=f"Data pipeline operation failed: {str(e)}",
+                message=f"Data pipeline operation failed: {e!s}",
                 error_code="DATA_PIPELINE_FAILED",
                 context={'function': func.__name__}
             )
     return wrapper
 
 
-def create_health_endpoint() -> Dict[str, Any]:
+def create_health_endpoint() -> dict[str, Any]:
     """Create a health check endpoint response."""
     integrator = quick_setup()
     return integrator.get_system_status()
 
 
-def create_error_recovery_report(error_history: List[Dict[str, Any]]) -> str:
+def create_error_recovery_report(error_history: list[dict[str, Any]]) -> str:
     """Create a recovery report from error history."""
     if not error_history:
         return "No errors to report."
@@ -519,12 +521,12 @@ class PerformanceMonitor:
 
 
 # Factory functions
-def create_config_manager(config_path: Optional[str] = None) -> ConfigManager:
+def create_config_manager(config_path: str | None = None) -> ConfigManager:
     """Create a configured config manager."""
     return ConfigManager(config_path)
 
 
-def load_error_handling_config(config_path: Optional[str] = None) -> ErrorHandlingConfig:
+def load_error_handling_config(config_path: str | None = None) -> ErrorHandlingConfig:
     """Load error handling configuration."""
     config_manager = ConfigManager(config_path)
     return config_manager.load_config()

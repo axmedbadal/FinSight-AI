@@ -1,11 +1,10 @@
 """Tests for Phase 2 infrastructure: heterogeneous ensemble, conformal prediction,
 SHAP explainability, sentiment providers, and database abstraction layer."""
 
+import tempfile
+
 import numpy as np
 import pytest
-import tempfile
-from datetime import datetime, timezone
-
 
 # ---------------------------------------------------------------------------
 # Heterogeneous Ensemble
@@ -394,8 +393,10 @@ class TestDataGapMonitor:
 
 class TestDatabaseManager:
     def test_sqlite_backend(self):
-        import tempfile, os
-        from db_layer import DatabaseManager, DatabaseConfig
+        import os
+        import tempfile
+
+        from db_layer import DatabaseConfig, DatabaseManager
         db_path = os.path.join(tempfile.mkdtemp(), "test.db")
         config = DatabaseConfig(backend="sqlite", db_path=db_path)
         dm = DatabaseManager(config)
@@ -403,7 +404,7 @@ class TestDatabaseManager:
         assert dm.is_connected() is False
 
     def test_timescaledb_fallback_to_sqlite(self):
-        from db_layer import DatabaseManager, DatabaseConfig
+        from db_layer import DatabaseConfig, DatabaseManager
         # Without asyncpg installed, should fall back to SQLite
         config = DatabaseConfig(backend="timescaledb", database_url="postgresql://localhost/test")
         dm = DatabaseManager(config)

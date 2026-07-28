@@ -7,9 +7,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 import pandas as pd
-import pytest
 
-from dual_correlation_window import DualCorrelationWindow, CorrelationDivergence
+from dual_correlation_window import DualCorrelationWindow
 
 
 def _make_prices(n=200, correlated=True):
@@ -43,7 +42,7 @@ class TestDualCorrelationWindow:
         prices = _make_prices(200)
         corrs = dcw.compute_dual_correlations(prices)
         assert len(corrs) == 3  # SOL/ETH, SOL/BTC, ETH/BTC
-        for pair, vals in corrs.items():
+        for vals in corrs.values():
             assert "short" in vals
             assert "long" in vals
             assert -1 <= vals["short"] <= 1

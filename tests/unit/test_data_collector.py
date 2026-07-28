@@ -5,16 +5,15 @@ This file demonstrates how to test the data_collector module using the
 comprehensive testing framework with realistic mock data.
 """
 
-import pytest
-import asyncio
-from unittest.mock import Mock, patch, AsyncMock
 from datetime import datetime, timedelta
-import pandas as pd
+from unittest.mock import AsyncMock, patch
+
 import numpy as np
+import pandas as pd
+import pytest
 
 # Import the mock data generator
-from tests.mocks.mock_data_generator import MockDataGenerator, MarketCondition
-from tests.conftest import mock_data_generator
+from tests.mocks.mock_data_generator import MarketCondition
 
 # Import the module to test (with error handling for missing dependencies)
 try:
@@ -161,7 +160,6 @@ class TestDataCollector:
         """Test concurrent request handling"""
         # We can test collect_all_data or just verify gather is used in collect_crypto_data
         # But we already tested collect_crypto_data
-        pass
 
 
 @pytest.mark.unit

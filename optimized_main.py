@@ -16,35 +16,33 @@ Date: 2025-11-06
 Version: 3.0.0 Optimized
 """
 
-import asyncio
 import argparse
+import asyncio
 import json
 import logging
 import os
-import sys
 import signal
-import threading
-import time
-from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Dict, List, Optional, Union, Any
-from dataclasses import dataclass, asdict
+import sys
 import traceback
-from contextlib import asynccontextmanager
 import warnings
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
 
 # Suppress warnings for cleaner output
 warnings.filterwarnings('ignore')
 
 # Configure logging
+import torch
+
 from logging_config import get_logger
 
 # Import optimized system components
-from optimized_system_orchestrator import OptimizedSystemOrchestrator, create_optimized_orchestrator
-from optimized_data_collector import OptimizedDataCollector, OptimizedFeatureEngineer
-from optimized_ml_trainer import OptimizedTrainer, create_optimized_trainer
+from optimized_system_orchestrator import (
+    create_optimized_orchestrator,
+)
 from performance_profiler import PerformanceOptimizer
-import torch
 
 
 @dataclass
@@ -53,8 +51,8 @@ class OptimizedSystemConfig:
     
     # Operation settings
     operation_mode: str = "optimized_monitor"
-    symbols: List[str] = None
-    timeframes: List[str] = None
+    symbols: list[str] = None
+    timeframes: list[str] = None
     
     # Performance optimization settings
     enable_performance_monitoring: bool = True
@@ -207,7 +205,7 @@ class OptimizedFinSightAI:
             self.logger.error(traceback.format_exc())
             raise
     
-    async def _generate_performance_report(self, monitoring_results: Dict[str, Any]):
+    async def _generate_performance_report(self, monitoring_results: dict[str, Any]):
         """Generate performance report"""
         try:
             if not monitoring_results:
@@ -444,9 +442,9 @@ Examples:
     config.cache_size = args.cache_size
     
     # Setup logging
-    log_level = getattr(logging, args.log_level)
+    getattr(logging, args.log_level)
     if args.verbose:
-        log_level = logging.DEBUG
+        pass
     
     # Print startup information
     print("\n" + "="*80)
@@ -481,7 +479,7 @@ Examples:
         result = await finsight_ai.start_optimized_system()
         
         if result:
-            print(f"\n✅ Optimized system completed successfully!")
+            print("\n✅ Optimized system completed successfully!")
             print(f"📊 Check {config.logs_dir}/ for detailed logs and reports")
         
     except KeyboardInterrupt:

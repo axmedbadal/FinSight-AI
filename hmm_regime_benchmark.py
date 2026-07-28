@@ -13,7 +13,7 @@ import warnings
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -46,7 +46,7 @@ class BenchmarkStats:
     disagreements: int = 0
     disagreement_rate: float = 0.0
     accuracy_vs_outcome: float = 0.0
-    recent_comparisons: List[Dict[str, Any]] = field(default_factory=list)
+    recent_comparisons: list[dict[str, Any]] = field(default_factory=list)
 
 
 class HMMRegimeBenchmark:
@@ -63,7 +63,7 @@ class HMMRegimeBenchmark:
         self.retrain_interval = retrain_interval
 
         self.model = None
-        self.state_mapping: Dict[int, str] = {}
+        self.state_mapping: dict[int, str] = {}
         self._last_train_bar = 0
         self._bars_since_train = 0
 
@@ -87,7 +87,7 @@ class HMMRegimeBenchmark:
         features = df[["momentum", "volatility", "volume_ratio"]].dropna()
         return features.values
 
-    def train(self, df: pd.DataFrame) -> Dict[str, Any]:
+    def train(self, df: pd.DataFrame) -> dict[str, Any]:
         """Train the benchmark HMM."""
         if not HMM_AVAILABLE:
             return {"trained": False, "error": "hmmlearn not installed"}
@@ -116,7 +116,7 @@ class HMMRegimeBenchmark:
             logger.error("Benchmark HMM train failed: %s", e)
             return {"trained": False, "error": str(e)}
 
-    def detect(self, df: pd.DataFrame) -> Dict[str, Any]:
+    def detect(self, df: pd.DataFrame) -> dict[str, Any]:
         """Detect regime from benchmark HMM."""
         if self.model is None:
             return {"regime": "UNKNOWN", "confidence": 0.0, "trained": False}
@@ -161,7 +161,7 @@ class HMMRegimeBenchmark:
         """Record the actual outcome for accuracy tracking."""
         self._outcomes.append(actual_regime)
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         """Get comparison statistics."""
         if not self._comparisons:
             return {

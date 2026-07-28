@@ -11,18 +11,16 @@ This script tests all logging features:
 - Structured formatting
 """
 
-import time
-import random
-import signal
 import sys
-from datetime import datetime
+import time
+
 from logging_config import (
-    setup_logging,
+    close_logging,
     get_logger,
     log_error,
     log_performance,
     log_signal,
-    close_logging
+    setup_logging,
 )
 
 
@@ -176,7 +174,6 @@ def test_log_file_creation():
     """Test that log files are created"""
     print("Testing log file creation...")
     
-    import os
     from pathlib import Path
     
     log_dir = Path("logs")
@@ -258,7 +255,7 @@ def run_all_tests():
     print()
     
     # Initialize logging
-    logging_system = setup_logging("logs")
+    setup_logging("logs")
     print("✓ Logging system initialized")
     print()
     

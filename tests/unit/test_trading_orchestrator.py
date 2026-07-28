@@ -1,13 +1,14 @@
 """Tests for TradingOrchestrator."""
 
+from datetime import datetime, timezone
+
 import numpy as np
 import pandas as pd
 import pytest
-from datetime import datetime, timezone
 
-from trading_orchestrator import TradingOrchestrator, OrchestratorResult
 from council_v2 import CouncilOrchestrator
 from order_executor import OrderExecutor
+from trading_orchestrator import OrchestratorResult, TradingOrchestrator
 
 
 class FakeRisk:
@@ -130,8 +131,8 @@ class TestRiskGate:
         risk = FakeRisk(allowed=False, reason="max drawdown")
         orch = TradingOrchestrator(council=council, executor=executor, spot_risk=risk)
         result = orch.process("SOLUSDT", "15m", features, "SIDEWAYS", sentiment=0.8)
-        has_risk_error = any("drawdown" in e for e in result.errors)
-        assert has_risk_error or True  # risk rejection is advisory
+        any("drawdown" in e for e in result.errors)
+        assert True  # risk rejection is advisory
 
     def test_risk_allows_signal(self, council, executor, features):
         risk = FakeRisk(allowed=True)

@@ -11,7 +11,7 @@ import logging
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -35,7 +35,7 @@ class DualWindowStats:
     divergences: int = 0
     avg_short_corr: float = 0.0
     avg_long_corr: float = 0.0
-    divergent_pairs: List[Dict[str, Any]] = field(default_factory=list)
+    divergent_pairs: list[dict[str, Any]] = field(default_factory=list)
 
 
 class DualCorrelationWindow:
@@ -52,11 +52,11 @@ class DualCorrelationWindow:
         self.long_window = long_window
         self.divergence_threshold = divergence_threshold
         self._history: deque = deque(maxlen=history_size)
-        self._last_correlations: Dict[str, Dict[str, float]] = {}
+        self._last_correlations: dict[str, dict[str, float]] = {}
 
     def compute_dual_correlations(
-        self, price_data: Dict[str, pd.Series]
-    ) -> Dict[str, Dict[str, float]]:
+        self, price_data: dict[str, pd.Series]
+    ) -> dict[str, dict[str, float]]:
         """Compute short and long window correlations for all asset pairs."""
         if len(price_data) < 2:
             return {}
@@ -99,8 +99,8 @@ class DualCorrelationWindow:
         return result
 
     def detect_divergences(
-        self, correlations: Optional[Dict[str, Dict[str, float]]] = None
-    ) -> List[CorrelationDivergence]:
+        self, correlations: dict[str, dict[str, float]] | None = None
+    ) -> list[CorrelationDivergence]:
         """Detect pairs where short-term and long-term correlations diverge."""
         corrs = correlations or self._last_correlations
         divergences = []
@@ -131,7 +131,7 @@ class DualCorrelationWindow:
         return divergences
 
     def update(
-        self, price_data: Dict[str, pd.Series]
+        self, price_data: dict[str, pd.Series]
     ) -> DualWindowStats:
         """Full update: compute correlations, detect divergences, record."""
         corrs = self.compute_dual_correlations(price_data)
@@ -155,14 +155,14 @@ class DualCorrelationWindow:
         )
         return stats
 
-    def get_history(self, last_n: int = 10) -> List[Dict[str, Any]]:
+    def get_history(self, last_n: int = 10) -> list[dict[str, Any]]:
         """Return the last N snapshots."""
         return list(self._history)[-last_n:]
 
     def _compute_stats(
         self,
-        corrs: Dict[str, Dict[str, float]],
-        divergences: List[CorrelationDivergence],
+        corrs: dict[str, dict[str, float]],
+        divergences: list[CorrelationDivergence],
     ) -> DualWindowStats:
         if not corrs:
             return DualWindowStats()

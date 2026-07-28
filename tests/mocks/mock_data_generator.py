@@ -6,13 +6,14 @@ Generates synthetic but realistic financial data that mimics real market conditi
 """
 
 import random
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from enum import Enum
+from typing import Any
+
 import numpy as np
 import pandas as pd
-from datetime import datetime, timedelta
-from typing import List, Dict, Any, Optional, Tuple
-import json
-from dataclasses import dataclass
-from enum import Enum
+
 
 class MarketCondition(Enum):
     """Market condition types for realistic data generation"""
@@ -52,7 +53,7 @@ class MockNewsArticle:
     published_at: datetime
     sentiment_score: float
     article_type: NewsType
-    symbols: List[str]
+    symbols: list[str]
     url: str = "https://example.com/article"
 
 @dataclass
@@ -63,8 +64,8 @@ class MockTradingSignal:
     confidence: float
     price: float
     timestamp: datetime
-    sources: List[str]
-    metadata: Dict[str, Any]
+    sources: list[str]
+    metadata: dict[str, Any]
 
 @dataclass
 class MockPortfolio:
@@ -72,14 +73,14 @@ class MockPortfolio:
     portfolio_id: str
     total_value: float
     cash: float
-    positions: Dict[str, Dict[str, Any]]
-    performance_metrics: Dict[str, float]
-    risk_metrics: Dict[str, float]
+    positions: dict[str, dict[str, Any]]
+    performance_metrics: dict[str, float]
+    risk_metrics: dict[str, float]
 
 class MockDataGenerator:
     """Main mock data generator class"""
     
-    def __init__(self, seed: Optional[int] = None):
+    def __init__(self, seed: int | None = None):
         """Initialize with optional seed for reproducible data"""
         if seed:
             random.seed(seed)
@@ -102,7 +103,7 @@ class MockDataGenerator:
                            days: int = 100,
                            interval: str = "1h",
                            market_condition: MarketCondition = MarketCondition.SIDEWAYS,
-                           initial_price: Optional[float] = None) -> List[MockPriceData]:
+                           initial_price: float | None = None) -> list[MockPriceData]:
         """Generate realistic OHLCV price data"""
         
         if initial_price is None:
@@ -185,7 +186,7 @@ class MockDataGenerator:
     
     def generate_news_articles(self, 
                               count: int = 50,
-                              symbols: Optional[List[str]] = None) -> List[MockNewsArticle]:
+                              symbols: list[str] | None = None) -> list[MockNewsArticle]:
         """Generate realistic news articles"""
         if symbols is None:
             symbols = self.symbols
@@ -262,7 +263,7 @@ class MockDataGenerator:
         return articles
     
     def generate_technical_indicators(self, 
-                                    price_data: List[MockPriceData]) -> Dict[str, np.ndarray]:
+                                    price_data: list[MockPriceData]) -> dict[str, np.ndarray]:
         """Generate technical indicators from price data"""
         df = pd.DataFrame([
             {
@@ -310,8 +311,8 @@ class MockDataGenerator:
         return indicators
     
     def generate_trading_signals(self, 
-                               symbols: Optional[List[str]] = None,
-                               count: int = 20) -> List[MockTradingSignal]:
+                               symbols: list[str] | None = None,
+                               count: int = 20) -> list[MockTradingSignal]:
         """Generate trading signals"""
         if symbols is None:
             symbols = self.symbols[:3]  # Limited symbols for signals
@@ -440,7 +441,7 @@ class MockDataGenerator:
     
     def generate_trading_history(self, 
                                portfolio_id: str = "test_portfolio_001",
-                               trades: int = 100) -> List[Dict[str, Any]]:
+                               trades: int = 100) -> list[dict[str, Any]]:
         """Generate historical trading data"""
         trades_history = []
         
@@ -491,39 +492,39 @@ class MockDataGenerator:
     def _generate_positive_content(self) -> str:
         """Generate positive news content"""
         templates = [
-            "The company reported strong quarterly results with revenue growth exceeding analyst expectations. "
-            "Management expressed confidence in continued growth and announced new product initiatives.",
-            "Market sentiment remains positive as investors react favorably to recent developments. "
-            "Industry analysts have raised their price targets based on strong fundamentals.",
-            "The latest earnings call highlighted significant progress in key strategic initiatives. "
-            "The management team outlined an ambitious growth plan for the coming quarters."
+            ("The company reported strong quarterly results with revenue growth exceeding analyst expectations. "
+            "Management expressed confidence in continued growth and announced new product initiatives."),
+            ("Market sentiment remains positive as investors react favorably to recent developments. "
+            "Industry analysts have raised their price targets based on strong fundamentals."),
+            ("The latest earnings call highlighted significant progress in key strategic initiatives. "
+            "The management team outlined an ambitious growth plan for the coming quarters.")
         ]
         return random.choice(templates)
     
     def _generate_negative_content(self) -> str:
         """Generate negative news content"""
         templates = [
-            "The company faced challenges this quarter with revenue falling short of expectations. "
-            "Management cited increased competition and margin pressures as key concerns.",
-            "Market volatility has impacted investor confidence, with many analysts revising their outlook. "
-            "Regulatory uncertainty continues to weigh on the sector's performance.",
-            "The latest earnings report showed declining profit margins and rising costs. "
-            "Management announced cost-cutting measures to address the challenging environment."
+            ("The company faced challenges this quarter with revenue falling short of expectations. "
+            "Management cited increased competition and margin pressures as key concerns."),
+            ("Market volatility has impacted investor confidence, with many analysts revising their outlook. "
+            "Regulatory uncertainty continues to weigh on the sector's performance."),
+            ("The latest earnings report showed declining profit margins and rising costs. "
+            "Management announced cost-cutting measures to address the challenging environment.")
         ]
         return random.choice(templates)
     
     def _generate_neutral_content(self) -> str:
         """Generate neutral news content"""
         templates = [
-            "The company held its quarterly earnings call today, discussing results and future outlook. "
-            "Analysts are waiting for additional information to update their assessments.",
-            "Market participants are closely monitoring developments in the industry. "
-            "The latest economic data provides mixed signals for future performance.",
-            "The company announced routine business updates and strategic planning initiatives. "
-            "Industry experts continue to monitor key metrics and market conditions."
+            ("The company held its quarterly earnings call today, discussing results and future outlook. "
+            "Analysts are waiting for additional information to update their assessments."),
+            ("Market participants are closely monitoring developments in the industry. "
+            "The latest economic data provides mixed signals for future performance."),
+            ("The company announced routine business updates and strategic planning initiatives. "
+            "Industry experts continue to monitor key metrics and market conditions.")
         ]
         return random.choice(templates)
 
-def get_test_data_generator(seed: Optional[int] = None) -> MockDataGenerator:
+def get_test_data_generator(seed: int | None = None) -> MockDataGenerator:
     """Get a configured mock data generator for testing"""
     return MockDataGenerator(seed=seed)

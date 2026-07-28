@@ -17,17 +17,16 @@ Author: FinSight AI Team
 Date: 2025-11-06
 """
 
-import os
-import sys
-import subprocess
-import json
 import argparse
+import json
 import logging
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple
-from dataclasses import dataclass, asdict
-from datetime import datetime
+import os
+import subprocess
+import sys
 import time
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
 
 
 @dataclass
@@ -52,7 +51,7 @@ class DocumentationValidator:
             workspace_path: Root directory of the project
         """
         self.workspace_path = Path(workspace_path)
-        self.results: List[ValidationResult] = []
+        self.results: list[ValidationResult] = []
         self.setup_logging()
     
     def setup_logging(self):
@@ -63,7 +62,7 @@ class DocumentationValidator:
         )
         self.logger = logging.getLogger(__name__)
     
-    def run_mypy_check(self, paths: List[str] = None) -> ValidationResult:
+    def run_mypy_check(self, paths: list[str] | None = None) -> ValidationResult:
         """Run mypy type checking.
         
         Args:
@@ -120,7 +119,7 @@ class DocumentationValidator:
                 timestamp=datetime.now()
             )
     
-    def run_docstring_validation(self, paths: List[str] = None) -> ValidationResult:
+    def run_docstring_validation(self, paths: list[str] | None = None) -> ValidationResult:
         """Validate docstrings using various tools.
         
         Args:
@@ -284,7 +283,7 @@ class DocumentationValidator:
             report += f"Documented functions: {documented_functions}\n"
             report += f"Undocumented functions: {len(missing_docs)}\n"
             if missing_docs:
-                report += f"Missing docs:\n" + '\n'.join(missing_docs[:20])  # Show first 20
+                report += "Missing docs:\n" + '\n'.join(missing_docs[:20])  # Show first 20
             
             return ValidationResult(
                 tool="docstring_completeness",
@@ -372,7 +371,7 @@ ignore_missing_imports = True
         
         self.logger.info(f"Generated mypy configuration at {config_path}")
     
-    def _get_python_files(self) -> List[str]:
+    def _get_python_files(self) -> list[str]:
         """Get list of all Python files in the project.
         
         Returns:
@@ -391,7 +390,7 @@ ignore_missing_imports = True
         
         return python_files
     
-    def run_all_checks(self) -> Dict[str, ValidationResult]:
+    def run_all_checks(self) -> dict[str, ValidationResult]:
         """Run all validation checks.
         
         Returns:
@@ -513,7 +512,7 @@ def main():
     
     # Create validator and run checks
     validator = DocumentationValidator(args.workspace)
-    results = validator.run_all_checks()
+    validator.run_all_checks()
     
     # Generate report
     report = validator.generate_report(args.output)

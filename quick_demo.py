@@ -3,14 +3,20 @@ Quick demonstration of backtester capabilities
 This script shows the main features working
 """
 
-import pandas as pd
-import numpy as np
-from backtester import (
-    Backtester, BacktestConfig, ReportGenerator,
-    SMAStrategy, RSIStrategy, MACDStrategy,
-    create_sample_data
-)
 import warnings
+
+import numpy as np
+
+from backtester import (
+    BacktestConfig,
+    Backtester,
+    MACDStrategy,
+    ReportGenerator,
+    RSIStrategy,
+    SMAStrategy,
+    create_sample_data,
+)
+
 warnings.filterwarnings('ignore')
 
 def quick_demo():
@@ -92,7 +98,7 @@ def quick_demo():
     mc_results = backtester.monte_carlo_simulation(data, best_strategy, 100)
     final_values = mc_results['cumulative_returns'][:, -1] * config.initial_capital
     prob_profit = (final_values > config.initial_capital).mean()
-    print(f"   ✓ Simulations: 100")
+    print("   ✓ Simulations: 100")
     print(f"   ✓ Mean final value: ${mc_results['mean_path'][-1] * config.initial_capital:,.0f}")
     print(f"   ✓ Probability of profit: {prob_profit:.1%}")
     print(f"   ✓ VaR (5%): ${config.initial_capital - np.percentile(final_values, 5):,.0f}")
@@ -117,11 +123,11 @@ def quick_demo():
         report_generator = ReportGenerator()
         
         # Use the best strategy for the report
-        best_result = results["SMA Crossover"]  # Use SMA as example
+        results["SMA Crossover"]  # Use SMA as example
         report_path = report_generator.generate_report(backtester, "Demo_Strategy")
         
         print(f"   ✓ HTML report: {report_path}")
-        print(f"   ✓ Charts saved to: output/reports/charts/")
+        print("   ✓ Charts saved to: output/reports/charts/")
         
         # Check if report was created
         import os

@@ -17,24 +17,19 @@ Version: 2.0.0
 """
 
 import asyncio
-import aiohttp
-import logging
-import json
-import pandas as pd
-import numpy as np
-from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Union, Any, Tuple
-import os
-import sys
-from pathlib import Path
-import time
 import hashlib
-import pickle
-from contextlib import asynccontextmanager
+import json
+import logging
+import time
 from collections import defaultdict, deque
-import gzip
-import pickle
-import weakref
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import aiohttp
+import numpy as np
+import pandas as pd
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -67,7 +62,7 @@ class AsyncCache:
             except Exception as e:
                 logger.debug(f"Background cleanup task ended with: {e}")
     
-    async def get(self, key: str) -> Optional[Any]:
+    async def get(self, key: str) -> Any | None:
         """Get value from cache"""
         async with self._lock:
             if key not in self._cache:
@@ -88,7 +83,7 @@ class AsyncCache:
             
             return item['value']
     
-    async def set(self, key: str, value: Any, ttl: Optional[int] = None) -> None:
+    async def set(self, key: str, value: Any, ttl: int | None = None) -> None:
         """Set value in cache"""
         async with self._lock:
             ttl = ttl or self.default_ttl
@@ -141,7 +136,7 @@ class AsyncCache:
 class TokenBucketRateLimiter:
     """Efficient token bucket rate limiter"""
     
-    def __init__(self, rate: float, capacity: int = None):
+    def __init__(self, rate: float, capacity: int | None = None):
         """
         Args:
             rate: Tokens per second
@@ -241,7 +236,7 @@ class OptimizedDataCollector:
                  max_concurrent_requests: int = 50,
                  cache_size: int = 1000,
                  cache_ttl: int = 300,
-                 enable_yahoo_finance: Optional[bool] = None):
+                 enable_yahoo_finance: bool | None = None):
         self.max_concurrent_requests = max_concurrent_requests
         self.semaphore = asyncio.Semaphore(max_concurrent_requests)
         self.session_manager = OptimizedSessionManager()
@@ -296,15 +291,15 @@ class OptimizedDataCollector:
         await self.session_manager.close_all()
         logger.info("Optimized Data Collector stopped")
     
-    def _get_cache_key(self, url: str, params: Dict) -> str:
+    def _get_cache_key(self, url: str, params: dict) -> str:
         """Generate cache key for request"""
         param_str = json.dumps(params, sort_keys=True) if params else ""
         cache_input = f"{url}|{param_str}"
         return hashlib.md5(cache_input.encode()).hexdigest()
     
-    async def fetch_with_cache(self, url: str, params: Dict, 
-                              cache_ttl: int = None, 
-                              api_name: str = 'default') -> Optional[Dict]:
+    async def fetch_with_cache(self, url: str, params: dict, 
+                              cache_ttl: int | None = None, 
+                              api_name: str = 'default') -> dict | None:
         """Fetch data with caching"""
         cache_key = self._get_cache_key(url, params)
         
@@ -352,9 +347,9 @@ class OptimizedDataCollector:
                 logger.error(f"Request failed: {e}")
                 return None
     
-    async def fetch_binance_ohlcv_batch(self, symbols: List[str], 
+    async def fetch_binance_ohlcv_batch(self, symbols: list[str], 
                                        interval: str = '1h', 
-                                       limit: int = 500) -> Dict[str, pd.DataFrame]:
+                                       limit: int = 500) -> dict[str, pd.DataFrame]:
         """Batch fetch OHLCV data from Binance"""
         logger.info(f"Batch fetching OHLCV for {len(symbols)} symbols")
         
@@ -382,7 +377,7 @@ class OptimizedDataCollector:
         
         return results
     
-    async def _fetch_binance_ohlcv_single(self, symbol: str, interval: str, limit: int) -> Optional[pd.DataFrame]:
+    async def _fetch_binance_ohlcv_single(self, symbol: str, interval: str, limit: int) -> pd.DataFrame | None:
         """Fetch OHLCV data for a single symbol"""
         cache_ttl = 60  # Cache for 1 minute
         
@@ -438,7 +433,7 @@ class OptimizedDataCollector:
             logger.error(f"Error in OHLCV task for {symbol}: {e}")
             return e
     
-    async def fetch_yahoo_quotes_batch(self, symbols: List[str]) -> pd.DataFrame:
+    async def fetch_yahoo_quotes_batch(self, symbols: list[str]) -> pd.DataFrame:
         """Batch fetch quotes from Yahoo Finance"""
         logger.info(f"Batch fetching quotes for {len(symbols)} symbols")
         
@@ -458,7 +453,7 @@ class OptimizedDataCollector:
         else:
             return pd.DataFrame()
     
-    async def _fetch_yahoo_batch(self, symbols: List[str]) -> Optional[pd.DataFrame]:
+    async def _fetch_yahoo_batch(self, symbols: list[str]) -> pd.DataFrame | None:
         """Fetch quotes for a batch of symbols"""
         symbols_str = ','.join(symbols)
         params = {
@@ -503,9 +498,11 @@ class OptimizedDataCollector:
             logger.error(f"Error processing Yahoo quotes: {e}")
             return None
     
-    async def collect_market_data_optimized(self, symbols: List[str], 
-                                          data_types: List[str] = ['ohlcv', 'quotes']) -> Dict[str, Any]:
+    async def collect_market_data_optimized(self, symbols: list[str], 
+                                          data_types: list[str] | None = None) -> dict[str, Any]:
         """Collect market data with optimizations"""
+        if data_types is None:
+            data_types = ['ohlcv', 'quotes']
         start_time = time.perf_counter()
         
         results = {}
@@ -546,7 +543,7 @@ class OptimizedDataCollector:
         
         return results
     
-    def get_performance_metrics(self) -> Dict[str, Any]:
+    def get_performance_metrics(self) -> dict[str, Any]:
         """Get performance metrics"""
         metrics = self._performance_metrics.copy()
         
@@ -642,7 +639,7 @@ class OptimizedFeatureEngineer:
         return df
     
     @staticmethod
-    def calculate_lagged_features(df: pd.DataFrame, lags: Optional[List[int]] = None) -> pd.DataFrame:
+    def calculate_lagged_features(df: pd.DataFrame, lags: list[int] | None = None) -> pd.DataFrame:
         """Calculate lagged features efficiently"""
         if lags is None:
             lags = [1, 2, 3, 5, 10]

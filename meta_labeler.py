@@ -11,10 +11,11 @@ Integrates into Backtester as a mandatory pre-trade validation gate.
 import logging
 import pickle
 import tempfile
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -33,8 +34,8 @@ class TrainingExample:
     timestamp: datetime
     symbol: str
     direction: str
-    features: Dict[str, float]
-    outcome: Optional[bool] = None
+    features: dict[str, float]
+    outcome: bool | None = None
 
 
 @dataclass
@@ -82,13 +83,13 @@ FEATURE_NAMES = [
 class MetaLabeler:
     def __init__(
         self,
-        model_dir: Optional[str] = None,
+        model_dir: str | None = None,
         min_prob_success: float = 0.75,
         retrain_interval_days: int = 7,
         walk_forward_rounds: int = 30,
         min_walk_forward_wr: float = 0.72,
         max_walk_forward_std: float = 0.05,
-        disable_callback: Optional[Callable[[str, Dict[str, Any]], None]] = None,
+        disable_callback: Callable[[str, dict[str, Any]], None] | None = None,
     ):
         self._model_dir = Path(model_dir) if model_dir else Path(tempfile.gettempdir()) / "meta_labeler"
         self._model_dir.mkdir(parents=True, exist_ok=True)
@@ -102,9 +103,9 @@ class MetaLabeler:
         self._model: Any = None
         self._model_version: int = 0
         self._model_path: Path = self._model_dir / "meta_labeler_model.pkl"
-        self._history: List[TrainingExample] = []
-        self._windows: List[WalkForwardWindow] = []
-        self._last_train_time: Optional[datetime] = None
+        self._history: list[TrainingExample] = []
+        self._windows: list[WalkForwardWindow] = []
+        self._last_train_time: datetime | None = None
         self._stable: bool = True
         self._disabled_agents: set = set()
 
@@ -134,7 +135,7 @@ class MetaLabeler:
         except Exception as e:
             logger.warning("Failed to save meta-labeler model: %s", e)
 
-    def _disable_dependent_agents(self, agent_name: str, details: Dict[str, Any]) -> None:
+    def _disable_dependent_agents(self, agent_name: str, details: dict[str, Any]) -> None:
         """Disable agents that depend on meta-labeler when walk-forward fails.
 
         Called when any walk-forward window fails the 72% WR gate or the
@@ -180,7 +181,7 @@ class MetaLabeler:
         ]
         return np.array(vec, dtype=np.float32)
 
-    def _build_training_data(self) -> Tuple[np.ndarray, np.ndarray]:
+    def _build_training_data(self) -> tuple[np.ndarray, np.ndarray]:
         labeled = [ex for ex in self._history if ex.outcome is not None]
         if len(labeled) < 30:
             return np.empty((0, len(FEATURE_NAMES))), np.empty(0)
@@ -188,7 +189,7 @@ class MetaLabeler:
         y = np.array([1.0 if ex.outcome else 0.0 for ex in labeled], dtype=np.float32)
         return X, y
 
-    def _walk_forward_validation(self, X: np.ndarray, y: np.ndarray, timestamps: List[datetime]) -> Tuple[bool, List[WalkForwardWindow]]:
+    def _walk_forward_validation(self, X: np.ndarray, y: np.ndarray, timestamps: list[datetime]) -> tuple[bool, list[WalkForwardWindow]]:
         if len(X) < self._wf_rounds * 5:
             return True, []
 
@@ -277,14 +278,14 @@ class MetaLabeler:
         self._history.append(example)
         self._history = self._history[-5000:]
 
-    def record_outcome(self, symbol: str, direction: str, timestamp: datetime, is_win: bool, features: Optional[Dict[str, float]] = None) -> None:
+    def record_outcome(self, symbol: str, direction: str, timestamp: datetime, is_win: bool, features: dict[str, float] | None = None) -> None:
         for ex in reversed(self._history):
             if ex.symbol == symbol and ex.direction == direction and ex.outcome is None:
                 ex.outcome = is_win
                 return
         logger.warning("No unmatched training example found for %s %s at %s", symbol, direction, timestamp)
 
-    def predict(self, features: Dict[str, float], timestamp: Optional[datetime] = None) -> MetaLabelerResult:
+    def predict(self, features: dict[str, float], timestamp: datetime | None = None) -> MetaLabelerResult:
         if self._model is None:
             return MetaLabelerResult(probability=0.5, calibrated=False, model_version=0, timestamp=datetime.now(timezone.utc).isoformat())
 
@@ -316,7 +317,7 @@ class MetaLabeler:
         elapsed = (datetime.now(timezone.utc) - self._last_train_time).days
         return elapsed >= self._retrain_days
 
-    def train(self) -> Dict[str, Any]:
+    def train(self) -> dict[str, Any]:
         if not _HAS_XGB:
             logger.warning("XGBoost not installed — meta-labeler cannot train")
             return {"trained": False, "reason": "XGBoost not installed"}
@@ -365,7 +366,7 @@ class MetaLabeler:
             "windows": windows,
         }
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         return {
             "model_version": self._model_version,
             "trained": self._model is not None,
@@ -378,7 +379,7 @@ class MetaLabeler:
             "xgboost_available": _HAS_XGB,
         }
 
-    def walk_forward_stability_test(self) -> Dict[str, Any]:
+    def walk_forward_stability_test(self) -> dict[str, Any]:
         if not self._windows:
             if len(self._history) < 30:
                 return {"stable": True, "reason": "insufficient_data", "num_windows": 0}

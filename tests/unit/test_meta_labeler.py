@@ -1,11 +1,11 @@
 """Tests for MetaLabeler — XGBoost signal success probability predictor."""
 
 import tempfile
-import numpy as np
-import pytest
 from datetime import datetime, timezone
 
-from meta_labeler import MetaLabeler, MetaLabelerResult, TrainingExample, FEATURE_NAMES
+import numpy as np
+
+from meta_labeler import MetaLabeler, TrainingExample
 
 
 def _fresh_ml(**kwargs):
@@ -391,7 +391,7 @@ class TestBacktesterWalkForwardIntegration:
     """Verify that Backtester integrates walk-forward as a mandatory validation step."""
 
     def test_backtester_accepts_meta_labeler(self):
-        from backtester import Backtester, BacktestConfig
+        from backtester import Backtester
         ml = _fresh_ml()
         bt = Backtester(meta_labeler=ml, require_walk_forward=True)
         assert bt.meta_labeler is ml
@@ -406,8 +406,9 @@ class TestBacktesterWalkForwardIntegration:
 
     def test_backtester_aborts_when_walk_forward_fails(self):
         """When require_walk_forward=True and stability fails, backtest must abort."""
-        from backtester import Backtester, BacktestConfig
         import pandas as pd
+
+        from backtester import Backtester
 
         ml = _fresh_ml()
         # Build data with 50% win rate to force failure
@@ -447,8 +448,9 @@ class TestBacktesterWalkForwardIntegration:
 
     def test_backtester_includes_walk_forward_in_result(self):
         """Even when walk-forward passes, the result must include validation info."""
-        from backtester import Backtester
         import pandas as pd
+
+        from backtester import Backtester
 
         bt = Backtester(require_walk_forward=False)
         dates = pd.date_range("2026-01-01", periods=50, freq="1h")

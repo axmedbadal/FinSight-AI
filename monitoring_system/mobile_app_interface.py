@@ -4,9 +4,8 @@ Provides React Native components for mobile monitoring
 """
 
 import json
-import os
-from datetime import datetime
 from pathlib import Path
+
 
 class MobileAppInterface:
     """Generates mobile app components for monitoring dashboard"""

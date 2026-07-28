@@ -16,23 +16,21 @@ Version: 1.0.0
 """
 
 import asyncio
+import gc
 import json
 import logging
-import time
-import traceback
-import psutil
-import gc
 import os
 import sys
-from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Dict, List, Any, Optional, Callable
-from dataclasses import dataclass, asdict
-import unittest
-import pytest
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import time
+import traceback
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from typing import Any
+
 import numpy as np
 import pandas as pd
+import psutil
 
 # Configure logging
 logging.basicConfig(
@@ -54,21 +52,21 @@ class TestResult:
     execution_time: float
     memory_used_mb: float
     cpu_percent: float
-    error_message: Optional[str] = None
-    metadata: Dict[str, Any] = None
+    error_message: str | None = None
+    metadata: dict[str, Any] = None
 
 
 @dataclass
 class ValidationReport:
     """Comprehensive validation report"""
     timestamp: str
-    test_results: List[TestResult]
-    performance_benchmarks: Dict[str, Any]
-    system_metrics: Dict[str, Any]
-    recommendations: List[str]
+    test_results: list[TestResult]
+    performance_benchmarks: dict[str, Any]
+    system_metrics: dict[str, Any]
+    recommendations: list[str]
     overall_score: float
-    critical_issues: List[str]
-    optimization_applied: Dict[str, Any]
+    critical_issues: list[str]
+    optimization_applied: dict[str, Any]
 
 
 class PerformanceBenchmark:
@@ -77,7 +75,7 @@ class PerformanceBenchmark:
     def __init__(self):
         self.benchmark_results = {}
         
-    def benchmark_data_collection(self, collector_func: Callable, symbols: List[str]) -> Dict[str, float]:
+    def benchmark_data_collection(self, collector_func: Callable, symbols: list[str]) -> dict[str, float]:
         """Benchmark data collection performance"""
         logger.info(f"Benchmarking data collection for {len(symbols)} symbols")
         
@@ -110,7 +108,7 @@ class PerformanceBenchmark:
                 'error': str(e)
             }
     
-    def benchmark_feature_engineering(self, engineer_func: Callable, data: pd.DataFrame) -> Dict[str, float]:
+    def benchmark_feature_engineering(self, engineer_func: Callable, data: pd.DataFrame) -> dict[str, float]:
         """Benchmark feature engineering performance"""
         logger.info("Benchmarking feature engineering")
         
@@ -143,7 +141,7 @@ class PerformanceBenchmark:
                 'error': str(e)
             }
     
-    def benchmark_model_training(self, trainer_func: Callable, data: pd.DataFrame) -> Dict[str, float]:
+    def benchmark_model_training(self, trainer_func: Callable, data: pd.DataFrame) -> dict[str, float]:
         """Benchmark model training performance"""
         logger.info("Benchmarking model training")
         
@@ -183,7 +181,7 @@ class SystemIntegrationTester:
     def __init__(self):
         self.integration_tests = []
         
-    async def test_end_to_end_workflow(self, orchestrator_func: Callable) -> Dict[str, Any]:
+    async def test_end_to_end_workflow(self, orchestrator_func: Callable) -> dict[str, Any]:
         """Test complete end-to-end workflow"""
         logger.info("Testing end-to-end workflow")
         
@@ -195,7 +193,7 @@ class SystemIntegrationTester:
             system_result = await orchestrator_func()
             
             # Check if system started successfully
-            if not system_result.get('status') == 'running':
+            if system_result.get('status') != 'running':
                 return {
                     'status': 'FAIL',
                     'error': 'System did not start properly',
@@ -229,7 +227,7 @@ class SystemIntegrationTester:
             }
     
     async def test_concurrent_operations(self, operation_func: Callable, 
-                                       concurrent_count: int = 10) -> Dict[str, Any]:
+                                       concurrent_count: int = 10) -> dict[str, Any]:
         """Test concurrent operation handling"""
         logger.info(f"Testing {concurrent_count} concurrent operations")
         
@@ -275,7 +273,7 @@ class StressTester:
         self.stress_results = {}
     
     async def stress_test_memory_usage(self, memory_intensive_func: Callable, 
-                                     iterations: int = 50) -> Dict[str, Any]:
+                                     iterations: int = 50) -> dict[str, Any]:
         """Stress test memory usage"""
         logger.info(f"Stress testing memory usage with {iterations} iterations")
         
@@ -326,7 +324,7 @@ class StressTester:
             }
     
     async def stress_test_concurrent_load(self, load_func: Callable, 
-                                        max_concurrent: int = 20) -> Dict[str, Any]:
+                                        max_concurrent: int = 20) -> dict[str, Any]:
         """Stress test concurrent load"""
         logger.info(f"Stress testing concurrent load with max {max_concurrent} operations")
         
@@ -455,7 +453,7 @@ class ComprehensiveValidator:
         
         return report
     
-    async def _run_performance_benchmarks(self, orchestrator_func: Callable) -> Dict[str, Any]:
+    async def _run_performance_benchmarks(self, orchestrator_func: Callable) -> dict[str, Any]:
         """Run performance benchmarks"""
         logger.info("Running performance benchmarks")
         
@@ -499,7 +497,7 @@ class ComprehensiveValidator:
         
         return benchmarks
     
-    async def _run_integration_tests(self, orchestrator_func: Callable) -> Dict[str, Any]:
+    async def _run_integration_tests(self, orchestrator_func: Callable) -> dict[str, Any]:
         """Run integration tests"""
         logger.info("Running integration tests")
         
@@ -526,7 +524,7 @@ class ComprehensiveValidator:
         
         return tests
     
-    async def _run_stress_tests(self, orchestrator_func: Callable) -> Dict[str, Any]:
+    async def _run_stress_tests(self, orchestrator_func: Callable) -> dict[str, Any]:
         """Run stress tests"""
         logger.info("Running stress tests")
         
@@ -562,7 +560,7 @@ class ComprehensiveValidator:
         
         return tests
     
-    async def _run_memory_tests(self, orchestrator_func: Callable) -> Dict[str, Any]:
+    async def _run_memory_tests(self, orchestrator_func: Callable) -> dict[str, Any]:
         """Run memory leak tests"""
         logger.info("Running memory leak tests")
         
@@ -593,7 +591,7 @@ class ComprehensiveValidator:
                 'error': str(e)
             }
     
-    async def _collect_system_metrics(self) -> Dict[str, Any]:
+    async def _collect_system_metrics(self) -> dict[str, Any]:
         """Collect system metrics"""
         try:
             return {
@@ -607,8 +605,8 @@ class ComprehensiveValidator:
         except Exception as e:
             return {'error': str(e)}
     
-    def _generate_recommendations(self, performance: Dict, integration: Dict, 
-                                stress: Dict, memory: Dict) -> List[str]:
+    def _generate_recommendations(self, performance: dict, integration: dict, 
+                                stress: dict, memory: dict) -> list[str]:
         """Generate optimization recommendations"""
         recommendations = []
         
@@ -636,8 +634,8 @@ class ComprehensiveValidator:
         
         return recommendations
     
-    def _calculate_overall_score(self, performance: Dict, integration: Dict, 
-                               stress: Dict, memory: Dict) -> float:
+    def _calculate_overall_score(self, performance: dict, integration: dict, 
+                               stress: dict, memory: dict) -> float:
         """Calculate overall system score"""
         scores = []
         
@@ -681,8 +679,8 @@ class ComprehensiveValidator:
         
         return sum(scores)
     
-    def _identify_critical_issues(self, performance: Dict, integration: Dict, 
-                                stress: Dict, memory: Dict) -> List[str]:
+    def _identify_critical_issues(self, performance: dict, integration: dict, 
+                                stress: dict, memory: dict) -> list[str]:
         """Identify critical issues"""
         issues = []
         
@@ -725,19 +723,16 @@ class ComprehensiveValidator:
                 f.write(f"Overall system score: {report.overall_score:.1f}/100\n\n")
                 
                 f.write("TEST RESULTS:\n")
-                for result in report.test_results:
-                    f.write(f"  {result.test_name}: {result.status} ({result.execution_time:.2f}s)\n")
+                f.writelines(f"  {result.test_name}: {result.status} ({result.execution_time:.2f}s)\n" for result in report.test_results)
                 
                 f.write("\nCRITICAL ISSUES:\n")
                 if report.critical_issues:
-                    for issue in report.critical_issues:
-                        f.write(f"  - {issue}\n")
+                    f.writelines(f"  - {issue}\n" for issue in report.critical_issues)
                 else:
                     f.write("  None\n")
                 
                 f.write("\nRECOMMENDATIONS:\n")
-                for rec in report.recommendations:
-                    f.write(f"  - {rec}\n")
+                f.writelines(f"  - {rec}\n" for rec in report.recommendations)
             
             logger.info(f"Validation summary saved to {summary_file}")
             
@@ -779,7 +774,7 @@ async def run_final_validation():
         report = await validator.run_comprehensive_validation(mock_orchestrator_function)
         
         # Print summary
-        print(f"\nVALIDATION SUMMARY:")
+        print("\nVALIDATION SUMMARY:")
         print(f"Overall Score: {report.overall_score:.1f}/100")
         print(f"Critical Issues: {len(report.critical_issues)}")
         print(f"Recommendations: {len(report.recommendations)}")
@@ -794,7 +789,7 @@ async def run_final_validation():
             for i, rec in enumerate(report.recommendations, 1):
                 print(f"  {i}. {rec}")
         
-        print(f"\nDetailed report saved to ./logs/")
+        print("\nDetailed report saved to ./logs/")
         print("=" * 80)
         
         return report

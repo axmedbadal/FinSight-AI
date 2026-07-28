@@ -6,23 +6,23 @@ Level 2: Council-level weighted vote across committees → final trading decisio
 """
 
 import logging
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 DIRECTION_VALUES = {"SELL": -1.0, "NEUTRAL": 0.0, "BUY": 1.0}
 DIRECTION_NAMES = {-1: "SELL", 0: "NEUTRAL", 1: "BUY"}
 
-COMMITTEE_CONFIG: Dict[str, Dict[str, Any]] = {
+COMMITTEE_CONFIG: dict[str, dict[str, Any]] = {
     "TECHNICAL": {"weight": 1.0, "agents": ["MomentumAgent", "MeanReversionAgent", "VolBreakoutAgent", "ScalperAgent", "PatternRecogAgent", "SeasonalityAgent"]},
     "EXECUTION": {"weight": 0.8, "agents": ["SmartRouterAgent", "MarketMakerAgent", "TWAPAgent", "VWAPAgent"]},
     "ML": {"weight": 0.9, "agents": ["PairsTradingAgent", "DLAnalysisAgent", "DRLAgent", "AdaptiveGAAgent"]},
     "SENTIMENT": {"weight": 0.6, "agents": ["SentimentAgent"]},
 }
 
-COMMITTEE_BY_AGENT: Dict[str, str] = {}
+COMMITTEE_BY_AGENT: dict[str, str] = {}
 for _committee, _cfg in COMMITTEE_CONFIG.items():
     for _a in _cfg["agents"]:
         COMMITTEE_BY_AGENT[_a] = _committee
@@ -42,19 +42,19 @@ class ConsensusResult:
     direction: str = "NEUTRAL"
     confidence: float = 0.0
     agreement_pct: float = 0.0
-    committee_votes: Dict[str, CommitteeVote] = field(default_factory=dict)
+    committee_votes: dict[str, CommitteeVote] = field(default_factory=dict)
     timestamp: str = ""
 
 
 class HierarchicalConsensusManager:
-    def __init__(self, committee_config: Optional[Dict[str, Dict[str, Any]]] = None):
+    def __init__(self, committee_config: dict[str, dict[str, Any]] | None = None):
         self._config = committee_config or COMMITTEE_CONFIG
         self._build_index()
-        self._stats: Dict[str, int] = {"total_rounds": 0, "consensus_buy": 0, "consensus_sell": 0, "consensus_neutral": 0}
+        self._stats: dict[str, int] = {"total_rounds": 0, "consensus_buy": 0, "consensus_sell": 0, "consensus_neutral": 0}
 
     def _build_index(self) -> None:
-        self._committee_agent_map: Dict[str, List[str]] = {}
-        self._agent_committee_map: Dict[str, str] = {}
+        self._committee_agent_map: dict[str, list[str]] = {}
+        self._agent_committee_map: dict[str, str] = {}
         for comm, cfg in self._config.items():
             agents = cfg.get("agents", [])
             self._committee_agent_map[comm] = agents
@@ -66,16 +66,16 @@ class HierarchicalConsensusManager:
 
     def aggregate(
         self,
-        validated_signals: Dict[str, Tuple[str, float]],
-        votes_cast: Dict[str, str],
+        validated_signals: dict[str, tuple[str, float]],
+        votes_cast: dict[str, str],
     ) -> ConsensusResult:
-        validated_signals: Dict[str, Tuple[str, float]] = {a: (d, c) for a, (d, c) in validated_signals.items() if c > 0}
-        committee_signals: Dict[str, List[Tuple[str, float]]] = {}
+        validated_signals: dict[str, tuple[str, float]] = {a: (d, c) for a, (d, c) in validated_signals.items() if c > 0}
+        committee_signals: dict[str, list[tuple[str, float]]] = {}
         for agent_name, (direction, confidence) in validated_signals.items():
             committee = self.get_committee(agent_name)
             committee_signals.setdefault(committee, []).append((direction, confidence))
 
-        committee_votes: Dict[str, CommitteeVote] = {}
+        committee_votes: dict[str, CommitteeVote] = {}
 
         for comm, cfg in self._config.items():
             signals = committee_signals.get(comm, [])
@@ -84,7 +84,7 @@ class HierarchicalConsensusManager:
                 continue
             weighted_sum = 0.0
             total_confidence = 0.0
-            tally: Dict[str, int] = {"BUY": 0, "SELL": 0, "NEUTRAL": 0}
+            tally: dict[str, int] = {"BUY": 0, "SELL": 0, "NEUTRAL": 0}
             for direction, confidence in signals:
                 weighted_sum += DIRECTION_VALUES.get(direction, 0) * confidence
                 total_confidence += confidence
@@ -150,7 +150,7 @@ class HierarchicalConsensusManager:
             timestamp=datetime.now(timezone.utc).isoformat(),
         )
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         return dict(self._stats)
 
     def reset_stats(self) -> None:

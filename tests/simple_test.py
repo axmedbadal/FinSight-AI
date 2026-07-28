@@ -2,8 +2,8 @@
 Simple test to verify the testing framework works
 """
 
-import pytest
-from tests.mocks.mock_data_generator import get_test_data_generator, MarketCondition
+from tests.mocks.mock_data_generator import MarketCondition, get_test_data_generator
+
 
 def test_mock_data_generator_basic():
     """Test basic mock data generation"""

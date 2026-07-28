@@ -20,32 +20,23 @@ Date: 2025-11-06
 Version: 1.0.0
 """
 
-import os
-import numpy as np
-import pandas as pd
-import matplotlib.pyplot as plt
-import plotly.graph_objects as go
-import plotly.express as px
-from plotly.subplots import make_subplots
-import seaborn as sns
 import json
-import logging
-import warnings
-from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Dict, List, Tuple, Optional, Union, Any
-from dataclasses import dataclass, asdict
-from concurrent.futures import ThreadPoolExecutor
-import sqlite3
-import time
+import os
 import smtplib
+import time
+import warnings
+from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
+from email import encoders
+from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from email.mime.base import MIMEBase
-from email import encoders
-import base64
-from io import BytesIO
-import hashlib
+from pathlib import Path
+from typing import Any
+
+import plotly.express as px
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
 # Optional dependencies
 try:
@@ -74,18 +65,19 @@ warnings.filterwarnings('ignore')
 
 # Configure logging
 import sys
+
 sys.path.append('/workspace')
 from logging_config import get_logger
 
 # Import local modules
 try:
-    from backtester import Backtester, BacktestConfig
-    from risk_manager import RiskManager, RiskMetrics
+    from adaptive_retraining import AdaptiveRetrainingSystem as AdaptiveRetrainer
+    from backtester import BacktestConfig, Backtester
     from data_collector import DataCollector
     from feature_engineer import FeatureEngineer
     from ml_trainer import ModelTrainer as MLTrainer
     from news_analyzer import NewsAnalyzer
-    from adaptive_retraining import AdaptiveRetrainingSystem as AdaptiveRetrainer
+    from risk_manager import RiskManager, RiskMetrics
 except ImportError as e:
     print(f"Warning: Some modules may not be available: {e}")
 
@@ -103,16 +95,16 @@ class ReportConfig:
     chart_theme: str = "plotly_white"
     
     # Output settings
-    output_formats: List[str] = None  # ['html', 'pdf', 'json']
+    output_formats: list[str] = None  # ['html', 'pdf', 'json']
     output_directory: str = "output/reports/"
     
     # Email settings
     email_distribution: bool = False
-    email_list: List[str] = None
+    email_list: list[str] = None
     email_subject_prefix: str = "[FinSight AI] "
     
     # Chart settings
-    figsize: Tuple[int, int] = (12, 8)
+    figsize: tuple[int, int] = (12, 8)
     dpi: int = 150
     
     # Data settings
@@ -130,13 +122,13 @@ class ReportConfig:
 class MarketReport:
     """Data structure for market report content"""
     date: datetime
-    top_gainers: List[Dict]
-    top_losers: List[Dict]
-    market_sentiment: Dict
-    sector_performance: List[Dict]
-    key_news: List[Dict]
-    volatility_metrics: Dict
-    volume_analysis: Dict
+    top_gainers: list[dict]
+    top_losers: list[dict]
+    market_sentiment: dict
+    sector_performance: list[dict]
+    key_news: list[dict]
+    volatility_metrics: dict
+    volume_analysis: dict
 
 
 @dataclass
@@ -145,10 +137,10 @@ class TradingReport:
     date: datetime
     signals_generated: int
     signal_accuracy: float
-    model_predictions: Dict
-    risk_metrics: Dict
-    portfolio_performance: Dict
-    trades_summary: List[Dict]
+    model_predictions: dict
+    risk_metrics: dict
+    portfolio_performance: dict
+    trades_summary: list[dict]
 
 
 @dataclass
@@ -160,8 +152,8 @@ class PerformanceReport:
     sharpe_ratio: float
     max_drawdown: float
     win_rate: float
-    benchmark_comparison: Dict
-    risk_adjusted_metrics: Dict
+    benchmark_comparison: dict
+    risk_adjusted_metrics: dict
 
 
 class VisualizationEngine:
@@ -178,8 +170,8 @@ class VisualizationEngine:
             'info': '#17a2b8'
         }
     
-    def create_equity_curve_chart(self, dates: List[datetime], portfolio_values: List[float], 
-                                 benchmark_values: List[float] = None) -> go.Figure:
+    def create_equity_curve_chart(self, dates: list[datetime], portfolio_values: list[float], 
+                                 benchmark_values: list[float] | None = None) -> go.Figure:
         """Create interactive equity curve chart"""
         fig = go.Figure()
         
@@ -188,7 +180,7 @@ class VisualizationEngine:
             y=portfolio_values,
             mode='lines',
             name='Portfolio',
-            line=dict(color=self.colors['primary'], width=2)
+            line={"color": self.colors['primary'], "width": 2}
         ))
         
         if benchmark_values:
@@ -197,7 +189,7 @@ class VisualizationEngine:
                 y=benchmark_values,
                 mode='lines',
                 name='Benchmark',
-                line=dict(color=self.colors['secondary'], width=2, dash='dash')
+                line={"color": self.colors['secondary'], "width": 2, "dash": 'dash'}
             ))
         
         fig.update_layout(
@@ -211,7 +203,7 @@ class VisualizationEngine:
         
         return fig
     
-    def create_drawdown_chart(self, dates: List[datetime], drawdowns: List[float]) -> go.Figure:
+    def create_drawdown_chart(self, dates: list[datetime], drawdowns: list[float]) -> go.Figure:
         """Create drawdown analysis chart"""
         fig = go.Figure()
         
@@ -221,7 +213,7 @@ class VisualizationEngine:
             mode='lines',
             fill='tonexty',
             name='Drawdown',
-            line=dict(color=self.colors['danger'], width=2)
+            line={"color": self.colors['danger'], "width": 2}
         ))
         
         fig.update_layout(
@@ -234,7 +226,7 @@ class VisualizationEngine:
         
         return fig
     
-    def create_returns_distribution(self, returns: List[float]) -> go.Figure:
+    def create_returns_distribution(self, returns: list[float]) -> go.Figure:
         """Create returns distribution histogram"""
         fig = go.Figure()
         
@@ -256,7 +248,7 @@ class VisualizationEngine:
         
         return fig
     
-    def create_sector_performance_chart(self, sectors: List[str], returns: List[float]) -> go.Figure:
+    def create_sector_performance_chart(self, sectors: list[str], returns: list[float]) -> go.Figure:
         """Create sector performance pie chart"""
         colors = px.colors.qualitative.Set3[:len(sectors)]
         
@@ -276,7 +268,7 @@ class VisualizationEngine:
         
         return fig
     
-    def create_signal_performance_chart(self, signal_data: Dict) -> go.Figure:
+    def create_signal_performance_chart(self, signal_data: dict) -> go.Figure:
         """Create signal performance analysis chart"""
         fig = make_subplots(
             rows=2, cols=2,
@@ -303,7 +295,7 @@ class VisualizationEngine:
             y=counts,
             mode='lines+markers',
             name='Signal Count',
-            line=dict(color=self.colors['primary'])
+            line={"color": self.colors['primary']}
         ), row=1, col=2)
         
         fig.update_layout(
@@ -315,7 +307,7 @@ class VisualizationEngine:
         
         return fig
     
-    def create_risk_metrics_chart(self, risk_data: Dict) -> go.Figure:
+    def create_risk_metrics_chart(self, risk_data: dict) -> go.Figure:
         """Create risk metrics visualization"""
         fig = make_subplots(
             rows=2, cols=2,
@@ -332,7 +324,7 @@ class VisualizationEngine:
             y=var_values,
             mode='lines',
             name='VaR',
-            line=dict(color=self.colors['danger'])
+            line={"color": self.colors['danger']}
         ), row=1, col=1)
         
         fig.update_layout(
@@ -370,7 +362,7 @@ class ReportGenerator:
         except Exception as e:
             logger.warning(f"Could not initialize some components: {e}")
     
-    def generate_daily_market_report(self, date: datetime = None) -> MarketReport:
+    def generate_daily_market_report(self, date: datetime | None = None) -> MarketReport:
         """Generate comprehensive daily market report"""
         if date is None:
             date = datetime.now()
@@ -423,7 +415,7 @@ class ReportGenerator:
                 volume_analysis={}
             )
     
-    def generate_trading_signal_report(self, date: datetime = None) -> TradingReport:
+    def generate_trading_signal_report(self, date: datetime | None = None) -> TradingReport:
         """Generate trading signal performance report"""
         if date is None:
             date = datetime.now()
@@ -470,7 +462,7 @@ class ReportGenerator:
                 trades_summary=[]
             )
     
-    def generate_performance_analytics_report(self, date: datetime = None) -> PerformanceReport:
+    def generate_performance_analytics_report(self, date: datetime | None = None) -> PerformanceReport:
         """Generate performance analytics report"""
         if date is None:
             date = datetime.now()
@@ -525,7 +517,7 @@ class ReportGenerator:
                 risk_adjusted_metrics={}
             )
     
-    def generate_comprehensive_report(self, date: datetime = None) -> Dict[str, Any]:
+    def generate_comprehensive_report(self, date: datetime | None = None) -> dict[str, Any]:
         """Generate comprehensive report with all components"""
         if date is None:
             date = datetime.now()
@@ -550,7 +542,7 @@ class ReportGenerator:
         
         return comprehensive_report
     
-    def export_report_html(self, report_data: Dict[str, Any], filename: str = None) -> str:
+    def export_report_html(self, report_data: dict[str, Any], filename: str | None = None) -> str:
         """Export report as HTML with interactive charts"""
         if filename is None:
             timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -571,7 +563,7 @@ class ReportGenerator:
             logger.error(f"Error generating HTML report: {e}")
             return ""
     
-    def export_report_json(self, report_data: Dict[str, Any], filename: str = None) -> str:
+    def export_report_json(self, report_data: dict[str, Any], filename: str | None = None) -> str:
         """Export report as JSON for API consumption"""
         if filename is None:
             timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -590,7 +582,7 @@ class ReportGenerator:
             logger.error(f"Error generating JSON report: {e}")
             return ""
     
-    def export_report_pdf(self, report_data: Dict[str, Any], filename: str = None) -> str:
+    def export_report_pdf(self, report_data: dict[str, Any], filename: str | None = None) -> str:
         """Export report as PDF"""
         if filename is None:
             timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -631,8 +623,8 @@ class ReportGenerator:
             html_filepath = self.export_report_html(report_data, html_filename)
             return html_filepath
     
-    def send_email_report(self, recipients: List[str], subject: str, 
-                         report_files: List[str]) -> bool:
+    def send_email_report(self, recipients: list[str], subject: str, 
+                         report_files: list[str]) -> bool:
         """Send report via email"""
         try:
             if not recipients:
@@ -696,7 +688,7 @@ class ReportGenerator:
             logger.error(f"Error sending email report: {e}")
             return False
     
-    def schedule_reports(self, schedule_config: Dict[str, Any]):
+    def schedule_reports(self, schedule_config: dict[str, Any]):
         """Schedule automated report generation"""
         try:
             if not SCHEDULE_AVAILABLE:
@@ -728,7 +720,7 @@ class ReportGenerator:
             schedule.run_pending()
             time.sleep(60)  # Check every minute
     
-    def _generate_html_content(self, report_data: Dict[str, Any]) -> str:
+    def _generate_html_content(self, report_data: dict[str, Any]) -> str:
         """Generate HTML content for the report"""
         try:
             if not JINJA2_AVAILABLE:
@@ -999,7 +991,7 @@ class ReportGenerator:
 </html>
         """
     
-    def _prepare_template_data(self, report_data: Dict[str, Any]) -> Dict[str, Any]:
+    def _prepare_template_data(self, report_data: dict[str, Any]) -> dict[str, Any]:
         """Prepare data for HTML template"""
         metadata = report_data.get('metadata', {})
         
@@ -1026,13 +1018,12 @@ class ReportGenerator:
         
         return template_data
     
-    def _collect_market_data(self, date: datetime) -> Dict[str, Any]:
+    def _collect_market_data(self, date: datetime) -> dict[str, Any]:
         """Collect market data for the report"""
         try:
             if self.data_collector:
                 # Get market data for the last day
-                end_date = date
-                start_date = date - timedelta(days=1)
+                date - timedelta(days=1)
                 
                 # This would typically fetch real market data
                 # For now, return mock data structure
@@ -1066,7 +1057,7 @@ class ReportGenerator:
             logger.error(f"Error collecting market data: {e}")
             return {'top_gainers': [], 'top_losers': []}
     
-    def _analyze_market_sentiment(self, date: datetime) -> Dict[str, Any]:
+    def _analyze_market_sentiment(self, date: datetime) -> dict[str, Any]:
         """Analyze market sentiment from news and data"""
         try:
             if self.news_analyzer:
@@ -1091,7 +1082,7 @@ class ReportGenerator:
             logger.error(f"Error analyzing market sentiment: {e}")
             return {'score': 0.0, 'confidence': 0.0, 'bullish_signals': 0, 'bearish_signals': 0, 'neutral_signals': 0}
     
-    def _analyze_sector_performance(self, date: datetime) -> List[Dict]:
+    def _analyze_sector_performance(self, date: datetime) -> list[dict]:
         """Analyze sector performance"""
         try:
             # Mock sector performance data
@@ -1106,7 +1097,7 @@ class ReportGenerator:
             logger.error(f"Error analyzing sector performance: {e}")
             return []
     
-    def _process_key_news(self, date: datetime) -> List[Dict]:
+    def _process_key_news(self, date: datetime) -> list[dict]:
         """Process key news items"""
         try:
             # Mock news data
@@ -1134,7 +1125,7 @@ class ReportGenerator:
             logger.error(f"Error processing key news: {e}")
             return []
     
-    def _calculate_volatility_metrics(self, date: datetime) -> Dict[str, Any]:
+    def _calculate_volatility_metrics(self, date: datetime) -> dict[str, Any]:
         """Calculate volatility metrics"""
         try:
             # Mock volatility data
@@ -1149,7 +1140,7 @@ class ReportGenerator:
             logger.error(f"Error calculating volatility metrics: {e}")
             return {}
     
-    def _analyze_volume_patterns(self, date: datetime) -> Dict[str, Any]:
+    def _analyze_volume_patterns(self, date: datetime) -> dict[str, Any]:
         """Analyze volume patterns"""
         try:
             # Mock volume data
@@ -1163,7 +1154,7 @@ class ReportGenerator:
             logger.error(f"Error analyzing volume patterns: {e}")
             return {}
     
-    def _get_signal_performance(self, date: datetime) -> Dict[str, Any]:
+    def _get_signal_performance(self, date: datetime) -> dict[str, Any]:
         """Get signal performance data"""
         try:
             # Mock signal performance data
@@ -1186,7 +1177,7 @@ class ReportGenerator:
             logger.error(f"Error getting signal performance: {e}")
             return {}
     
-    def _calculate_prediction_accuracy(self, date: datetime) -> Dict[str, Any]:
+    def _calculate_prediction_accuracy(self, date: datetime) -> dict[str, Any]:
         """Calculate prediction accuracy"""
         try:
             # Mock accuracy data
@@ -1205,7 +1196,7 @@ class ReportGenerator:
             logger.error(f"Error calculating prediction accuracy: {e}")
             return {}
     
-    def _get_risk_metrics(self, date: datetime) -> Dict[str, Any]:
+    def _get_risk_metrics(self, date: datetime) -> dict[str, Any]:
         """Get risk metrics"""
         try:
             # Mock risk metrics
@@ -1220,7 +1211,7 @@ class ReportGenerator:
             logger.error(f"Error getting risk metrics: {e}")
             return {}
     
-    def _get_portfolio_performance(self, date: datetime) -> Dict[str, Any]:
+    def _get_portfolio_performance(self, date: datetime) -> dict[str, Any]:
         """Get portfolio performance"""
         try:
             # Mock portfolio performance
@@ -1235,7 +1226,7 @@ class ReportGenerator:
             logger.error(f"Error getting portfolio performance: {e}")
             return {}
     
-    def _generate_trades_summary(self, date: datetime) -> List[Dict]:
+    def _generate_trades_summary(self, date: datetime) -> list[dict]:
         """Generate trades summary"""
         try:
             # Mock trades summary
@@ -1293,7 +1284,7 @@ class ReportGenerator:
             logger.error(f"Error calculating win rate: {e}")
             return 0.0
     
-    def _get_benchmark_comparison(self, date: datetime) -> Dict[str, Any]:
+    def _get_benchmark_comparison(self, date: datetime) -> dict[str, Any]:
         """Get benchmark comparison"""
         try:
             # Mock benchmark comparison
@@ -1307,7 +1298,7 @@ class ReportGenerator:
             logger.error(f"Error getting benchmark comparison: {e}")
             return {}
     
-    def _calculate_risk_adjusted_metrics(self, date: datetime) -> Dict[str, Any]:
+    def _calculate_risk_adjusted_metrics(self, date: datetime) -> dict[str, Any]:
         """Calculate risk-adjusted metrics"""
         try:
             # Mock risk-adjusted metrics
@@ -1424,7 +1415,7 @@ class ReportGenerator:
         except Exception as e:
             logger.error(f"Error in weekly report generation: {e}")
     
-    def _generate_simple_html(self, report_data: Dict[str, Any]) -> str:
+    def _generate_simple_html(self, report_data: dict[str, Any]) -> str:
         """Generate simple HTML report when Jinja2 is not available"""
         try:
             metadata = report_data.get('metadata', {})
@@ -1550,7 +1541,7 @@ def create_sample_report():
     html_file = report_generator.export_report_html(report_data)
     json_file = report_generator.export_report_json(report_data)
     
-    print(f"Sample report generated:")
+    print("Sample report generated:")
     print(f"HTML Report: {html_file}")
     print(f"JSON Report: {json_file}")
     
@@ -1618,4 +1609,4 @@ def main():
 
 
 if __name__ == "__main__":
-    exit(main())
+    sys.exit(main())

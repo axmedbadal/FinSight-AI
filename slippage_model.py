@@ -20,13 +20,12 @@ import logging
 import os
 import sqlite3
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 # Default regime slippage multipliers
-DEFAULT_REGIME_MULTIPLIERS: Dict[str, Dict[str, float]] = {
+DEFAULT_REGIME_MULTIPLIERS: dict[str, dict[str, float]] = {
     "SOLUSDT": {"TRENDING_UP": 0.0005, "TRENDING_DOWN": 0.0005, "SIDEWAYS": 0.0007, "VOLATILE": 0.0015},
     "XRPUSDT": {"TRENDING_UP": 0.0005, "TRENDING_DOWN": 0.0005, "SIDEWAYS": 0.0007, "VOLATILE": 0.0010},
     "SUIUSDT": {"TRENDING_UP": 0.0005, "TRENDING_DOWN": 0.0005, "SIDEWAYS": 0.0007, "VOLATILE": 0.0015},
@@ -77,7 +76,7 @@ class SlippageModel:
         except Exception as e:
             logger.error("Failed to create slippage_log table: %s", e)
 
-    def _load_multipliers(self) -> Dict[str, Dict[str, float]]:
+    def _load_multipliers(self) -> dict[str, dict[str, float]]:
         """Load multipliers from config.json, falling back to defaults."""
         multipliers = dict(DEFAULT_REGIME_MULTIPLIERS)
         try:
@@ -94,7 +93,7 @@ class SlippageModel:
             logger.warning("Failed to load slippage config, using defaults: %s", e)
         return multipliers
 
-    def _load_last_retrain(self) -> Optional[str]:
+    def _load_last_retrain(self) -> str | None:
         try:
             conn = self._get_conn()
             cursor = conn.execute(
@@ -127,7 +126,7 @@ class SlippageModel:
         except Exception as e:
             logger.error("Failed to record slippage observation: %s", e)
 
-    def retrain(self) -> Dict[str, Any]:
+    def retrain(self) -> dict[str, Any]:
         """Retrain slippage model from last 50 validated trades per (pair, regime)."""
         try:
             conn = self._get_conn()
@@ -195,7 +194,7 @@ class SlippageModel:
         except Exception:
             return True
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         """Get model status for dashboard."""
         return {
             "multipliers": self._multipliers,
@@ -204,7 +203,7 @@ class SlippageModel:
             "stale_threshold_hours": 168,
         }
 
-    def get_observation_stats(self) -> Dict[str, Any]:
+    def get_observation_stats(self) -> dict[str, Any]:
         """Get observation statistics for dashboard."""
         try:
             conn = self._get_conn()

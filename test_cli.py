@@ -6,6 +6,7 @@ Simple test of main.py CLI functionality
 import subprocess
 import sys
 
+
 def test_cli():
     """Test the CLI functionality"""
     print("Testing FinSight AI Main CLI")

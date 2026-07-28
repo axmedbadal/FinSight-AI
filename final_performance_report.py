@@ -13,8 +13,6 @@ Version: 1.0.0
 import json
 import os
 from datetime import datetime
-from pathlib import Path
-from typing import Dict, List, Any
 
 
 def create_final_performance_report():

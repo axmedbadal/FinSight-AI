@@ -8,20 +8,19 @@ schema. Invalid configurations produce clear error messages before runtime.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Dict, List, Optional, Any
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
-
 
 # ──────────────────────────────────────────────
 # Approved universe — single source of truth
 # ──────────────────────────────────────────────
 
-APPROVED_CRYPTO_PAIRS: List[str] = [
+APPROVED_CRYPTO_PAIRS: list[str] = [
     "SOLUSDT", "XRPUSDT", "SUIUSDT", "DOTUSDT", "ADAUSDT", "XLMUSDT",
 ]
 
-APPROVED_TIMEFRAMES: List[str] = ["5m", "15m", "1h", "4h", "1d"]
+APPROVED_TIMEFRAMES: list[str] = ["5m", "15m", "1h", "4h", "1d"]
 
 DEFAULT_TIMEFRAME: str = "15m"
 
@@ -85,18 +84,18 @@ class AgentAutoDisableConfig(BaseModel):
 class PairBoostEntry(BaseModel):
     agent: str
     boost: float = Field(default=1.0, ge=0.5, le=3.0)
-    pairs_trading: Optional[Dict[str, Any]] = None
+    pairs_trading: dict[str, Any] | None = None
 
 
 class MTFAlignmentRule(BaseModel):
-    confirm_tfs: List[str]
+    confirm_tfs: list[str]
     min_agreement: int = Field(default=2, ge=0)
 
 
 class MTFConfig(BaseModel):
     required: bool = True
     min_agreement: int = Field(default=2, ge=1)
-    rules: Dict[str, MTFAlignmentRule] = Field(default_factory=lambda: {
+    rules: dict[str, MTFAlignmentRule] = Field(default_factory=lambda: {
         "5m": MTFAlignmentRule(confirm_tfs=["15m", "1h"], min_agreement=2),
         "15m": MTFAlignmentRule(confirm_tfs=["1h", "4h"], min_agreement=2),
         "1h": MTFAlignmentRule(confirm_tfs=["4h", "1d"], min_agreement=2),
@@ -132,7 +131,7 @@ class MonitoringSettings(BaseModel):
     background_monitoring_enabled: bool = False
     monitor_interval_minutes: int = Field(default=30, ge=1)
     auto_save_enabled: bool = True
-    alert_thresholds: Dict[str, float] = Field(default_factory=lambda: {
+    alert_thresholds: dict[str, float] = Field(default_factory=lambda: {
         "high_relevance_count": 50,
         "negative_sentiment_percentage": 0.7,
     })
@@ -141,12 +140,12 @@ class MonitoringSettings(BaseModel):
 class CouncilConfig(BaseModel):
     consensus_threshold: float = Field(default=0.3, ge=0.0, le=1.0)
     agreement_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
-    agent_weights: Dict[str, float] = Field(default_factory=lambda: {
+    agent_weights: dict[str, float] = Field(default_factory=lambda: {
         "TrendAgent": 1.0,
         "MeanReversionAgent": 1.0,
         "VolatilityAgent": 1.0,
     })
-    regime_boosts: Dict[str, Dict[str, float]] = Field(default_factory=lambda: {
+    regime_boosts: dict[str, dict[str, float]] = Field(default_factory=lambda: {
         "TRENDING_UP": {"TrendAgent": 1.5},
         "TRENDING_DOWN": {"TrendAgent": 1.5},
         "SIDEWAYS": {"MeanReversionAgent": 1.5},
@@ -163,7 +162,7 @@ class MacroSentimentConfig(BaseModel):
 
 class DynamicExitConfig(BaseModel):
     enabled: bool = True
-    regime_multipliers: Dict[str, float] = Field(default_factory=lambda: {
+    regime_multipliers: dict[str, float] = Field(default_factory=lambda: {
         "TRENDING_UP": 2.5,
         "TRENDING_DOWN": 2.5,
         "SIDEWAYS": 1.5,
@@ -184,11 +183,11 @@ class FinSightConfig(BaseModel):
     """
 
     # ── Approved universe ──
-    crypto_spot_universe: List[str] = Field(
+    crypto_spot_universe: list[str] = Field(
         default=APPROVED_CRYPTO_PAIRS,
         description="6 approved crypto spot pairs only",
     )
-    timeframes: List[str] = Field(
+    timeframes: list[str] = Field(
         default=APPROVED_TIMEFRAMES,
         description="5 approved timeframes only",
     )
@@ -215,7 +214,7 @@ class FinSightConfig(BaseModel):
     agent_auto_disable: AgentAutoDisableConfig = Field(default_factory=AgentAutoDisableConfig)
 
     # ── Pair-specific strategy boosts ──
-    pair_strategy_boosts: Dict[str, Dict[str, Any]] = Field(default_factory=lambda: {
+    pair_strategy_boosts: dict[str, dict[str, Any]] = Field(default_factory=lambda: {
         "SOLUSDT": {"MomentumAgent": 1.3, "PairsTradingAgent": {"enabled": True, "pair": "ADAUSDT"}},
         "XRPUSDT": {"MeanReversionAgent": 1.4, "SeasonalityAgent": 1.2},
         "SUIUSDT": {"MomentumAgent": 1.5, "VolBreakoutAgent": 1.3},
@@ -228,7 +227,7 @@ class FinSightConfig(BaseModel):
     dynamic_exits: DynamicExitConfig = Field(default_factory=DynamicExitConfig)
 
     # ── Legacy / general settings ──
-    newsapi_key: Optional[str] = None
+    newsapi_key: str | None = None
     data_dir: str = "data"
     logs_dir: str = "logs"
     models_dir: str = "models"
@@ -271,7 +270,7 @@ class FinSightConfig(BaseModel):
 
     @field_validator("crypto_spot_universe")
     @classmethod
-    def validate_crypto_universe(cls, v: List[str]) -> List[str]:
+    def validate_crypto_universe(cls, v: list[str]) -> list[str]:
         for pair in v:
             if pair not in APPROVED_CRYPTO_PAIRS:
                 raise ValueError(
@@ -282,7 +281,7 @@ class FinSightConfig(BaseModel):
 
     @field_validator("timeframes")
     @classmethod
-    def validate_timeframes(cls, v: List[str]) -> List[str]:
+    def validate_timeframes(cls, v: list[str]) -> list[str]:
         for tf in v:
             if tf not in APPROVED_TIMEFRAMES:
                 raise ValueError(
@@ -301,7 +300,7 @@ class FinSightConfig(BaseModel):
         return v
 
     @model_validator(mode="after")
-    def validate_pair_boosts_match_universe(self) -> "FinSightConfig":
+    def validate_pair_boosts_match_universe(self) -> FinSightConfig:
         for pair in self.pair_strategy_boosts:
             if pair not in APPROVED_CRYPTO_PAIRS:
                 raise ValueError(

@@ -26,13 +26,10 @@ Usage:
 
 import asyncio
 import logging
-import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
-
-import numpy as np
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -55,8 +52,8 @@ class NormalizedArticle:
     category: str = "crypto"
     sentiment_score: float = 0.0
     relevance_score: float = 0.0
-    symbols: List[str] = field(default_factory=list)
-    extra: Dict[str, Any] = field(default_factory=dict)
+    symbols: list[str] = field(default_factory=list)
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -68,10 +65,10 @@ class SocialSentiment:
     sentiment_score: float  # -1 to 1
     social_volume: int = 0
     social_dominance: float = 0.0
-    galaxy_score: Optional[float] = None
-    altcoin_rank: Optional[int] = None
+    galaxy_score: float | None = None
+    altcoin_rank: int | None = None
     interactions: int = 0
-    extra: Dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -82,10 +79,10 @@ class OnchainMetrics:
     timestamp: datetime
     exchange_flow_usd: float = 0.0
     active_addresses: int = 0
-    mvrv_ratio: Optional[float] = None
-    nvt_ratio: Optional[float] = None
+    mvrv_ratio: float | None = None
+    nvt_ratio: float | None = None
     transaction_count: int = 0
-    extra: Dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -95,8 +92,8 @@ class ProviderHealth:
     enabled: bool
     priority: int
     status: str  # "healthy", "degraded", "circuit_open", "disabled"
-    last_success: Optional[datetime] = None
-    last_failure: Optional[datetime] = None
+    last_success: datetime | None = None
+    last_failure: datetime | None = None
     consecutive_failures: int = 0
     quota_used: int = 0
     quota_limit: int = 0
@@ -121,14 +118,14 @@ class SentimentProvider(ABC):
     def priority(self) -> int: ...
 
     @abstractmethod
-    async def fetch_news(self, symbol: str, since: Optional[datetime] = None,
-                         limit: int = 50) -> List[NormalizedArticle]: ...
+    async def fetch_news(self, symbol: str, since: datetime | None = None,
+                         limit: int = 50) -> list[NormalizedArticle]: ...
 
     @abstractmethod
-    async def fetch_social_sentiment(self, symbol: str) -> Optional[SocialSentiment]: ...
+    async def fetch_social_sentiment(self, symbol: str) -> SocialSentiment | None: ...
 
     @abstractmethod
-    async def fetch_onchain_metrics(self, symbol: str) -> Optional[OnchainMetrics]: ...
+    async def fetch_onchain_metrics(self, symbol: str) -> OnchainMetrics | None: ...
 
     @abstractmethod
     async def health_check(self) -> bool: ...
@@ -154,8 +151,8 @@ class LunarCrushProvider(SentimentProvider):
         self._consecutive_failures = 0
         self._circuit_open = False
         self._circuit_threshold = 5
-        self._last_success: Optional[datetime] = None
-        self._last_failure: Optional[datetime] = None
+        self._last_success: datetime | None = None
+        self._last_failure: datetime | None = None
 
     @property
     def name(self) -> str:
@@ -169,11 +166,11 @@ class LunarCrushProvider(SentimentProvider):
     def priority(self) -> int:
         return self._priority
 
-    async def fetch_news(self, symbol: str, since: Optional[datetime] = None,
-                         limit: int = 50) -> List[NormalizedArticle]:
+    async def fetch_news(self, symbol: str, since: datetime | None = None,
+                         limit: int = 50) -> list[NormalizedArticle]:
         return []  # LunarCrush is social, not news
 
-    async def fetch_social_sentiment(self, symbol: str) -> Optional[SocialSentiment]:
+    async def fetch_social_sentiment(self, symbol: str) -> SocialSentiment | None:
         if not self._enabled or self._circuit_open:
             return None
 
@@ -188,15 +185,14 @@ class LunarCrushProvider(SentimentProvider):
         }
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    f"{self._base_url}", params=params,
-                    timeout=aiohttp.ClientTimeout(total=self._timeout),
-                ) as resp:
-                    if resp.status != 200:
-                        self._record_failure()
-                        return None
-                    data = await resp.json()
+            async with aiohttp.ClientSession() as session, session.get(
+                f"{self._base_url}", params=params,
+                timeout=aiohttp.ClientTimeout(total=self._timeout),
+            ) as resp:
+                if resp.status != 200:
+                    self._record_failure()
+                    return None
+                data = await resp.json()
 
             self._record_success()
             self._quota_used += 1
@@ -221,7 +217,7 @@ class LunarCrushProvider(SentimentProvider):
             self._record_failure()
             return None
 
-    async def fetch_onchain_metrics(self, symbol: str) -> Optional[OnchainMetrics]:
+    async def fetch_onchain_metrics(self, symbol: str) -> OnchainMetrics | None:
         return None  # LunarCrush is social, not on-chain
 
     async def health_check(self) -> bool:
@@ -272,8 +268,8 @@ class SantimentProvider(SentimentProvider):
         self._consecutive_failures = 0
         self._circuit_open = False
         self._circuit_threshold = 5
-        self._last_success: Optional[datetime] = None
-        self._last_failure: Optional[datetime] = None
+        self._last_success: datetime | None = None
+        self._last_failure: datetime | None = None
 
     @property
     def name(self) -> str:
@@ -287,11 +283,11 @@ class SantimentProvider(SentimentProvider):
     def priority(self) -> int:
         return self._priority
 
-    async def fetch_news(self, symbol: str, since: Optional[datetime] = None,
-                         limit: int = 50) -> List[NormalizedArticle]:
+    async def fetch_news(self, symbol: str, since: datetime | None = None,
+                         limit: int = 50) -> list[NormalizedArticle]:
         return []  # Santiment is on-chain, not news
 
-    async def fetch_social_sentiment(self, symbol: str) -> Optional[SocialSentiment]:
+    async def fetch_social_sentiment(self, symbol: str) -> SocialSentiment | None:
         if not self._enabled or self._circuit_open:
             return None
 
@@ -300,28 +296,27 @@ class SantimentProvider(SentimentProvider):
 
         # Map trading symbol to Santiment slug
         slug = self._symbol_to_slug(symbol)
-        query = """
-        query {
-          getMetric(metric: "social_volume_total") {
-            timeseriesData(slug: "%s", from: "utc_now-1h", to: "utc_now", interval: "1h") {
+        query = f"""
+        query {{
+          getMetric(metric: "social_volume_total") {{
+            timeseriesData(slug: "{slug}", from: "utc_now-1h", to: "utc_now", interval: "1h") {{
               datetime value
-            }
-          }
-        }
-        """ % slug
+            }}
+          }}
+        }}
+        """
 
         try:
             headers = {"Authorization": f"Bearer {self._api_key}"}
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    self._base_url, json={"query": query},
-                    headers=headers,
-                    timeout=aiohttp.ClientTimeout(total=self._timeout),
-                ) as resp:
-                    if resp.status != 200:
-                        self._record_failure()
-                        return None
-                    data = await resp.json()
+            async with aiohttp.ClientSession() as session, session.post(
+                self._base_url, json={"query": query},
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=self._timeout),
+            ) as resp:
+                if resp.status != 200:
+                    self._record_failure()
+                    return None
+                data = await resp.json()
 
             self._record_success()
 
@@ -342,7 +337,7 @@ class SantimentProvider(SentimentProvider):
             self._record_failure()
             return None
 
-    async def fetch_onchain_metrics(self, symbol: str) -> Optional[OnchainMetrics]:
+    async def fetch_onchain_metrics(self, symbol: str) -> OnchainMetrics | None:
         if not self._enabled or self._circuit_open:
             return None
 
@@ -350,38 +345,37 @@ class SantimentProvider(SentimentProvider):
             return None
 
         slug = self._symbol_to_slug(symbol)
-        query = """
-        query {
-          exchangeFlow: getMetric(metric: "exchange_balance") {
-            timeseriesData(slug: "%s", from: "utc_now-1h", to: "utc_now", interval: "1h") {
+        query = f"""
+        query {{
+          exchangeFlow: getMetric(metric: "exchange_balance") {{
+            timeseriesData(slug: "{slug}", from: "utc_now-1h", to: "utc_now", interval: "1h") {{
               datetime value
-            }
-          }
-          activeAddresses: getMetric(metric: "active_addresses_24h") {
-            timeseriesData(slug: "%s", from: "utc_now-1h", to: "utc_now", interval: "1h") {
+            }}
+          }}
+          activeAddresses: getMetric(metric: "active_addresses_24h") {{
+            timeseriesData(slug: "{slug}", from: "utc_now-1h", to: "utc_now", interval: "1h") {{
               datetime value
-            }
-          }
-          mvrv: getMetric(metric: "mvrv") {
-            timeseriesData(slug: "%s", from: "utc_now-1h", to: "utc_now", interval: "1h") {
+            }}
+          }}
+          mvrv: getMetric(metric: "mvrv") {{
+            timeseriesData(slug: "{slug}", from: "utc_now-1h", to: "utc_now", interval: "1h") {{
               datetime value
-            }
-          }
-        }
-        """ % (slug, slug, slug)
+            }}
+          }}
+        }}
+        """
 
         try:
             headers = {"Authorization": f"Bearer {self._api_key}"}
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    self._base_url, json={"query": query},
-                    headers=headers,
-                    timeout=aiohttp.ClientTimeout(total=self._timeout),
-                ) as resp:
-                    if resp.status != 200:
-                        self._record_failure()
-                        return None
-                    data = await resp.json()
+            async with aiohttp.ClientSession() as session, session.post(
+                self._base_url, json={"query": query},
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=self._timeout),
+            ) as resp:
+                if resp.status != 200:
+                    self._record_failure()
+                    return None
+                data = await resp.json()
 
             self._record_success()
 
@@ -461,8 +455,8 @@ class CryptoPanicProvider(SentimentProvider):
         self._consecutive_failures = 0
         self._circuit_open = False
         self._circuit_threshold = 5
-        self._last_success: Optional[datetime] = None
-        self._last_failure: Optional[datetime] = None
+        self._last_success: datetime | None = None
+        self._last_failure: datetime | None = None
 
     @property
     def name(self) -> str:
@@ -476,8 +470,8 @@ class CryptoPanicProvider(SentimentProvider):
     def priority(self) -> int:
         return self._priority
 
-    async def fetch_news(self, symbol: str, since: Optional[datetime] = None,
-                         limit: int = 50) -> List[NormalizedArticle]:
+    async def fetch_news(self, symbol: str, since: datetime | None = None,
+                         limit: int = 50) -> list[NormalizedArticle]:
         if not self._enabled or self._circuit_open:
             return []
 
@@ -494,19 +488,18 @@ class CryptoPanicProvider(SentimentProvider):
         }
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    f"{self._base_url}/posts/", params=params,
-                    timeout=aiohttp.ClientTimeout(total=self._timeout),
-                ) as resp:
-                    if resp.status != 200:
-                        self._record_failure()
-                        return []
-                    data = await resp.json()
+            async with aiohttp.ClientSession() as session, session.get(
+                f"{self._base_url}/posts/", params=params,
+                timeout=aiohttp.ClientTimeout(total=self._timeout),
+            ) as resp:
+                if resp.status != 200:
+                    self._record_failure()
+                    return []
+                data = await resp.json()
 
             self._record_success()
 
-            articles: List[NormalizedArticle] = []
+            articles: list[NormalizedArticle] = []
             for item in data.get("results", [])[:limit]:
                 votes = item.get("votes", {})
                 bullish = votes.get("positive", 0)
@@ -534,10 +527,10 @@ class CryptoPanicProvider(SentimentProvider):
             self._record_failure()
             return []
 
-    async def fetch_social_sentiment(self, symbol: str) -> Optional[SocialSentiment]:
+    async def fetch_social_sentiment(self, symbol: str) -> SocialSentiment | None:
         return None  # CryptoPanic is news, not social
 
-    async def fetch_onchain_metrics(self, symbol: str) -> Optional[OnchainMetrics]:
+    async def fetch_onchain_metrics(self, symbol: str) -> OnchainMetrics | None:
         return None  # CryptoPanic is news, not on-chain
 
     async def health_check(self) -> bool:
@@ -578,7 +571,7 @@ class DataGapMonitor:
     def __init__(self, expected_interval_seconds: int = 300, max_gap_pct: float = 0.005):
         self._expected_interval = expected_interval_seconds
         self._max_gap_pct = max_gap_pct
-        self._fetch_history: Dict[str, List[Tuple[datetime, bool]]] = {}
+        self._fetch_history: dict[str, list[tuple[datetime, bool]]] = {}
 
     def record_fetch(self, symbol: str, channel: str, success: bool):
         key = f"{symbol}:{channel}"
@@ -603,7 +596,7 @@ class DataGapMonitor:
     def is_within_threshold(self, symbol: str, channel: str) -> bool:
         return self.get_gap_pct(symbol, channel) <= self._max_gap_pct
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         return {
             "expected_interval_seconds": self._expected_interval,
             "max_gap_pct": self._max_gap_pct,
@@ -627,8 +620,8 @@ class ProviderManager:
     On failure, automatically falls back to the next provider in the chain.
     """
 
-    def __init__(self, config: Optional[Dict] = None):
-        self._providers: Dict[str, SentimentProvider] = {}
+    def __init__(self, config: dict | None = None):
+        self._providers: dict[str, SentimentProvider] = {}
         self._gap_monitor = DataGapMonitor()
         self._config = config or {}
         self._initialize_providers()
@@ -707,15 +700,15 @@ class ProviderManager:
 
         logger.info("ProviderManager initialized with providers: %s", list(self._providers.keys()))
 
-    def _get_sorted_providers(self, category: str) -> List[SentimentProvider]:
+    def _get_sorted_providers(self, category: str) -> list[SentimentProvider]:
         """Get providers for a category, sorted by priority."""
         providers = [p for p in self._providers.values() if p.category == category or p.category == "all"]
         return sorted(providers, key=lambda p: p.priority)
 
-    async def fetch_news(self, symbol: str, since: Optional[datetime] = None,
-                         limit: int = 50) -> List[NormalizedArticle]:
+    async def fetch_news(self, symbol: str, since: datetime | None = None,
+                         limit: int = 50) -> list[NormalizedArticle]:
         """Fetch news with automatic failover across providers."""
-        all_articles: List[NormalizedArticle] = []
+        all_articles: list[NormalizedArticle] = []
         for provider in self._get_sorted_providers("news"):
             try:
                 articles = await provider.fetch_news(symbol, since=since, limit=limit)
@@ -728,7 +721,7 @@ class ProviderManager:
                 self._gap_monitor.record_fetch(symbol, "news", False)
         return all_articles
 
-    async def fetch_social_sentiment(self, symbol: str) -> Optional[SocialSentiment]:
+    async def fetch_social_sentiment(self, symbol: str) -> SocialSentiment | None:
         """Fetch social sentiment with failover."""
         for provider in self._get_sorted_providers("social"):
             try:
@@ -741,7 +734,7 @@ class ProviderManager:
                 self._gap_monitor.record_fetch(symbol, "social", False)
         return None
 
-    async def fetch_onchain_metrics(self, symbol: str) -> Optional[OnchainMetrics]:
+    async def fetch_onchain_metrics(self, symbol: str) -> OnchainMetrics | None:
         """Fetch on-chain metrics with failover."""
         for provider in self._get_sorted_providers("onchain"):
             try:
@@ -754,7 +747,7 @@ class ProviderManager:
                 self._gap_monitor.record_fetch(symbol, "onchain", False)
         return None
 
-    async def fetch_all(self, symbol: str) -> Dict[str, Any]:
+    async def fetch_all(self, symbol: str) -> dict[str, Any]:
         """Fetch all available data for a symbol in parallel."""
         news_task = asyncio.create_task(self.fetch_news(symbol))
         social_task = asyncio.create_task(self.fetch_social_sentiment(symbol))
@@ -770,15 +763,15 @@ class ProviderManager:
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
 
-    def get_provider_health(self) -> Dict[str, ProviderHealth]:
+    def get_provider_health(self) -> dict[str, ProviderHealth]:
         """Get health status for all providers."""
         return {name: p.get_health() for name, p in self._providers.items() if hasattr(p, "get_health")}
 
-    def get_data_gap_status(self) -> Dict[str, Any]:
+    def get_data_gap_status(self) -> dict[str, Any]:
         """Get data gap monitoring status."""
         return self._gap_monitor.get_status()
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         return {
             "providers": list(self._providers.keys()),
             "provider_health": {
@@ -817,8 +810,8 @@ class CoinGeckoProvider(SentimentProvider):
         self._consecutive_failures = 0
         self._circuit_open = False
         self._circuit_threshold = 10  # higher threshold for free provider
-        self._last_success: Optional[datetime] = None
-        self._last_failure: Optional[datetime] = None
+        self._last_success: datetime | None = None
+        self._last_failure: datetime | None = None
 
         # Map our symbols to CoinGecko coin IDs
         self._COIN_IDS = {
@@ -842,11 +835,11 @@ class CoinGeckoProvider(SentimentProvider):
     def priority(self) -> int:
         return self._priority
 
-    async def fetch_news(self, symbol: str, since: Optional[datetime] = None,
-                         limit: int = 50) -> List[NormalizedArticle]:
+    async def fetch_news(self, symbol: str, since: datetime | None = None,
+                         limit: int = 50) -> list[NormalizedArticle]:
         return []  # CoinGecko doesn't provide news articles
 
-    async def fetch_social_sentiment(self, symbol: str) -> Optional[SocialSentiment]:
+    async def fetch_social_sentiment(self, symbol: str) -> SocialSentiment | None:
         if not self._enabled or self._circuit_open:
             return None
 
@@ -858,18 +851,17 @@ class CoinGeckoProvider(SentimentProvider):
             return None
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    f"{self._base_url}/coins/{coin_id}",
-                    params={"localization": "false", "tickers": "false",
-                            "market_data": "false", "community_data": "true",
-                            "developer_data": "false", "sparkline": "false"},
-                    timeout=aiohttp.ClientTimeout(total=self._timeout),
-                ) as resp:
-                    if resp.status != 200:
-                        self._record_failure()
-                        return None
-                    data = await resp.json()
+            async with aiohttp.ClientSession() as session, session.get(
+                f"{self._base_url}/coins/{coin_id}",
+                params={"localization": "false", "tickers": "false",
+                        "market_data": "false", "community_data": "true",
+                        "developer_data": "false", "sparkline": "false"},
+                timeout=aiohttp.ClientTimeout(total=self._timeout),
+            ) as resp:
+                if resp.status != 200:
+                    self._record_failure()
+                    return None
+                data = await resp.json()
 
             self._record_success()
 
@@ -909,7 +901,7 @@ class CoinGeckoProvider(SentimentProvider):
             self._record_failure()
             return None
 
-    async def fetch_onchain_metrics(self, symbol: str) -> Optional[OnchainMetrics]:
+    async def fetch_onchain_metrics(self, symbol: str) -> OnchainMetrics | None:
         # CoinGecko provides market data, not true on-chain
         # But we can use market cap and volume as proxies
         if not self._enabled or self._circuit_open:
@@ -923,18 +915,17 @@ class CoinGeckoProvider(SentimentProvider):
             return None
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    f"{self._base_url}/simple/price",
-                    params={"ids": coin_id, "vs_currencies": "usd",
-                            "include_market_cap": "true",
-                            "include_24hr_vol": "true"},
-                    timeout=aiohttp.ClientTimeout(total=self._timeout),
-                ) as resp:
-                    if resp.status != 200:
-                        self._record_failure()
-                        return None
-                    data = await resp.json()
+            async with aiohttp.ClientSession() as session, session.get(
+                f"{self._base_url}/simple/price",
+                params={"ids": coin_id, "vs_currencies": "usd",
+                        "include_market_cap": "true",
+                        "include_24hr_vol": "true"},
+                timeout=aiohttp.ClientTimeout(total=self._timeout),
+            ) as resp:
+                if resp.status != 200:
+                    self._record_failure()
+                    return None
+                data = await resp.json()
 
             self._record_success()
 
@@ -1002,8 +993,8 @@ class FearGreedProvider(SentimentProvider):
         self._consecutive_failures = 0
         self._circuit_open = False
         self._circuit_threshold = 10
-        self._last_success: Optional[datetime] = None
-        self._last_failure: Optional[datetime] = None
+        self._last_success: datetime | None = None
+        self._last_failure: datetime | None = None
 
     @property
     def name(self) -> str:
@@ -1017,11 +1008,11 @@ class FearGreedProvider(SentimentProvider):
     def priority(self) -> int:
         return self._priority
 
-    async def fetch_news(self, symbol: str, since: Optional[datetime] = None,
-                         limit: int = 50) -> List[NormalizedArticle]:
+    async def fetch_news(self, symbol: str, since: datetime | None = None,
+                         limit: int = 50) -> list[NormalizedArticle]:
         return []
 
-    async def fetch_social_sentiment(self, symbol: str) -> Optional[SocialSentiment]:
+    async def fetch_social_sentiment(self, symbol: str) -> SocialSentiment | None:
         if not self._enabled or self._circuit_open:
             return None
 
@@ -1029,16 +1020,15 @@ class FearGreedProvider(SentimentProvider):
             return None
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    f"{self._base_url}/",
-                    params={"limit": 1, "format": "json"},
-                    timeout=aiohttp.ClientTimeout(total=self._timeout),
-                ) as resp:
-                    if resp.status != 200:
-                        self._record_failure()
-                        return None
-                    data = await resp.json()
+            async with aiohttp.ClientSession() as session, session.get(
+                f"{self._base_url}/",
+                params={"limit": 1, "format": "json"},
+                timeout=aiohttp.ClientTimeout(total=self._timeout),
+            ) as resp:
+                if resp.status != 200:
+                    self._record_failure()
+                    return None
+                data = await resp.json()
 
             self._record_success()
 
@@ -1067,7 +1057,7 @@ class FearGreedProvider(SentimentProvider):
             self._record_failure()
             return None
 
-    async def fetch_onchain_metrics(self, symbol: str) -> Optional[OnchainMetrics]:
+    async def fetch_onchain_metrics(self, symbol: str) -> OnchainMetrics | None:
         return None
 
     async def health_check(self) -> bool:
@@ -1128,8 +1118,8 @@ class RSSNewsProvider(SentimentProvider):
         self._consecutive_failures = 0
         self._circuit_open = False
         self._circuit_threshold = 10
-        self._last_success: Optional[datetime] = None
-        self._last_failure: Optional[datetime] = None
+        self._last_success: datetime | None = None
+        self._last_failure: datetime | None = None
 
     @property
     def name(self) -> str:
@@ -1154,8 +1144,8 @@ class RSSNewsProvider(SentimentProvider):
             return 0.0
         return (bullish - bearish) / total
 
-    async def fetch_news(self, symbol: str, since: Optional[datetime] = None,
-                         limit: int = 50) -> List[NormalizedArticle]:
+    async def fetch_news(self, symbol: str, since: datetime | None = None,
+                         limit: int = 50) -> list[NormalizedArticle]:
         if not self._enabled or self._circuit_open:
             return []
 
@@ -1165,7 +1155,7 @@ class RSSNewsProvider(SentimentProvider):
         # Extract the base coin name for filtering
         coin_name = symbol.replace("USDT", "").lower()
 
-        articles: List[NormalizedArticle] = []
+        articles: list[NormalizedArticle] = []
 
         for feed_url, source_name in self.FEEDS:
             try:
@@ -1231,10 +1221,10 @@ class RSSNewsProvider(SentimentProvider):
 
         return articles[:limit]
 
-    async def fetch_social_sentiment(self, symbol: str) -> Optional[SocialSentiment]:
+    async def fetch_social_sentiment(self, symbol: str) -> SocialSentiment | None:
         return None
 
-    async def fetch_onchain_metrics(self, symbol: str) -> Optional[OnchainMetrics]:
+    async def fetch_onchain_metrics(self, symbol: str) -> OnchainMetrics | None:
         return None
 
     async def health_check(self) -> bool:
@@ -1279,8 +1269,8 @@ class CryptoCompareProvider(SentimentProvider):
         self._consecutive_failures = 0
         self._circuit_open = False
         self._circuit_threshold = 10
-        self._last_success: Optional[datetime] = None
-        self._last_failure: Optional[datetime] = None
+        self._last_success: datetime | None = None
+        self._last_failure: datetime | None = None
 
     @property
     def name(self) -> str:
@@ -1294,8 +1284,8 @@ class CryptoCompareProvider(SentimentProvider):
     def priority(self) -> int:
         return self._priority
 
-    async def fetch_news(self, symbol: str, since: Optional[datetime] = None,
-                         limit: int = 50) -> List[NormalizedArticle]:
+    async def fetch_news(self, symbol: str, since: datetime | None = None,
+                         limit: int = 50) -> list[NormalizedArticle]:
         if not self._enabled or self._circuit_open:
             return []
 
@@ -1305,23 +1295,22 @@ class CryptoCompareProvider(SentimentProvider):
         coin = symbol.replace("USDT", "")
 
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    f"{self._base_url}/news/",
-                    params={"lang": "EN", "categories": coin},
-                    timeout=aiohttp.ClientTimeout(total=self._timeout),
-                ) as resp:
-                    if resp.status != 200:
-                        self._record_failure()
-                        return []
-                    data = await resp.json()
+            async with aiohttp.ClientSession() as session, session.get(
+                f"{self._base_url}/news/",
+                params={"lang": "EN", "categories": coin},
+                timeout=aiohttp.ClientTimeout(total=self._timeout),
+            ) as resp:
+                if resp.status != 200:
+                    self._record_failure()
+                    return []
+                data = await resp.json()
 
             self._record_success()
 
-            articles: List[NormalizedArticle] = []
+            articles: list[NormalizedArticle] = []
             for item in data.get("Data", [])[:limit]:
                 title = item.get("title", "")
-                body = item.get("body", "")
+                item.get("body", "")
 
                 # Simple sentiment from title
                 bullish = sum(1 for w in ["surge", "rally", "gain", "bullish", "adoption",
@@ -1353,10 +1342,10 @@ class CryptoCompareProvider(SentimentProvider):
             self._record_failure()
             return []
 
-    async def fetch_social_sentiment(self, symbol: str) -> Optional[SocialSentiment]:
+    async def fetch_social_sentiment(self, symbol: str) -> SocialSentiment | None:
         return None
 
-    async def fetch_onchain_metrics(self, symbol: str) -> Optional[OnchainMetrics]:
+    async def fetch_onchain_metrics(self, symbol: str) -> OnchainMetrics | None:
         return None
 
     async def health_check(self) -> bool:

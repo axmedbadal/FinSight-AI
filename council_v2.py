@@ -9,23 +9,21 @@ Includes agent auto-disable based on trailing performance.
 from __future__ import annotations
 
 import logging
-import time
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
 
-import numpy as np
 import pandas as pd
 
-from signal_integrity_gate import (
-    SignalIntegrityGate,
-    SignalValidation,
-    REGIME_PERMISSIONS,
-)
-from hierarchical_consensus_manager import HierarchicalConsensusManager
 from alpha_filters import apply_alpha_filters
 from ensemble_diversity_tracker import EnsembleDiversityTracker
+from hierarchical_consensus_manager import HierarchicalConsensusManager
+from signal_integrity_gate import (
+    REGIME_PERMISSIONS,
+    SignalIntegrityGate,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +35,7 @@ class Committee(str, Enum):
     SENTIMENT = "sentiment"
 
 
-COMMITTEE_MAP: Dict[str, Committee] = {
+COMMITTEE_MAP: dict[str, Committee] = {
     "MomentumAgent": Committee.TECHNICAL,
     "MeanReversionAgent": Committee.TECHNICAL,
     "VolBreakoutAgent": Committee.TECHNICAL,
@@ -55,7 +53,7 @@ COMMITTEE_MAP: Dict[str, Committee] = {
     "SentimentAgent": Committee.SENTIMENT,
 }
 
-COMMITTEE_WEIGHTS: Dict[Committee, float] = {
+COMMITTEE_WEIGHTS: dict[Committee, float] = {
     Committee.TECHNICAL: 1.0,
     Committee.EXECUTION: 0.8,
     Committee.ML: 0.9,
@@ -74,8 +72,8 @@ class AgentPerformance:
     consensus_disagreed: int = 0
     win_rate: float = 0.0
     disabled: bool = False
-    disabled_at: Optional[str] = None
-    last_signal_at: Optional[str] = None
+    disabled_at: str | None = None
+    last_signal_at: str | None = None
 
 
 @dataclass
@@ -84,15 +82,15 @@ class CouncilSignal:
     direction: str
     confidence: float
     agreement_pct: float
-    committee_votes: Dict[str, Dict[str, Any]]
+    committee_votes: dict[str, dict[str, Any]]
     passed_gate_count: int
     total_agents: int
-    rejected_agents: List[str]
+    rejected_agents: list[str]
     timestamp: str = ""
-    diversity: Optional[Dict[str, Any]] = None
+    diversity: dict[str, Any] | None = None
 
 
-def _rsi_signal(close: pd.Series) -> Tuple[str, float]:
+def _rsi_signal(close: pd.Series) -> tuple[str, float]:
     from feature_engineer import TechnicalIndicators
     rsi = TechnicalIndicators.rsi(close, window=14)
     val = float(rsi.iloc[-1]) if not rsi.empty else 50
@@ -103,7 +101,7 @@ def _rsi_signal(close: pd.Series) -> Tuple[str, float]:
     return "NEUTRAL", 0.0
 
 
-def _macd_signal(close: pd.Series) -> Tuple[str, float]:
+def _macd_signal(close: pd.Series) -> tuple[str, float]:
     from feature_engineer import TechnicalIndicators
     result = TechnicalIndicators.macd(close, fast=12, slow=26, signal=9)
     macd_line = result["macd"]
@@ -116,7 +114,7 @@ def _macd_signal(close: pd.Series) -> Tuple[str, float]:
     return "NEUTRAL", 0.0
 
 
-def _bb_signal(close: pd.Series, high: pd.Series, low: pd.Series) -> Tuple[str, float]:
+def _bb_signal(close: pd.Series, high: pd.Series, low: pd.Series) -> tuple[str, float]:
     from feature_engineer import TechnicalIndicators
     bands = TechnicalIndicators.bollinger_bands(close, window=20, num_std=2)
     price = float(close.iloc[-1]) if not close.empty else 0
@@ -145,10 +143,10 @@ class CouncilOrchestrator:
 
     def __init__(
         self,
-        symbols: List[str],
-        timeframes: List[str],
-        meta_labeler_fn: Optional[Callable] = None,
-        gate: Optional[SignalIntegrityGate] = None,
+        symbols: list[str],
+        timeframes: list[str],
+        meta_labeler_fn: Callable | None = None,
+        gate: SignalIntegrityGate | None = None,
         disable_threshold_wr: float = 0.68,
         disable_min_signals: int = 30,
     ):
@@ -159,7 +157,7 @@ class CouncilOrchestrator:
         self.disable_threshold_wr = disable_threshold_wr
         self.disable_min_signals = disable_min_signals
 
-        self.agents: Dict[str, AgentPerformance] = {}
+        self.agents: dict[str, AgentPerformance] = {}
         self._init_agents()
 
         self._gate_stats = {"total": 0, "passed": 0, "rejected": 0}
@@ -172,11 +170,11 @@ class CouncilOrchestrator:
             self.agents[name] = AgentPerformance(name=name, committee=committee)
 
     @property
-    def active_agents(self) -> List[str]:
+    def active_agents(self) -> list[str]:
         return [n for n, a in self.agents.items() if not a.disabled]
 
     @property
-    def disabled_agents(self) -> List[str]:
+    def disabled_agents(self) -> list[str]:
         return [n for n, a in self.agents.items() if a.disabled]
 
     def _get_signal_fn(self, agent_type: str) -> Callable:
@@ -212,8 +210,6 @@ class CouncilOrchestrator:
         """
         Full council evaluation: all agents → gate → committee → council.
         """
-        import time as _time_mod
-        from dataclasses import dataclass
 
         class _MarketData:
             def __init__(self, ts, atr_val, price):
@@ -238,8 +234,8 @@ class CouncilOrchestrator:
         low = features["low"] if not features.empty else pd.Series()
         volume = features["volume"] if not features.empty else pd.Series()
 
-        agent_signal_details: Dict[str, Dict] = {}
-        validated: Dict[str, Tuple[str, float]] = {}
+        agent_signal_details: dict[str, dict] = {}
+        validated: dict[str, tuple[str, float]] = {}
         passed_count = 0
         rejected_list = []
 
@@ -339,17 +335,17 @@ class CouncilOrchestrator:
 
     # ─── Agent signal functions ───
 
-    def _neutral_signal(self, *args, **kwargs) -> Tuple[str, float]:
+    def _neutral_signal(self, *args, **kwargs) -> tuple[str, float]:
         return "NEUTRAL", 0.0
 
-    def _momentum_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _momentum_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         dir_rsi, conf_rsi = _rsi_signal(close)
         dir_macd, conf_macd = _macd_signal(close)
         if dir_macd != "NEUTRAL":
             return dir_macd, max(conf_macd, conf_rsi * 0.5)
         return dir_rsi, conf_rsi * 0.5
 
-    def _mean_reversion_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _mean_reversion_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         dir_bb, conf_bb = _bb_signal(close, high, low)
         if dir_bb != "NEUTRAL":
             return dir_bb, conf_bb
@@ -358,7 +354,7 @@ class CouncilOrchestrator:
             return "BUY" if dir_rsi == "BUY" else "SELL", conf_rsi * 0.6
         return "NEUTRAL", 0.0
 
-    def _vol_breakout_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _vol_breakout_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         tr = pd.concat([high - low, abs(high - close.shift(1)), abs(low - close.shift(1))], axis=1).max(axis=1)
         atr = tr.rolling(14).mean()
         if atr.empty or len(close) < 2:
@@ -371,7 +367,7 @@ class CouncilOrchestrator:
             return "SELL", 0.7
         return "NEUTRAL", 0.0
 
-    def _scalper_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _scalper_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         if len(close) < 3:
             return "NEUTRAL", 0.0
         micro = close.diff().tail(3)
@@ -381,10 +377,13 @@ class CouncilOrchestrator:
             return "SELL", 0.55
         return "NEUTRAL", 0.0
 
-    def _seasonality_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _seasonality_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         if features is None or features.empty:
             return "NEUTRAL", 0.0
-        from finsight_ai.agents.seasonality_agent import compute_seasonality, WEEKLY_SEASONAL_BIAS
+        from finsight_ai.agents.seasonality_agent import (
+            WEEKLY_SEASONAL_BIAS,
+            compute_seasonality,
+        )
         now = datetime.now(timezone.utc)
         price_trend = 0.0
         funding_rate = 0.0
@@ -396,24 +395,24 @@ class CouncilOrchestrator:
         direction, confidence, _ = compute_seasonality(now, WEEKLY_SEASONAL_BIAS, price_trend, funding_rate=funding_rate, symbol=symbol)
         return direction, round(confidence, 4)
 
-    def _smart_router_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _smart_router_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         vol_ratio = volume.iloc[-1] / volume.tail(20).mean() if len(volume) >= 20 else 1.0
         if vol_ratio > 2.0:
             dir_rsi, conf = _rsi_signal(close)
             return dir_rsi, conf * 0.5
         return "NEUTRAL", 0.0
 
-    def _market_maker_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _market_maker_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         spread = ((high - low) / close).tail(10).mean() if len(close) >= 10 else 0
         if spread > 0.005:
             dir_bb, conf = _bb_signal(close, high, low)
             return dir_bb, conf * 0.4
         return "NEUTRAL", 0.0
 
-    def _twap_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _twap_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         return self._momentum_signal(close, high, low, volume, features, sentiment, regime)
 
-    def _vwap_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _vwap_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         vwap_val = (volume * (high + low + close) / 3).cumsum() / volume.cumsum() if volume.sum() > 0 else close
         if not vwap_val.empty and not close.empty:
             deviation = (close.iloc[-1] - vwap_val.iloc[-1]) / vwap_val.iloc[-1]
@@ -423,7 +422,7 @@ class CouncilOrchestrator:
                 return "BUY", 0.6
         return "NEUTRAL", 0.0
 
-    def _pairs_trading_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _pairs_trading_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         if features is None or features.empty or "close" not in features.columns:
             return "NEUTRAL", 0.0
         if regime not in ("SIDEWAYS", "UNKNOWN"):
@@ -448,33 +447,33 @@ class CouncilOrchestrator:
                 best_dir = direction
         return best_dir, round(best_conf, 4)
 
-    def _dl_analysis_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _dl_analysis_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         dir_rsi, conf_rsi = _rsi_signal(close)
         dir_macd, conf_macd = _macd_signal(close)
         if dir_rsi == dir_macd and dir_rsi != "NEUTRAL":
             return dir_rsi, min(conf_rsi + conf_macd, 1.0) * 0.7
         return dir_macd, conf_macd * 0.4
 
-    def _pattern_recog_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _pattern_recog_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         dir_bb, conf_bb = _bb_signal(close, high, low)
         dir_rsi, conf_rsi = _rsi_signal(close)
         if dir_bb == dir_rsi and dir_bb != "NEUTRAL":
             return dir_bb, max(conf_bb, conf_rsi) * 0.8
         return "NEUTRAL", 0.0
 
-    def _sentiment_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _sentiment_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         if sentiment > 0.3:
             return "BUY", min(sentiment, 0.8)
         elif sentiment < -0.3:
             return "SELL", min(abs(sentiment), 0.8)
         return "NEUTRAL", 0.0
 
-    def _drl_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _drl_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         logger.warning("DRLAgent is a stub — delegates to MACD with halved confidence. No actual DRL model loaded.")
         dir_macd, conf = _macd_signal(close)
         return dir_macd, conf * 0.5
 
-    def _adaptive_ga_signal(self, close, high, low, volume, features, sentiment, regime) -> Tuple[str, float]:
+    def _adaptive_ga_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         logger.warning("AdaptiveGAAgent is a stub — delegates to RSI/MACD with regime gating. No actual GA model loaded.")
         dir_rsi, conf = _rsi_signal(close)
         if regime in ("TRENDING_UP", "TRENDING_DOWN"):
@@ -483,7 +482,7 @@ class CouncilOrchestrator:
                 return dir_macd, conf_macd * 0.6
         return dir_rsi, conf * 0.4
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         return {
             "agents": {n: {
                 "committee": p.committee.value,
@@ -499,7 +498,7 @@ class CouncilOrchestrator:
             "gate_stats": self._gate_stats,
         }
 
-    def reset_performance(self, agent_name: Optional[str] = None):
+    def reset_performance(self, agent_name: str | None = None):
         if agent_name:
             if agent_name in self.agents:
                 self.agents[agent_name] = AgentPerformance(name=agent_name, committee=self.agents[agent_name].committee)

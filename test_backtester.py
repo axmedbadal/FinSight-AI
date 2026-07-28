@@ -3,18 +3,23 @@ Test script for the backtester system
 Run this to verify that all components are working correctly
 """
 
-import pandas as pd
-import numpy as np
 import sys
 import traceback
 from datetime import datetime
 
+import numpy as np
+
 # Import backtester components
 try:
     from backtester import (
-        Backtester, BacktestConfig, ReportGenerator,
-        SMAStrategy, RSIStrategy, MACDStrategy,
-        create_sample_data, PerformanceMetrics
+        BacktestConfig,
+        Backtester,
+        MACDStrategy,
+        PerformanceMetrics,
+        ReportGenerator,
+        RSIStrategy,
+        SMAStrategy,
+        create_sample_data,
     )
     print("✓ Successfully imported all backtester components")
 except ImportError as e:
@@ -104,7 +109,7 @@ def test_backtester_basic():
         assert metrics.max_drawdown >= 0, "Invalid max drawdown"
         assert 0 <= metrics.win_rate <= 1, "Invalid win rate"
         
-        print(f"✓ Backtest completed successfully")
+        print("✓ Backtest completed successfully")
         print(f"  Total return: {metrics.total_return:.2%}")
         print(f"  Number of trades: {len(result['trades'])}")
         print(f"  Final value: ${backtester.portfolio_value.iloc[-1]:,.2f}")
@@ -182,7 +187,7 @@ def test_parameter_optimization():
         assert 'short_window' in best_params, "Missing short_window in best params"
         assert 'long_window' in best_params, "Missing long_window in best params"
         
-        print(f"✓ Parameter optimization completed")
+        print("✓ Parameter optimization completed")
         print(f"  Best parameters: {best_params}")
         print(f"  Best Sharpe ratio: {optimization_result['best_score']:.3f}")
         print(f"  Combinations tested: {len(optimization_result['all_results'])}")
@@ -215,7 +220,7 @@ def test_walk_forward_analysis():
             assert isinstance(metrics, PerformanceMetrics), f"Invalid metrics for {period}"
             assert -1 <= metrics.total_return <= 10, f"Unreasonable return for {period}"
         
-        print(f"✓ Walk-forward analysis completed")
+        print("✓ Walk-forward analysis completed")
         print(f"  Periods analyzed: {len(wfa_results)}")
         
         return True
@@ -251,7 +256,7 @@ def test_monte_carlo_simulation():
         expected_sims = 50
         assert mc_results['cumulative_returns'].shape[0] == expected_sims, "Wrong simulation count"
         
-        print(f"✓ Monte Carlo simulation completed")
+        print("✓ Monte Carlo simulation completed")
         print(f"  Simulations: {expected_sims}")
         print(f"  Mean final value: {mc_results['mean_path'][-1]:.3f}x")
         
@@ -280,7 +285,7 @@ def test_stress_testing():
         for scenario, metrics in stress_results.items():
             assert isinstance(metrics, PerformanceMetrics), f"Invalid metrics for {scenario}"
         
-        print(f"✓ Stress testing completed")
+        print("✓ Stress testing completed")
         print(f"  Scenarios tested: {len(stress_results)}")
         
         return True
@@ -301,7 +306,7 @@ def test_report_generation():
         backtester = Backtester(config)
         
         # Run backtest
-        result = backtester.run_backtest(data, strategy)
+        backtester.run_backtest(data, strategy)
         
         # Test report generator initialization
         report_generator = ReportGenerator()
@@ -315,7 +320,7 @@ def test_report_generation():
         assert "Total Return" in html_content, "Missing Total Return in report"
         assert "Sharpe Ratio" in html_content, "Missing Sharpe Ratio in report"
         
-        print(f"✓ Report generation completed")
+        print("✓ Report generation completed")
         print(f"  Report size: {len(html_content)} characters")
         
         return True

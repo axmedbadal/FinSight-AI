@@ -15,12 +15,9 @@ Date: 2026-05-17
 """
 
 import logging
-import json
-import os
-import time
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional, Any
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -33,17 +30,17 @@ class WhaleTracker:
     """
 
     def __init__(self,
-                 config: Optional[Dict] = None,
+                 config: dict | None = None,
                  data_dir: str = "data"):
         self.config = config or {}
         self.data_dir = Path(data_dir)
         self.logger = logging.getLogger('whale_tracker')
-        self.whale_events: List[Dict[str, Any]] = []
+        self.whale_events: list[dict[str, Any]] = []
         self.thresholds = self.config.get('whale_thresholds', {
             'BTC': 500, 'ETH': 5000, 'USDT': 10000000
         })
         self._status = "DEGRADED"
-        self._last_event_time: Optional[datetime] = None
+        self._last_event_time: datetime | None = None
         self._live_feed_connected = False
 
     def set_live_feed(self, connected: bool):
@@ -74,7 +71,7 @@ class WhaleTracker:
         self._last_event_time = timestamp
         self._status = "LIVE"
 
-    def fetch_whale_movements(self, symbols: List[str]) -> List[Dict[str, Any]]:
+    def fetch_whale_movements(self, symbols: list[str]) -> list[dict[str, Any]]:
         """Fetch recent whale movements. Returns empty list if no live feed."""
         if not self._live_feed_connected:
             self.logger.debug("WhaleTracker: no live feed, returning empty")
@@ -114,7 +111,7 @@ class WhaleTracker:
         normalized_score = score / total_volume
         return max(-1.0, min(1.0, normalized_score))
 
-    def get_summary(self) -> Dict[str, Any]:
+    def get_summary(self) -> dict[str, Any]:
         """Return summary of recent whale activity."""
         return {
             'total_events': len(self.whale_events),
@@ -124,7 +121,7 @@ class WhaleTracker:
             'last_event': self._last_event_time.isoformat() if self._last_event_time else None,
         }
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         """Get feed status for dashboard."""
         return {
             'status': self._status,

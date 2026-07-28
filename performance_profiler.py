@@ -19,26 +19,23 @@ Version: 1.0.0
 """
 
 import asyncio
-import time
-import psutil
-import tracemalloc
-import cProfile
-import pstats
-import io
+import gc
 import json
 import logging
-from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Any, Callable, Union
+import os
+import threading
+import time
+import tracemalloc
+from collections.abc import Callable
+from datetime import datetime
 from functools import wraps
 from pathlib import Path
-import threading
-from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
-import gc
-import sys
-import os
+from typing import Any
+
+import aiofiles
 import numpy as np
 import pandas as pd
-import aiofiles
+import psutil
 
 # Configure logging
 logging.basicConfig(
@@ -81,7 +78,7 @@ class MemoryProfiler:
             
             return snapshot_info
         
-    def get_memory_usage(self) -> Dict[str, float]:
+    def get_memory_usage(self) -> dict[str, float]:
         """Get current memory usage"""
         process = psutil.Process()
         memory_info = process.memory_info()
@@ -94,7 +91,7 @@ class MemoryProfiler:
             'cached': psutil.virtual_memory().cached / 1024 / 1024  # MB
         }
     
-    def check_for_leaks(self) -> Dict[str, Any]:
+    def check_for_leaks(self) -> dict[str, Any]:
         """Check for memory leaks"""
         if len(self.memory_snapshots) < 2:
             return {'leak_detected': False, 'analysis': 'Not enough snapshots'}
@@ -106,7 +103,6 @@ class MemoryProfiler:
         peak_growth = last_snapshot['peak_memory'] - first_snapshot['peak_memory']
         
         leak_threshold = 10  # MB
-        peak_leak_threshold = 50  # MB
         
         leak_detected = (memory_growth > leak_threshold and 
                         memory_growth / len(self.memory_snapshots) > 1)
@@ -128,7 +124,7 @@ class MemoryProfiler:
             'recommendations': self._get_leak_recommendations(leak_detected, memory_growth)
         }
     
-    def _get_top_memory_consumers(self) -> List[Dict]:
+    def _get_top_memory_consumers(self) -> list[dict]:
         """Get top memory consumers from last snapshot"""
         if not self.memory_snapshots:
             return []
@@ -146,7 +142,7 @@ class MemoryProfiler:
             for stat in top_stats[:10]
         ]
     
-    def _get_leak_recommendations(self, leak_detected: bool, growth: float) -> List[str]:
+    def _get_leak_recommendations(self, leak_detected: bool, growth: float) -> list[str]:
         """Get recommendations for memory leaks"""
         recommendations = []
         
@@ -188,7 +184,7 @@ class PerformanceProfiler:
         self.function_calls = {}
         self.async_function_calls = {}
         
-    def profile_function(self, func_name: str = None):
+    def profile_function(self, func_name: str | None = None):
         """Decorator to profile function execution"""
         def decorator(func):
             actual_name = func_name or func.__name__
@@ -236,7 +232,7 @@ class PerformanceProfiler:
             return wrapper
         return decorator
     
-    def profile_async_function(self, func_name: str = None):
+    def profile_async_function(self, func_name: str | None = None):
         """Decorator to profile async function execution"""
         def decorator(func):
             actual_name = func_name or func.__name__
@@ -284,7 +280,7 @@ class PerformanceProfiler:
             return async_wrapper
         return decorator
     
-    def get_performance_summary(self) -> Dict[str, Any]:
+    def get_performance_summary(self) -> dict[str, Any]:
         """Get performance summary"""
         all_stats = {}
         
@@ -393,7 +389,7 @@ class SystemProfiler:
                 logger.error(f"Error in monitoring loop: {e}")
                 time.sleep(interval)
     
-    def _get_gpu_usage(self) -> Optional[Dict]:
+    def _get_gpu_usage(self) -> dict | None:
         """Get GPU usage if available"""
         try:
             import GPUtil
@@ -417,7 +413,7 @@ class SystemProfiler:
         
         return None
     
-    def get_system_summary(self) -> Dict[str, Any]:
+    def get_system_summary(self) -> dict[str, Any]:
         """Get system performance summary"""
         if not self.system_metrics:
             return {'error': 'No monitoring data available'}
@@ -460,7 +456,7 @@ class IOBenchmarker:
     def __init__(self):
         self.benchmark_results = {}
         
-    def benchmark_file_operations(self, file_path: str, size_mb: int = 10) -> Dict[str, float]:
+    def benchmark_file_operations(self, file_path: str, size_mb: int = 10) -> dict[str, float]:
         """Benchmark file I/O operations"""
         logger.info(f"Benchmarking file operations for {file_path}")
         
@@ -480,7 +476,7 @@ class IOBenchmarker:
         # Test read speed
         start_time = time.perf_counter()
         with open(file_path, 'rb') as f:
-            read_data = f.read()
+            f.read()
         read_time = time.perf_counter() - start_time
         results['read_time'] = read_time
         results['read_speed_mbps'] = size_mb / read_time
@@ -502,7 +498,7 @@ class IOBenchmarker:
         
         return results
     
-    def benchmark_database_operations(self, db_path: str = "logs/test_db.db") -> Dict[str, float]:
+    def benchmark_database_operations(self, db_path: str = "logs/test_db.db") -> dict[str, float]:
         """Benchmark database operations"""
         import sqlite3
         
@@ -610,7 +606,7 @@ class AsyncProfiler:
             return wrapper
         return decorator
     
-    def benchmark_concurrent_tasks(self, task_func: Callable, task_count: int = 10) -> Dict[str, float]:
+    def benchmark_concurrent_tasks(self, task_func: Callable, task_count: int = 10) -> dict[str, float]:
         """Benchmark concurrent task execution"""
         async def run_tasks():
             start_time = time.perf_counter()
@@ -657,7 +653,7 @@ class PerformanceOptimizer:
         self.optimization_cache = {}
         self.function_optimizations = {}
         
-    async def run_full_profiling(self, duration_seconds: int = 300) -> Dict[str, Any]:
+    async def run_full_profiling(self, duration_seconds: int = 300) -> dict[str, Any]:
         """Run comprehensive system profiling"""
         logger.info("Starting comprehensive performance profiling...")
         
@@ -723,7 +719,7 @@ class PerformanceOptimizer:
         
         # Perform some operations
         result = df.mean()
-        correlation = df.corr()
+        df.corr()
         
         return len(result)
     
@@ -764,7 +760,7 @@ class PerformanceOptimizer:
             if os.path.exists(test_file):
                 os.remove(test_file)
     
-    async def _generate_profiling_report(self) -> Dict[str, Any]:
+    async def _generate_profiling_report(self) -> dict[str, Any]:
         """Generate comprehensive profiling report"""
         logger.info("Generating profiling report...")
         
@@ -802,10 +798,10 @@ class PerformanceOptimizer:
         
         return report
     
-    def _generate_optimization_recommendations(self, memory_report: Dict, 
-                                             performance_summary: Dict, 
-                                             system_summary: Dict,
-                                             io_benchmarks: Dict) -> Dict[str, Any]:
+    def _generate_optimization_recommendations(self, memory_report: dict, 
+                                             performance_summary: dict, 
+                                             system_summary: dict,
+                                             io_benchmarks: dict) -> dict[str, Any]:
         """Generate optimization recommendations based on profiling data"""
         recommendations = {
             'memory_optimizations': [],
@@ -877,7 +873,7 @@ class PerformanceOptimizer:
         
         return recommendations
     
-    def _get_next_steps(self, optimizations: Dict) -> List[str]:
+    def _get_next_steps(self, optimizations: dict) -> list[str]:
         """Get prioritized next steps"""
         next_steps = []
         
@@ -899,7 +895,7 @@ class PerformanceOptimizer:
         
         return next_steps
     
-    def optimize_data_processing(self) -> Dict[str, Any]:
+    def optimize_data_processing(self) -> dict[str, Any]:
         """Optimize data processing operations"""
         logger.info("Optimizing data processing operations...")
         
@@ -1030,11 +1026,11 @@ class TestPerformance:
 performance_optimizer = PerformanceOptimizer()
 
 # Convenience functions
-def profile_function(func_name: str = None):
+def profile_function(func_name: str | None = None):
     """Profile a function call"""
     return performance_optimizer.performance_profiler.profile_function(func_name)
 
-def profile_async_function(func_name: str = None):
+def profile_async_function(func_name: str | None = None):
     """Profile an async function call"""
     return performance_optimizer.performance_profiler.profile_async_function(func_name)
 
@@ -1046,7 +1042,7 @@ async def run_profiling(duration_seconds: int = 300):
 if __name__ == "__main__":
     # Example usage
     async def main():
-        report = await run_profiling(duration_seconds=60)
+        await run_profiling(duration_seconds=60)
         print("Profiling completed. Check logs/ for detailed report.")
     
     asyncio.run(main())

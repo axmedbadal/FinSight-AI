@@ -3,20 +3,24 @@ API error handling and recovery system.
 Provides comprehensive handling for API-related errors including rate limits, timeouts, and quota management.
 """
 
-import time
-import random
-import logging
 import asyncio
-from typing import Any, Callable, Dict, List, Optional, Union, Tuple, Type
+import logging
+import random
+import time
+from collections import defaultdict, deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from collections import defaultdict, deque
 from enum import Enum
+from typing import Any
+
 from ..exceptions import (
-    APIError, RateLimitError, APITimeoutError, APINetworkError, 
-    APIQuotaExceededError, FinSightError
+    APIError,
+    APINetworkError,
+    APIQuotaExceededError,
+    APITimeoutError,
+    RateLimitError,
 )
-from .. import get_global_handler
 
 
 class RequestStatus(Enum):
@@ -49,11 +53,11 @@ class APIRequest:
     max_attempts: int = 3
     timeout: float = 30.0
     retry_delay: float = 1.0
-    response_time: Optional[float] = None
-    error_message: Optional[str] = None
-    headers: Dict[str, str] = field(default_factory=dict)
-    params: Dict[str, Any] = field(default_factory=dict)
-    data: Optional[Any] = None
+    response_time: float | None = None
+    error_message: str | None = None
+    headers: dict[str, str] = field(default_factory=dict)
+    params: dict[str, Any] = field(default_factory=dict)
+    data: Any | None = None
 
 
 @dataclass
@@ -66,9 +70,9 @@ class RateLimitInfo:
     current_requests_per_minute: int = 0
     current_requests_per_hour: int = 0
     current_requests_per_day: int = 0
-    reset_time_per_minute: Optional[datetime] = None
-    reset_time_per_hour: Optional[datetime] = None
-    reset_time_per_day: Optional[datetime] = None
+    reset_time_per_minute: datetime | None = None
+    reset_time_per_hour: datetime | None = None
+    reset_time_per_day: datetime | None = None
 
 
 @dataclass
@@ -78,7 +82,7 @@ class CircuitBreakerStats:
     successful_requests: int = 0
     failed_requests: int = 0
     circuit_breaker_opens: int = 0
-    last_failure_time: Optional[datetime] = None
+    last_failure_time: datetime | None = None
     state: CircuitBreakerState = CircuitBreakerState.CLOSED
     failure_count: int = 0
     success_count: int = 0
@@ -94,7 +98,7 @@ class APICircuitBreaker:
         self.success_threshold = success_threshold
         self.failure_count = 0
         self.success_count = 0
-        self.last_failure_time: Optional[datetime] = None
+        self.last_failure_time: datetime | None = None
         self.state = CircuitBreakerState.CLOSED
         self.logger = logging.getLogger('api_circuit_breaker')
     
@@ -152,11 +156,11 @@ class RateLimitManager:
     
     def __init__(self):
         self.logger = logging.getLogger('rate_limit_manager')
-        self.rate_limits: Dict[str, RateLimitInfo] = {}
-        self.request_history: Dict[str, deque] = defaultdict(lambda: deque(maxlen=1000))
-        self.blocked_apis: Dict[str, datetime] = {}
+        self.rate_limits: dict[str, RateLimitInfo] = {}
+        self.request_history: dict[str, deque] = defaultdict(lambda: deque(maxlen=1000))
+        self.blocked_apis: dict[str, datetime] = {}
     
-    def register_rate_limit(self, api_name: str, limits: Dict[str, int]):
+    def register_rate_limit(self, api_name: str, limits: dict[str, int]):
         """Register rate limits for an API."""
         self.rate_limits[api_name] = RateLimitInfo(
             api_name=api_name,
@@ -195,7 +199,7 @@ class RateLimitManager:
         
         return True
     
-    def _get_current_request_counts(self, api_name: str) -> Dict[str, int]:
+    def _get_current_request_counts(self, api_name: str) -> dict[str, int]:
         """Get current request counts for different time windows."""
         now = datetime.now()
         requests = self.request_history[api_name]
@@ -215,7 +219,7 @@ class RateLimitManager:
         """Record a request for rate limiting."""
         self.request_history[api_name].append(datetime.now())
     
-    def get_retry_after(self, api_name: str) -> Optional[int]:
+    def get_retry_after(self, api_name: str) -> int | None:
         """Get seconds to wait before next allowed request."""
         if api_name not in self.rate_limits:
             return None
@@ -249,9 +253,9 @@ class QuotaManager:
     
     def __init__(self):
         self.logger = logging.getLogger('quota_manager')
-        self.quotas: Dict[str, Dict] = {}  # api_name -> quota_info
-        self.usage_tracking: Dict[str, Dict] = {}  # api_name -> usage_data
-        self.alert_thresholds: Dict[str, float] = {}  # api_name -> alert_threshold
+        self.quotas: dict[str, dict] = {}  # api_name -> quota_info
+        self.usage_tracking: dict[str, dict] = {}  # api_name -> usage_data
+        self.alert_thresholds: dict[str, float] = {}  # api_name -> alert_threshold
     
     def register_quota(self, api_name: str, quota_limit: int, period: str = 'monthly'):
         """Register a quota for an API."""
@@ -371,7 +375,7 @@ class QuotaManager:
                 f"(threshold: {threshold:.1%})"
             )
     
-    def get_quota_status(self, api_name: str) -> Optional[Dict]:
+    def get_quota_status(self, api_name: str) -> dict | None:
         """Get current quota status for an API."""
         if api_name not in self.quotas:
             return None
@@ -391,20 +395,20 @@ class QuotaManager:
 class APIErrorHandler:
     """Comprehensive API error handling system."""
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         self.config = config or self._default_config()
         self.logger = logging.getLogger('api_error_handler')
         
         self.rate_limit_manager = RateLimitManager()
         self.quota_manager = QuotaManager()
-        self.circuit_breakers: Dict[str, APICircuitBreaker] = {}
-        self.active_requests: Dict[str, APIRequest] = {}
+        self.circuit_breakers: dict[str, APICircuitBreaker] = {}
+        self.active_requests: dict[str, APIRequest] = {}
         self.retry_strategies = {}
         
         self._register_default_strategies()
         self._initialize_circuit_breakers()
     
-    def _default_config(self) -> Dict:
+    def _default_config(self) -> dict:
         """Default configuration for API error handler."""
         return {
             'default_timeout': 30.0,
@@ -423,7 +427,7 @@ class APIErrorHandler:
         self.register_retry_strategy(RateLimitError, self._handle_rate_limit_retry)
         self.register_retry_strategy(APINetworkError, self._handle_network_retry)
     
-    def register_retry_strategy(self, error_type: Type[APIError], strategy: Callable):
+    def register_retry_strategy(self, error_type: type[APIError], strategy: Callable):
         """Register a retry strategy for a specific error type."""
         self.retry_strategies[error_type] = strategy
     
@@ -434,7 +438,7 @@ class APIErrorHandler:
             self.circuit_breakers[api_name] = APICircuitBreaker()
     
     def handle_api_call(self, api_name: str, endpoint: str, method: str = 'GET',
-                       **kwargs) -> Union[Any, Exception]:
+                       **kwargs) -> Any | Exception:
         """Handle an API call with comprehensive error handling."""
         request_id = f"{api_name}_{datetime.now().timestamp()}"
         
@@ -631,7 +635,7 @@ class APIErrorHandler:
         time.sleep(delay)
         return self._execute_request(request)
     
-    async def handle_api_call_async(self, api_name: str, endpoint: str, method: str = 'GET', **kwargs) -> Union[Any, Exception]:
+    async def handle_api_call_async(self, api_name: str, endpoint: str, method: str = 'GET', **kwargs) -> Any | Exception:
         """Async version of handle_api_call."""
         if not self.config.get('enable_async', True):
             # Fall back to sync version
@@ -688,7 +692,7 @@ class APIErrorHandler:
             await asyncio.sleep(0.1)
             return {"status": "success", "data": "async_mock_response"}
     
-    def get_api_status(self, api_name: str) -> Dict:
+    def get_api_status(self, api_name: str) -> dict:
         """Get comprehensive status for an API."""
         status = {
             'api_name': api_name,
@@ -729,13 +733,13 @@ class APIErrorHandler:
 
 
 # Factory functions
-def create_api_error_handler(config: Optional[Dict] = None) -> APIErrorHandler:
+def create_api_error_handler(config: dict | None = None) -> APIErrorHandler:
     """Create a configured API error handler."""
     return APIErrorHandler(config)
 
 
 def handle_api_call(api_name: str, endpoint: str, method: str = 'GET', 
-                   config: Optional[Dict] = None, **kwargs) -> Union[Any, Exception]:
+                   config: dict | None = None, **kwargs) -> Any | Exception:
     """Convenience function for handling API calls."""
     handler = create_api_error_handler(config)
     return handler.handle_api_call(api_name, endpoint, method, **kwargs)

@@ -12,10 +12,9 @@ Date: 2026-05-17
 
 import json
 import logging
-import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, Any
+
 
 class ProbationManager:
     """
@@ -27,7 +26,7 @@ class ProbationManager:
         self.logger = logging.getLogger('probation_manager')
         self.registry = self._load_registry()
         
-    def _load_registry(self) -> Dict:
+    def _load_registry(self) -> dict:
         if self.storage_path.exists():
             with open(self.storage_path, 'r') as f:
                 return json.load(f)
@@ -75,7 +74,7 @@ class ProbationManager:
         
         self._save_registry()
 
-    def check_for_promotions(self) -> List[str]:
+    def check_for_promotions(self) -> list[str]:
         """
         Check which models have completed probation and met criteria.
         """
@@ -105,7 +104,7 @@ class ProbationManager:
             self._save_registry()
         return promoted
 
-    def get_live_model_path(self, symbol: str) -> Optional[str]:
+    def get_live_model_path(self, symbol: str) -> str | None:
         """
         Returns the path to the currently live model for a symbol.
         """

@@ -3,24 +3,25 @@ Comprehensive monitoring and alerting system.
 Provides system health monitoring, error detection, and automated notifications.
 """
 
-import logging
-import threading
-import time
 import json
+import logging
 import smtplib
 import ssl
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
-from typing import Dict, List, Optional, Callable, Any, Union
+import threading
+import time
+from collections import defaultdict, deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from collections import deque, defaultdict
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 from enum import Enum
 from pathlib import Path
+from typing import Any, Dict, List, Optional, Union
 
 from ..exceptions import FinSightError
-from ..recovery.resource_management import ResourceType, ResourceStatus
 from ..recovery.data_recovery import DataQualityLevel
+from ..recovery.resource_management import ResourceStatus, ResourceType
 
 
 class AlertSeverity(Enum):
@@ -53,11 +54,11 @@ class Alert:
     message: str
     timestamp: datetime
     source: str
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     resolved: bool = False
-    resolved_at: Optional[datetime] = None
+    resolved_at: datetime | None = None
     acknowledged: bool = False
-    acknowledged_at: Optional[datetime] = None
+    acknowledged_at: datetime | None = None
 
 
 @dataclass
@@ -65,11 +66,11 @@ class SystemHealthMetrics:
     """System health metrics."""
     timestamp: datetime
     overall_health_score: float  # 0-1
-    resource_health: Dict[ResourceType, float]
+    resource_health: dict[ResourceType, float]
     data_quality_health: float
     error_rate: float
     uptime_seconds: float
-    component_health: Dict[str, float]
+    component_health: dict[str, float]
     alerts_active: int
     alerts_critical: int
 
@@ -77,27 +78,27 @@ class SystemHealthMetrics:
 class AlertManager:
     """Manages system alerts and notifications."""
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         self.config = config or self._default_config()
         self.logger = logging.getLogger('alert_manager')
         
         # Alert storage
-        self.active_alerts: Dict[str, Alert] = {}
+        self.active_alerts: dict[str, Alert] = {}
         self.alert_history: deque = deque(maxlen=self.config.get('history_size', 1000))
-        self.alert_rules: Dict[str, Callable] = {}
+        self.alert_rules: dict[str, Callable] = {}
         
         # Notification channels
-        self.notification_channels: Dict[str, Callable] = {}
+        self.notification_channels: dict[str, Callable] = {}
         self.email_config = self.config.get('email', {})
         self.slack_config = self.config.get('slack', {})
         
         # Alert deduplication
         self.alert_deduplication_window = self.config.get('deduplication_window', 300)  # 5 minutes
-        self.recent_alerts: Dict[str, datetime] = {}
+        self.recent_alerts: dict[str, datetime] = {}
         
         # Threading
-        self.alert_processing_thread: Optional[threading.Thread] = None
-        self.alert_queue: List[Alert] = []
+        self.alert_processing_thread: threading.Thread | None = None
+        self.alert_queue: list[Alert] = []
         self.alert_queue_lock = threading.Lock()
         
         # Start alert processing
@@ -106,7 +107,7 @@ class AlertManager:
         # Register default notification channels
         self._register_default_channels()
     
-    def _default_config(self) -> Dict:
+    def _default_config(self) -> dict:
         """Default configuration for alert manager."""
         return {
             'history_size': 1000,
@@ -160,7 +161,7 @@ class AlertManager:
     
     def create_alert(self, severity: AlertSeverity, event_type: MonitoringEventType,
                     title: str, message: str, source: str,
-                    metadata: Optional[Dict[str, Any]] = None) -> Alert:
+                    metadata: dict[str, Any] | None = None) -> Alert:
         """Create a new alert."""
         alert_id = f"{event_type.value}_{int(time.time())}_{hash(message) % 10000}"
         
@@ -180,7 +181,7 @@ class AlertManager:
         
         return alert
     
-    def resolve_alert(self, alert_id: str, resolution_message: Optional[str] = None) -> bool:
+    def resolve_alert(self, alert_id: str, resolution_message: str | None = None) -> bool:
         """Resolve an active alert."""
         if alert_id not in self.active_alerts:
             return False
@@ -196,7 +197,7 @@ class AlertManager:
         self.logger.info(f"Alert resolved: {alert.title}")
         
         # Send resolution notification
-        resolution_alert = self.create_alert(
+        self.create_alert(
             AlertSeverity.INFO,
             MonitoringEventType.PERFORMANCE_DEGRADATION,
             f"Alert Resolved: {alert.title}",
@@ -218,7 +219,7 @@ class AlertManager:
         self.logger.info(f"Alert acknowledged by {acknowledged_by}: {alert.title}")
         return True
     
-    def get_active_alerts(self, severity: Optional[AlertSeverity] = None) -> List[Alert]:
+    def get_active_alerts(self, severity: AlertSeverity | None = None) -> list[Alert]:
         """Get list of active alerts."""
         alerts = list(self.active_alerts.values())
         
@@ -227,7 +228,7 @@ class AlertManager:
         
         return sorted(alerts, key=lambda x: x.timestamp, reverse=True)
     
-    def get_alert_summary(self) -> Dict[str, Any]:
+    def get_alert_summary(self) -> dict[str, Any]:
         """Get summary of current alerts."""
         active_alerts = self.get_active_alerts()
         
@@ -441,18 +442,18 @@ This is an automated notification from the FinSight monitoring system.
 class SystemHealthMonitor:
     """Comprehensive system health monitoring."""
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         self.config = config or self._default_config()
         self.logger = logging.getLogger('system_health_monitor')
         
         # Components to monitor
-        self.monitored_components: Dict[str, Any] = {}
-        self.health_checkers: Dict[str, Callable] = {}
-        self.performance_baselines: Dict[str, float] = {}
+        self.monitored_components: dict[str, Any] = {}
+        self.health_checkers: dict[str, Callable] = {}
+        self.performance_baselines: dict[str, float] = {}
         
         # Health metrics storage
         self.health_metrics_history: deque = deque(maxlen=self.config.get('metrics_history_size', 1000))
-        self.current_health: Optional[SystemHealthMetrics] = None
+        self.current_health: SystemHealthMetrics | None = None
         
         # Monitoring configuration
         self.monitoring_interval = self.config.get('monitoring_interval', 30)
@@ -460,14 +461,14 @@ class SystemHealthMonitor:
         
         # Threading
         self.monitoring_active = False
-        self.monitoring_thread: Optional[threading.Thread] = None
+        self.monitoring_thread: threading.Thread | None = None
         
         # Alert integration
-        self.alert_manager: Optional[AlertManager] = None
+        self.alert_manager: AlertManager | None = None
         
         self._register_default_health_checkers()
     
-    def _default_config(self) -> Dict:
+    def _default_config(self) -> dict:
         """Default configuration for system health monitor."""
         return {
             'monitoring_interval': 30,
@@ -493,7 +494,7 @@ class SystemHealthMonitor:
         self.alert_manager = alert_manager
     
     def register_component(self, component_name: str, component_instance: Any,
-                          health_checker: Optional[Callable] = None):
+                          health_checker: Callable | None = None):
         """Register a component for monitoring."""
         self.monitored_components[component_name] = component_instance
         
@@ -590,7 +591,7 @@ class SystemHealthMonitor:
             alerts_critical=alerts_critical
         )
     
-    def _assess_resource_health(self) -> Dict[ResourceType, float]:
+    def _assess_resource_health(self) -> dict[ResourceType, float]:
         """Assess health of system resources."""
         resource_health = {}
         
@@ -644,7 +645,7 @@ class SystemHealthMonitor:
         delta = datetime.datetime.now() - self._start_time
         return int(delta.total_seconds())
     
-    def _assess_component_health(self) -> Dict[str, float]:
+    def _assess_component_health(self) -> dict[str, float]:
         """Assess health of registered components."""
         component_health = {}
         
@@ -659,9 +660,9 @@ class SystemHealthMonitor:
         
         return component_health
     
-    def _calculate_overall_health_score(self, resource_health: Dict[ResourceType, float],
+    def _calculate_overall_health_score(self, resource_health: dict[ResourceType, float],
                                       data_quality_health: float, error_rate: float,
-                                      uptime_seconds: float, component_health: Dict[str, float]) -> float:
+                                      uptime_seconds: float, component_health: dict[str, float]) -> float:
         """Calculate overall system health score."""
         weights = self.config.get('health_score_weights', {})
         
@@ -761,13 +762,12 @@ class SystemHealthMonitor:
     def _register_default_health_checkers(self):
         """Register default health checkers."""
         # Default health checkers would be registered by components
-        pass
     
-    def get_current_health(self) -> Optional[SystemHealthMetrics]:
+    def get_current_health(self) -> SystemHealthMetrics | None:
         """Get current system health metrics."""
         return self.current_health
     
-    def get_health_history(self, duration_minutes: int = 60) -> List[SystemHealthMetrics]:
+    def get_health_history(self, duration_minutes: int = 60) -> list[SystemHealthMetrics]:
         """Get health metrics history for specified duration."""
         cutoff_time = datetime.now() - timedelta(minutes=duration_minutes)
         
@@ -776,7 +776,7 @@ class SystemHealthMonitor:
             if metrics.timestamp >= cutoff_time
         ]
     
-    def get_health_summary(self) -> Dict[str, Any]:
+    def get_health_summary(self) -> dict[str, Any]:
         """Get comprehensive health summary."""
         current_health = self.get_current_health()
         
@@ -811,11 +811,11 @@ class SystemHealthMonitor:
 
 
 # Factory functions
-def create_alert_manager(config: Optional[Dict] = None) -> AlertManager:
+def create_alert_manager(config: dict | None = None) -> AlertManager:
     """Create a configured alert manager."""
     return AlertManager(config)
 
 
-def create_system_health_monitor(config: Optional[Dict] = None) -> SystemHealthMonitor:
+def create_system_health_monitor(config: dict | None = None) -> SystemHealthMonitor:
     """Create a configured system health monitor."""
     return SystemHealthMonitor(config)

@@ -11,11 +11,12 @@ Date: 2026-05-17
 """
 
 from abc import ABC, abstractmethod
-import pandas as pd
-import numpy as np
-from typing import Dict, List, Optional, Any, Union
-from enum import Enum
 from dataclasses import dataclass
+from enum import Enum
+from typing import Any
+
+import pandas as pd
+
 
 class AgentSignalType(Enum):
     BUY = 1
@@ -29,14 +30,14 @@ class AgentSignal:
     signal_type: AgentSignalType
     confidence: float  # 0.0 to 1.0
     rationale: str
-    metadata: Dict[str, Any]
+    metadata: dict[str, Any]
 
 class TradingAgent(ABC):
     """
     Abstract base class for specialized trading agents.
     """
     
-    def __init__(self, name: str, config: Optional[Dict] = None):
+    def __init__(self, name: str, config: dict | None = None):
         self.name = name
         self.config = config or {}
         self.performance_history = []
@@ -51,7 +52,6 @@ class TradingAgent(ABC):
         """
         Generate a trading signal based on data and context.
         """
-        pass
 
     def update_performance(self, success: bool, impact: float = 1.0):
         """
@@ -72,7 +72,7 @@ class TradingAgent(ABC):
             # Adjust weight: base 1.0, scales with win rate
             self.weight = 0.5 + win_rate
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         """Return agent health and performance status."""
         win_rate = 0.0
         if self.performance_history:

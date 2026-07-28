@@ -8,12 +8,11 @@ Tests the complete end-to-end signal generation for all 6 crypto pairs:
 5. Consensus Manager aggregates with regime + pair boosts
 6. Heterogeneous Ensemble provides ML score
 """
-import sys
-import os
 import json
-import numpy as np
+import os
+import sys
+
 import pandas as pd
-from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -37,7 +36,7 @@ def test_signal_pipeline():
             print(f"   {symbol}: NO DATA (will use SOLUSDT as proxy)")
             # Use SOLUSDT data as proxy for missing pairs
             if pairs_data:
-                pairs_data[symbol] = list(pairs_data.values())[0].copy()
+                pairs_data[symbol] = next(iter(pairs_data.values())).copy()
                 pairs_data[symbol]['symbol'] = symbol
 
     if not pairs_data:
@@ -49,7 +48,7 @@ def test_signal_pipeline():
     from signal_generator import SignalGenerator
     sg = SignalGenerator()
     # Trigger ML score calculation to lazy-load the ensemble
-    test_df = list(pairs_data.values())[0].tail(20).copy()
+    test_df = next(iter(pairs_data.values())).tail(20).copy()
     _ = sg._calculate_ml_score(test_df)
     print(f"   Ensemble loaded: {hasattr(sg, '_het_ensemble') and sg._het_ensemble is not None}")
     if hasattr(sg, '_het_ensemble') and sg._het_ensemble:
@@ -109,12 +108,12 @@ def test_signal_pipeline():
     # 4. Verify Signal Integrity Gate
     print("\n4. Testing Signal Integrity Gate with MTF alignment...")
     try:
-        from signal_integrity_gate import SignalIntegrityGate, MTF_RULES
-        gate = SignalIntegrityGate()
+        from signal_integrity_gate import MTF_RULES, SignalIntegrityGate
+        SignalIntegrityGate()
         print(f"   MTF rules configured: {len(MTF_RULES)} timeframes")
         for tf, confirm_tfs in MTF_RULES.items():
             print(f"     {tf} → confirm with: {confirm_tfs}")
-        print(f"   Gate initialized: OK")
+        print("   Gate initialized: OK")
     except Exception as e:
         print(f"   Gate test: {e}")
 
@@ -130,7 +129,7 @@ def test_signal_pipeline():
         print(f"   Min WR threshold: {ml._min_wf_wr}")
         print(f"   Max std threshold: {ml._max_wf_std}")
         print(f"   XGBoost available: {status['xgboost_available']}")
-        print(f"   Meta-Labeler: OK")
+        print("   Meta-Labeler: OK")
     except Exception as e:
         print(f"   Meta-Labeler test: {e}")
 
@@ -138,25 +137,25 @@ def test_signal_pipeline():
     print("\n6. Testing Advanced Alpha Filters...")
     try:
         from alpha_filters import (
+            funding_convergence_adjustment,
             liquidation_cluster_adjustment,
             ofi_cross_venue_adjustment,
-            funding_convergence_adjustment,
         )
         print(f"   Liquidation Cluster: {callable(liquidation_cluster_adjustment)}")
         print(f"   OFI Cross-Venue: {callable(ofi_cross_venue_adjustment)}")
         print(f"   Funding Convergence: {callable(funding_convergence_adjustment)}")
-        print(f"   Alpha Filters: OK")
+        print("   Alpha Filters: OK")
     except Exception as e:
         print(f"   Alpha Filters: {e}")
 
     # 7. Verify Council of Experts agents
     print("\n7. Testing Council of Experts agents...")
     try:
-        from finsight_ai.agents.trend_agent import TrendAgent
         from finsight_ai.agents.mean_reversion_agent import MeanReversionAgent
-        from finsight_ai.agents.volatility_agent import VolatilityAgent
-        from finsight_ai.agents.seasonality_agent import SeasonalityAgent
         from finsight_ai.agents.pairs_trading_agent import PairsTradingAgent
+        from finsight_ai.agents.seasonality_agent import SeasonalityAgent
+        from finsight_ai.agents.trend_agent import TrendAgent
+        from finsight_ai.agents.volatility_agent import VolatilityAgent
 
         agents = [
             TrendAgent(), MeanReversionAgent(), VolatilityAgent(),
@@ -167,7 +166,7 @@ def test_signal_pipeline():
             print(f"     {a.name}: weight={a.weight}")
 
         # Generate signals from each agent
-        test_df = list(pairs_data.values())[0].tail(50).copy()
+        test_df = next(iter(pairs_data.values())).tail(50).copy()
         for agent in agents:
             try:
                 signal = agent.generate_signal(test_df, sentiment_score=0.0, market_regime="SIDEWAYS")
@@ -175,7 +174,7 @@ def test_signal_pipeline():
             except Exception as e:
                 print(f"     {agent.name} signal: {e}")
 
-        print(f"   Council of Experts: OK")
+        print("   Council of Experts: OK")
     except Exception as e:
         print(f"   Council of Experts: {e}")
 
@@ -194,7 +193,7 @@ def test_signal_pipeline():
     # Save results
     with open("signal_pipeline_results.json", "w") as f:
         json.dump(results, f, indent=2, default=str)
-    print(f"\nResults saved to signal_pipeline_results.json")
+    print("\nResults saved to signal_pipeline_results.json")
 
     print("\n" + "=" * 60)
     print("SIGNAL PIPELINE VERIFICATION: COMPLETE")

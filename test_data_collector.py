@@ -7,14 +7,15 @@ to ensure all integrations work correctly.
 """
 
 import asyncio
-import sys
 import os
+import sys
 from pathlib import Path
 
 # Add workspace to path
 sys.path.insert(0, '/workspace')
 
 from data_collector import DataCollector
+
 
 async def test_basic_functionality():
     """Test basic DataCollector functionality"""
@@ -73,7 +74,7 @@ async def test_basic_functionality():
         print("="*50)
         
     except Exception as e:
-        print(f"✗ Test failed with error: {str(e)}")
+        print(f"✗ Test failed with error: {e!s}")
         import traceback
         traceback.print_exc()
     
@@ -109,10 +110,10 @@ async def test_apis_individually():
             if forex_data is not None and not forex_data.empty:
                 print(f"✓ Alpha Vantage forex: {forex_data.shape}")
         except Exception as e:
-            print(f"⚠ Alpha Vantage test skipped (may need API key): {str(e)}")
+            print(f"⚠ Alpha Vantage test skipped (may need API key): {e!s}")
         
     except Exception as e:
-        print(f"✗ API test failed: {str(e)}")
+        print(f"✗ API test failed: {e!s}")
     
     finally:
         await collector.cleanup()

@@ -10,9 +10,8 @@ quality before agent consumption.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -75,8 +74,8 @@ class SignalPreprocessor:
         df: pd.DataFrame,
         symbol: str,
         timeframe: str,
-        whale_flow: Optional[float] = None,
-        liquidation_heat: Optional[float] = None,
+        whale_flow: float | None = None,
+        liquidation_heat: float | None = None,
     ) -> PreprocessorResult:
         """
         Full preprocessing pipeline for a single symbol/timeframe.
@@ -232,8 +231,8 @@ class SignalPreprocessor:
     def _enrich_onchain(
         self,
         df: pd.DataFrame,
-        whale_flow: Optional[float] = None,
-        liquidation_heat: Optional[float] = None,
+        whale_flow: float | None = None,
+        liquidation_heat: float | None = None,
     ) -> pd.DataFrame:
         if whale_flow is not None:
             df["whale_flow"] = whale_flow
@@ -248,8 +247,8 @@ class SignalPreprocessor:
         self,
         symbol: str,
         timeframe: str,
-        features_by_tf: Dict[str, pd.DataFrame],
-    ) -> Dict[str, int]:
+        features_by_tf: dict[str, pd.DataFrame],
+    ) -> dict[str, int]:
         """
         Compute MTF direction agreement for a given symbol/timeframe.
         Returns dict of {higher_tf: direction} where direction is 1 (bull), -1 (bear), 0 (neutral).
@@ -275,7 +274,7 @@ class SignalPreprocessor:
 
         return directions
 
-    def compute_avg_volume(self, df: pd.DataFrame, lookback: int = 50) -> Optional[float]:
+    def compute_avg_volume(self, df: pd.DataFrame, lookback: int = 50) -> float | None:
         if "volume" not in df.columns or len(df) < lookback:
             return None
         return float(df["volume"].tail(lookback).mean())

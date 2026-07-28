@@ -3,23 +3,25 @@ Persistence and recovery system for state management and data integrity.
 Provides automatic state saving, system restart recovery, and integrity checking.
 """
 
-import logging
-import json
-import pickle
 import hashlib
+import json
+import logging
+import pickle
 import sqlite3
 import threading
-from typing import Any, Dict, List, Optional, Callable, Union, Tuple
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta
-from pathlib import Path
-from enum import Enum
 import time
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import Enum
+from pathlib import Path
+from typing import Any
 
 from ..exceptions import (
-    StateSaveError, StateLoadError, DataCorruptionError, 
-    PersistenceError, FinSightError
+    DataCorruptionError,
+    StateLoadError,
+    StateSaveError,
 )
 
 
@@ -55,8 +57,8 @@ class StateRecord:
     version: int
     checksum: str
     size_bytes: int
-    metadata: Dict[str, Any] = field(default_factory=dict)
-    tags: List[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
+    tags: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -68,14 +70,14 @@ class IntegrityCheck:
     checksum_matches: bool
     structure_valid: bool
     size_reasonable: bool
-    issues: List[str]
-    recommendations: List[str]
+    issues: list[str]
+    recommendations: list[str]
 
 
 class StateManager:
     """Manages application state persistence and recovery."""
     
-    def __init__(self, config: Optional[Dict] = None):
+    def __init__(self, config: dict | None = None):
         self.config = config or self._default_config()
         self.logger = logging.getLogger('state_manager')
         
@@ -85,8 +87,8 @@ class StateManager:
         self.storage_path.mkdir(exist_ok=True)
         
         # State storage
-        self.state_registry: Dict[str, StateRecord] = {}
-        self.active_states: Dict[str, Any] = {}
+        self.state_registry: dict[str, StateRecord] = {}
+        self.active_states: dict[str, Any] = {}
         
         # Auto-save configuration
         self.auto_save_enabled = self.config.get('auto_save_enabled', True)
@@ -94,7 +96,7 @@ class StateManager:
         self.max_versions = self.config.get('max_versions', 10)
         
         # Threading
-        self.auto_save_thread: Optional[threading.Thread] = None
+        self.auto_save_thread: threading.Thread | None = None
         self.save_lock = threading.Lock()
         self.save_in_progress = False
         
@@ -105,7 +107,7 @@ class StateManager:
         if self.auto_save_enabled:
             self._start_auto_save()
     
-    def _default_config(self) -> Dict:
+    def _default_config(self) -> dict:
         """Default configuration for state manager."""
         return {
             'storage_backend': 'file',
@@ -223,9 +225,9 @@ class StateManager:
         finally:
             self.save_in_progress = False
     
-    def save_state(self, state_id: str, data: Any, state_type: Optional[StateType] = None,
-                  component: str = "default", tags: Optional[List[str]] = None,
-                  metadata: Optional[Dict[str, Any]] = None, auto_save: bool = False) -> bool:
+    def save_state(self, state_id: str, data: Any, state_type: StateType | None = None,
+                  component: str = "default", tags: list[str] | None = None,
+                  metadata: dict[str, Any] | None = None, auto_save: bool = False) -> bool:
         """Save application state."""
         try:
             with self.save_lock:
@@ -285,7 +287,7 @@ class StateManager:
                 error=str(e)
             )
     
-    def load_state(self, state_id: str) -> Optional[Any]:
+    def load_state(self, state_id: str) -> Any | None:
         """Load application state."""
         try:
             # Check cache first
@@ -349,8 +351,8 @@ class StateManager:
             self.logger.error(f"Failed to delete state {state_id}: {e}")
             return False
     
-    def list_states(self, state_type: Optional[StateType] = None, 
-                   component: Optional[str] = None) -> List[Dict]:
+    def list_states(self, state_type: StateType | None = None, 
+                   component: str | None = None) -> list[dict]:
         """List available states."""
         states = []
         
@@ -407,7 +409,7 @@ class StateManager:
             self.logger.error(f"Failed to export state {state_id}: {e}")
             return False
     
-    def import_state(self, import_path: str, state_id: Optional[str] = None) -> bool:
+    def import_state(self, import_path: str, state_id: str | None = None) -> bool:
         """Import state from external file."""
         try:
             with open(import_path, 'r') as f:
@@ -451,7 +453,7 @@ class StateManager:
             self.logger.error(f"Failed to import state from {import_path}: {e}")
             return False
     
-    def check_integrity(self, state_id: Optional[str] = None) -> List[IntegrityCheck]:
+    def check_integrity(self, state_id: str | None = None) -> list[IntegrityCheck]:
         """Perform integrity check on states."""
         if state_id:
             # Check specific state
@@ -741,14 +743,13 @@ class StateManager:
         """Clean up old versions of a state."""
         # This would involve maintaining version history
         # For now, we'll implement simple cleanup logic
-        pass
     
     def _verify_state_integrity(self, state_id: str, data: Any):
         """Verify state integrity during load."""
         if not self.config.get('integrity_checking', True):
             return
         
-        record = self.state_registry[state_id]
+        self.state_registry[state_id]
         
         # Quick validation
         if data is None:
@@ -757,7 +758,7 @@ class StateManager:
                 corruption_type="null_data"
             )
     
-    def get_state_info(self, state_id: str) -> Optional[Dict]:
+    def get_state_info(self, state_id: str) -> dict | None:
         """Get information about a state."""
         if state_id not in self.state_registry:
             return None
@@ -799,15 +800,15 @@ class StateManager:
 class SystemRestartRecovery:
     """Handles system restart recovery procedures."""
     
-    def __init__(self, state_manager: StateManager, config: Optional[Dict] = None):
+    def __init__(self, state_manager: StateManager, config: dict | None = None):
         self.state_manager = state_manager
         self.config = config or self._default_config()
         self.logger = logging.getLogger('system_restart_recovery')
         
-        self.recovery_procedures: Dict[str, Callable] = {}
+        self.recovery_procedures: dict[str, Callable] = {}
         self._register_default_procedures()
     
-    def _default_config(self) -> Dict:
+    def _default_config(self) -> dict:
         """Default configuration for system restart recovery."""
         return {
             'auto_recovery_enabled': True,
@@ -833,7 +834,7 @@ class SystemRestartRecovery:
         """Register a recovery procedure."""
         self.recovery_procedures[procedure_name] = procedure_func
     
-    def perform_recovery(self, recovery_scope: Optional[List[str]] = None) -> Dict[str, Any]:
+    def perform_recovery(self, recovery_scope: list[str] | None = None) -> dict[str, Any]:
         """Perform system restart recovery."""
         recovery_start = datetime.now()
         recovery_results = {}
@@ -895,7 +896,7 @@ class SystemRestartRecovery:
             recovery_results['error'] = str(e)
             return recovery_results
     
-    def _perform_integrity_check(self) -> Dict[str, Any]:
+    def _perform_integrity_check(self) -> dict[str, Any]:
         """Perform integrity check of all states."""
         integrity_checks = self.state_manager.check_integrity()
         
@@ -910,7 +911,7 @@ class SystemRestartRecovery:
             'timestamp': datetime.now().isoformat()
         }
     
-    def _verify_recovery(self, recovery_scope: List[str], recovery_results: Dict[str, Any]) -> bool:
+    def _verify_recovery(self, recovery_scope: list[str], recovery_results: dict[str, Any]) -> bool:
         """Verify that recovery was successful."""
         # Check that all procedures completed successfully
         for procedure_name in recovery_scope:
@@ -923,7 +924,7 @@ class SystemRestartRecovery:
         
         return True
     
-    def _recover_system_config(self) -> Dict[str, Any]:
+    def _recover_system_config(self) -> dict[str, Any]:
         """Recover system configuration."""
         config_states = self.state_manager.list_states(state_type=StateType.SYSTEM_CONFIG)
         
@@ -943,7 +944,7 @@ class SystemRestartRecovery:
             'count': len(recovered_configs)
         }
     
-    def _recover_agent_state(self) -> Dict[str, Any]:
+    def _recover_agent_state(self) -> dict[str, Any]:
         """Recover agent states."""
         agent_states = self.state_manager.list_states(state_type=StateType.AGENT_STATE)
         
@@ -963,7 +964,7 @@ class SystemRestartRecovery:
             'count': len(recovered_agents)
         }
     
-    def _recover_model_state(self) -> Dict[str, Any]:
+    def _recover_model_state(self) -> dict[str, Any]:
         """Recover model states."""
         model_states = self.state_manager.list_states(state_type=StateType.MODEL_STATE)
         
@@ -983,7 +984,7 @@ class SystemRestartRecovery:
             'count': len(recovered_models)
         }
     
-    def _recover_cache_state(self) -> Dict[str, Any]:
+    def _recover_cache_state(self) -> dict[str, Any]:
         """Recover cache states."""
         cache_states = self.state_manager.list_states(state_type=StateType.CACHE_STATE)
         
@@ -1005,12 +1006,12 @@ class SystemRestartRecovery:
 
 
 # Factory functions
-def create_state_manager(config: Optional[Dict] = None) -> StateManager:
+def create_state_manager(config: dict | None = None) -> StateManager:
     """Create a configured state manager."""
     return StateManager(config)
 
 
 def create_system_restart_recovery(state_manager: StateManager, 
-                                  config: Optional[Dict] = None) -> SystemRestartRecovery:
+                                  config: dict | None = None) -> SystemRestartRecovery:
     """Create a configured system restart recovery."""
     return SystemRestartRecovery(state_manager, config)

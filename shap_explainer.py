@@ -18,8 +18,9 @@ Usage:
 """
 
 import logging
+from typing import Any
+
 import numpy as np
-from typing import Any, Dict, List, Optional, Union
 
 logger = logging.getLogger(__name__)
 
@@ -52,11 +53,11 @@ class ShapExplainer:
 
     def __init__(self, n_background_samples: int = 50):
         self._n_background = n_background_samples
-        self._background: Optional[np.ndarray] = None
-        self._feature_names: List[str] = []
+        self._background: np.ndarray | None = None
+        self._feature_names: list[str] = []
         self._fitted: bool = False
 
-    def fit(self, X_background: np.ndarray, feature_names: Optional[List[str]] = None) -> "ShapExplainer":
+    def fit(self, X_background: np.ndarray, feature_names: list[str] | None = None) -> "ShapExplainer":
         """Fit the explainer with a background dataset.
 
         The background data is used as the reference distribution for SHAP.
@@ -84,7 +85,7 @@ class ShapExplainer:
         return self
 
     def explain(self, model: Any, X_instance: np.ndarray,
-                model_type: str = "auto") -> Dict[str, float]:
+                model_type: str = "auto") -> dict[str, float]:
         """Explain a single prediction with SHAP values.
 
         Args:
@@ -112,7 +113,7 @@ class ShapExplainer:
             return self._explain_by_ablation(model, X)
 
     def _explain_with_shap(self, model: Any, X: np.ndarray,
-                           model_type: str) -> Dict[str, float]:
+                           model_type: str) -> dict[str, float]:
         """Use the SHAP library to compute feature attributions."""
         detected_type = model_type
         if detected_type == "auto":
@@ -161,7 +162,7 @@ class ShapExplainer:
             for i in range(n_features)
         }
 
-    def _explain_by_ablation(self, model: Any, X: np.ndarray) -> Dict[str, float]:
+    def _explain_by_ablation(self, model: Any, X: np.ndarray) -> dict[str, float]:
         """Fallback: feature ablation (leave-one-out) when SHAP is not available.
 
         This is a simple approximation: for each feature, set it to the
@@ -177,7 +178,7 @@ class ShapExplainer:
 
         bg_mean = self._background.mean(axis=0)
         n_features = min(X.shape[-1], len(self._feature_names))
-        shap_values: Dict[str, float] = {}
+        shap_values: dict[str, float] = {}
 
         for i in range(n_features):
             X_perturbed = X.copy()
@@ -208,8 +209,8 @@ class ShapExplainer:
 
         return "kernel"
 
-    def explain_ensemble(self, base_learner_shap: Dict[str, Dict[str, float]],
-                         meta_weights: Dict[str, float]) -> Dict[str, float]:
+    def explain_ensemble(self, base_learner_shap: dict[str, dict[str, float]],
+                         meta_weights: dict[str, float]) -> dict[str, float]:
         """Aggregate SHAP values across base learners using meta-learner weights.
 
         Args:
@@ -224,7 +225,7 @@ class ShapExplainer:
             all_features.update(shap_dict.keys())
 
         total_weight = sum(abs(w) for w in meta_weights.values()) or 1.0
-        aggregated: Dict[str, float] = {}
+        aggregated: dict[str, float] = {}
 
         for feature in all_features:
             weighted_sum = 0.0
@@ -235,7 +236,7 @@ class ShapExplainer:
 
         return aggregated
 
-    def get_status(self) -> Dict[str, any]:
+    def get_status(self) -> dict[str, any]:
         return {
             "fitted": self._fitted,
             "shap_available": _HAS_SHAP,
@@ -245,8 +246,8 @@ class ShapExplainer:
         }
 
 
-def format_shap_for_api(shap_values: Dict[str, float],
-                        top_n: int = 10) -> Dict[str, any]:
+def format_shap_for_api(shap_values: dict[str, float],
+                        top_n: int = 10) -> dict[str, any]:
     """Format SHAP values for the /api/signals/{id}/explain endpoint.
 
     Returns a JSON-serializable dict with:

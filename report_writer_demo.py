@@ -11,15 +11,14 @@ Date: 2025-11-06
 """
 
 import sys
+
 sys.path.append('/workspace')
 
-from report_writer import (
-    ReportGenerator, 
-    ReportConfig,
-    create_sample_report
-)
-from datetime import datetime, timedelta
 import json
+from datetime import datetime, timedelta
+
+from report_writer import ReportConfig, ReportGenerator
+
 
 def demo_basic_reporting():
     """Demonstrate basic report generation"""
@@ -45,7 +44,7 @@ def demo_basic_reporting():
     html_file = generator.export_report_html(report_data)
     json_file = generator.export_report_json(report_data)
     
-    print(f"Generated reports:")
+    print("Generated reports:")
     print(f"  HTML: {html_file}")
     print(f"  JSON: {json_file}")
     print()
@@ -229,7 +228,7 @@ def demo_custom_formats():
     json_file = generator.export_report_json(report_data, f"custom_report_{timestamp}.json")
     pdf_file = generator.export_report_pdf(report_data, f"custom_report_{timestamp}.pdf")
     
-    print(f"Custom multi-format reports generated:")
+    print("Custom multi-format reports generated:")
     print(f"  HTML: {html_file}")
     print(f"  JSON: {json_file}")
     print(f"  PDF: {pdf_file}")
@@ -334,4 +333,4 @@ def run_all_demos():
     return 0
 
 if __name__ == "__main__":
-    exit(run_all_demos())
+    sys.exit(run_all_demos())

@@ -17,38 +17,27 @@ Date: 2025-11-06
 Version: 2.0.0
 """
 
-import os
-import json
-import pickle
-import logging
-import warnings
-import traceback
-from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Dict, List, Tuple, Optional, Union, Any, Iterator
-from dataclasses import dataclass, asdict
-from collections import defaultdict, deque
 import gc
-import psutil
-import threading
+import logging
+import os
+import pickle
 import time
+import warnings
+from collections import deque
+from collections.abc import Iterator
+from dataclasses import asdict, dataclass
+from typing import Any
 
 import numpy as np
 import pandas as pd
+import psutil
 import torch
-import torch.nn as nn
-import torch.optim as optim
-from torch.utils.data import Dataset, DataLoader, TensorDataset
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.preprocessing import RobustScaler
+from torch import nn, optim
 from torch.cuda.amp import GradScaler, autocast
-from torch.nn.parallel import DataParallel, DistributedDataParallel
-from torch.utils.data.distributed import DistributedSampler
-import torch.distributed as dist
-
-from sklearn.preprocessing import StandardScaler, MinMaxScaler, RobustScaler
-from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
-from sklearn.model_selection import TimeSeriesSplit
-from sklearn.utils import check_random_state
-import joblib
+from torch.nn.parallel import DataParallel
+from torch.utils.data import DataLoader, Dataset
 
 # Suppress warnings for cleaner output
 warnings.filterwarnings('ignore')
@@ -126,7 +115,7 @@ class MemoryMonitor:
             torch.cuda.empty_cache()
             torch.cuda.set_per_process_memory_fraction(config.gpu_memory_fraction)
     
-    def get_memory_stats(self) -> Dict[str, float]:
+    def get_memory_stats(self) -> dict[str, float]:
         """Get current memory statistics"""
         stats = {}
         
@@ -157,10 +146,7 @@ class MemoryMonitor:
         if stats['cpu_percent'] > 85:
             return True
         
-        if self.gpu_available and stats.get('gpu_usage_percent', 0) > 90:
-            return True
-        
-        return False
+        return bool(self.gpu_available and stats.get('gpu_usage_percent', 0) > 90)
     
     def cleanup_memory(self):
         """Cleanup memory"""
@@ -194,7 +180,7 @@ class OptimizedDataProcessor:
         
     def prepare_data_streaming(self, data: pd.DataFrame, 
                              target_column: str = 'close',
-                             feature_columns: List[str] = None) -> Iterator[Tuple[np.ndarray, np.ndarray]]:
+                             feature_columns: list[str] | None = None) -> Iterator[tuple[np.ndarray, np.ndarray]]:
         """Process data in streaming fashion for memory efficiency"""
         
         if feature_columns is None:
@@ -234,7 +220,7 @@ class OptimizedDataProcessor:
     
     def _create_sequences(self, features: np.ndarray, 
                          targets: np.ndarray, 
-                         sequence_length: int) -> Tuple[np.ndarray, np.ndarray]:
+                         sequence_length: int) -> tuple[np.ndarray, np.ndarray]:
         """Create sequences for time series modeling"""
         X, y = [], []
         
@@ -300,7 +286,7 @@ class OptimizedDataset(Dataset):
 class OptimizedLSTMModel(nn.Module):
     """Optimized LSTM model with memory efficiency"""
     
-    def __init__(self, config: OptimizedTrainingConfig, input_size: int = None):
+    def __init__(self, config: OptimizedTrainingConfig, input_size: int | None = None):
         super().__init__()
         
         if input_size is None:
@@ -361,7 +347,7 @@ class OptimizedLSTMModel(nn.Module):
     
     def forward(self, x):
         # LSTM forward pass
-        lstm_out, (hidden, cell) = self.lstm(x)
+        lstm_out, (_hidden, _cell) = self.lstm(x)
         
         # Apply attention if configured
         if self.config.model_type == "attention":
@@ -474,7 +460,7 @@ class OptimizedTrainer:
                             data: pd.DataFrame,
                             model_save_path: str,
                             target_column: str = 'close',
-                            feature_columns: List[str] = None) -> Dict[str, Any]:
+                            feature_columns: list[str] | None = None) -> dict[str, Any]:
         """Train model with optimizations"""
         
         logger.info("Starting optimized model training...")
@@ -593,7 +579,7 @@ class OptimizedTrainer:
                       train_loader: DataLoader, 
                       val_loader: DataLoader,
                       optimizer: torch.optim.Optimizer,
-                      scheduler: optim.lr_scheduler._LRScheduler) -> Dict[str, Any]:
+                      scheduler: optim.lr_scheduler._LRScheduler) -> dict[str, Any]:
         """Optimized training loop"""
         
         criterion = nn.MSELoss()
@@ -702,7 +688,7 @@ class OptimizedTrainer:
     
     def _validate_epoch(self, model: nn.Module, 
                        val_loader: DataLoader, 
-                       criterion: nn.Module) -> Tuple[float, Dict[str, float]]:
+                       criterion: nn.Module) -> tuple[float, dict[str, float]]:
         """Validate one epoch"""
         model.eval()
         total_loss = 0.0
@@ -734,7 +720,7 @@ class OptimizedTrainer:
         avg_loss = total_loss / len(val_loader)
         return avg_loss, metrics
     
-    def _save_model(self, model: nn.Module, save_path: str, training_results: Dict[str, Any]):
+    def _save_model(self, model: nn.Module, save_path: str, training_results: dict[str, Any]):
         """Save optimized model"""
         os.makedirs(os.path.dirname(save_path), exist_ok=True)
         

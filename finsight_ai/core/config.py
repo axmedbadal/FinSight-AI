@@ -3,7 +3,7 @@ Configuration settings for FinSight AI
 """
 
 import os
-from typing import Optional
+
 
 class Settings:
     """Application settings"""
@@ -14,7 +14,7 @@ class Settings:
     DEBUG: bool = False
     
     # Database settings
-    DATABASE_URL: Optional[str] = os.getenv("DATABASE_URL")
+    DATABASE_URL: str | None = os.getenv("DATABASE_URL")
     
     # API settings
     API_V1_STR: str = "/api/v1"

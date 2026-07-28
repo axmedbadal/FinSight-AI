@@ -1,12 +1,13 @@
 """Actually migrate SQLite data to PostgreSQL and run concurrent write benchmark."""
+import json
 import os
+import sqlite3
 import sys
 import time
-import json
-import sqlite3
+from datetime import datetime, timezone
+
 import psycopg2
 import psycopg2.extras
-from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -261,14 +262,14 @@ def main():
     start = time.time()
     with concurrent.futures.ThreadPoolExecutor(max_workers=100) as pool:
         results = list(pool.map(write_task, range(100)))
-    elapsed = time.time() - start
+    time.time() - start
 
     successful = sum(1 for r in results if r["success"])
     failed = sum(1 for r in results if not r["success"])
     avg_time = sum(r["time_ms"] for r in results if r["success"]) / max(1, successful)
     max_time = max(r["time_ms"] for r in results if r["success"])
 
-    print(f"   Writers: 100")
+    print("   Writers: 100")
     print(f"   Successful: {successful}")
     print(f"   Failed: {failed}")
     print(f"   Avg write time: {avg_time:.2f}ms")

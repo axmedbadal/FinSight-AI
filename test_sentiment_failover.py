@@ -13,15 +13,17 @@ To use real providers, set these in config.json:
   sentiment_providers.cryptopanic.auth_token = "your_token"
 """
 import asyncio
-import sys
 import os
+import sys
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from sentiment_providers import (
-    ProviderManager, LunarCrushProvider, SantimentProvider, CryptoPanicProvider,
-    DataGapMonitor, NormalizedArticle, SocialSentiment, OnchainMetrics,
+    DataGapMonitor,
+    NormalizedArticle,
+    ProviderManager,
+    SocialSentiment,
 )
 
 
@@ -167,7 +169,7 @@ async def test_failover():
     # Should fail on failing_provider but succeed on... nothing else for social
     result = await manager.fetch_social_sentiment("SOLUSDT")
     assert result is None, "Should return None when all social providers fail"
-    print(f"  PASS — returned None when all providers failed")
+    print("  PASS — returned None when all providers failed")
 
     # Test 4: DataGapMonitor tracks gaps
     print("\nTest 4: Data gap monitoring")
@@ -179,7 +181,7 @@ async def test_failover():
     gap_pct = monitor.get_gap_pct("SOLUSDT", "social")
     print(f"  Gap percentage: {gap_pct:.4f} (2/102 = {2/102:.4f})")
     assert gap_pct > 0, "Gap should be > 0 with 2 failures"
-    print(f"  PASS — gap tracking works")
+    print("  PASS — gap tracking works")
 
     # Test 5: Provider health status
     print("\nTest 5: Provider health status")
@@ -188,7 +190,7 @@ async def test_failover():
     for name, h in health.items():
         print(f"    {name}: status={h.status}, enabled={h.enabled}")
     assert len(health) >= 2, "Should have at least 2 providers"
-    print(f"  PASS — health reporting works")
+    print("  PASS — health reporting works")
 
     # Test 6: Full status report
     print("\nTest 6: Full status report")
@@ -197,7 +199,7 @@ async def test_failover():
     assert "provider_health" in status
     assert "data_gaps" in status
     print(f"  Status keys: {list(status.keys())}")
-    print(f"  PASS — status report works")
+    print("  PASS — status report works")
 
     print("\n" + "=" * 60)
     print("ALL FAILOVER TESTS PASSED")

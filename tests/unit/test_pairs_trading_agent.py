@@ -1,23 +1,22 @@
 """Tests for PairsTradingAgent — spread-based mean-reversion signals."""
 
+from datetime import datetime, timezone
+from unittest.mock import patch
+
 import numpy as np
 import pandas as pd
 import pytest
-from datetime import datetime, timezone
-from unittest.mock import patch, MagicMock
 
+from finsight_ai.agents.base_agent import AgentSignalType
 from finsight_ai.agents.pairs_trading_agent import (
+    COINT_PVAL_HISTORY,
+    KalmanSpread,
     PairsTradingAgent,
     _ols_beta,
-    compute_pair_signal,
-    _load_latest_csv,
-    PAIR_MAP,
     adf_test,
+    compute_pair_signal,
     engle_granger_test,
-    KalmanSpread,
-    COINT_PVAL_HISTORY,
 )
-from finsight_ai.agents.base_agent import AgentSignalType
 
 
 class TestOLSBeta:
@@ -51,7 +50,7 @@ class TestADF:
     def test_random_walk_not_stationary(self):
         np.random.seed(42)
         series = np.cumsum(np.random.randn(100))
-        is_stationary, pval = adf_test(series)
+        is_stationary, _pval = adf_test(series)
         assert is_stationary is False
 
 
@@ -61,7 +60,7 @@ class TestEngleGranger:
         n = 100
         x = np.cumsum(np.random.randn(n))
         y = 2.0 * x + np.random.randn(n) * 0.3
-        is_coint, pval, beta = engle_granger_test(y, x)
+        is_coint, _pval, beta = engle_granger_test(y, x)
         assert is_coint is True
         assert abs(beta - 2.0) < 0.5
 
@@ -70,7 +69,7 @@ class TestEngleGranger:
         n = 100
         x = np.cumsum(np.random.randn(n))
         y = np.cumsum(np.random.randn(n))
-        is_coint, pval, beta = engle_granger_test(y, x)
+        is_coint, _pval, _beta = engle_granger_test(y, x)
         assert is_coint is False
 
 
@@ -140,7 +139,7 @@ class TestComputePairSignal:
         p_series = self._make_series(p)
         q_series = self._make_series(q)
         COINT_PVAL_HISTORY.clear()
-        direction, conf, meta = compute_pair_signal(p_series, q_series, window=60)
+        direction, conf, _meta = compute_pair_signal(p_series, q_series, window=60)
         assert direction == "SELL"
         assert conf > 0.5
 
@@ -358,7 +357,10 @@ class TestCouncilIntegration:
 
 class TestCointegrationDisablement:
     def test_pair_disabled_on_coint_break(self):
-        from finsight_ai.agents.pairs_trading_agent import PAIR_DISABLED_UNTIL, COINT_PVAL_HISTORY
+        from finsight_ai.agents.pairs_trading_agent import (
+            COINT_PVAL_HISTORY,
+            PAIR_DISABLED_UNTIL,
+        )
         COINT_PVAL_HISTORY.clear()
         PAIR_DISABLED_UNTIL.clear()
         np.random.seed(42)
@@ -372,7 +374,7 @@ class TestCointegrationDisablement:
         q_series = pd.Series(q, index=dates)
         COINT_PVAL_HISTORY.clear()
         COINT_PVAL_HISTORY["TEST:PAIR"] = [(datetime.now(timezone.utc), 0.10)] * 10
-        direction, conf, meta = compute_pair_signal(
+        direction, _conf, _meta = compute_pair_signal(
             p_series, q_series, window=60, pair_key="TEST:PAIR",
             coint_pval_threshold=0.05,
         )

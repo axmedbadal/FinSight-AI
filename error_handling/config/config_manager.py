@@ -5,10 +5,11 @@ Provides centralized configuration loading and validation.
 
 import json
 import logging
-import yaml
-from typing import Dict, Any, Optional, Union
-from pathlib import Path
 from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
 
 
 @dataclass
@@ -16,7 +17,7 @@ class ErrorHandlingConfig:
     """Complete error handling system configuration."""
     
     # Global exception handling
-    global_exception_handling: Dict[str, Any] = field(default_factory=lambda: {
+    global_exception_handling: dict[str, Any] = field(default_factory=lambda: {
         'max_retry_attempts': 3,
         'retry_delay': 1.0,
         'circuit_breaker_threshold': 5,
@@ -28,7 +29,7 @@ class ErrorHandlingConfig:
     })
     
     # Agent recovery
-    agent_recovery: Dict[str, Any] = field(default_factory=lambda: {
+    agent_recovery: dict[str, Any] = field(default_factory=lambda: {
         'health_check_interval': 30,
         'failure_threshold': 3,
         'recovery_cooldown': 60,
@@ -39,7 +40,7 @@ class ErrorHandlingConfig:
     })
     
     # API error handling
-    api_error_handling: Dict[str, Any] = field(default_factory=lambda: {
+    api_error_handling: dict[str, Any] = field(default_factory=lambda: {
         'default_timeout': 30.0,
         'default_max_retries': 3,
         'retry_delay': 1.0,
@@ -51,7 +52,7 @@ class ErrorHandlingConfig:
     })
     
     # Data recovery
-    data_recovery: Dict[str, Any] = field(default_factory=lambda: {
+    data_recovery: dict[str, Any] = field(default_factory=lambda: {
         'quality_checker': {
             'completeness_threshold': 0.95,
             'accuracy_threshold': 0.9,
@@ -83,7 +84,7 @@ class ErrorHandlingConfig:
     })
     
     # Resource management
-    resource_management: Dict[str, Any] = field(default_factory=lambda: {
+    resource_management: dict[str, Any] = field(default_factory=lambda: {
         'monitoring_interval': 10,
         'history_size': 1000,
         'memory_leak_detection': True,
@@ -99,7 +100,7 @@ class ErrorHandlingConfig:
     })
     
     # Persistence and recovery
-    persistence_recovery: Dict[str, Any] = field(default_factory=lambda: {
+    persistence_recovery: dict[str, Any] = field(default_factory=lambda: {
         'storage_backend': 'file',
         'storage_path': './state_data',
         'auto_save_enabled': True,
@@ -113,7 +114,7 @@ class ErrorHandlingConfig:
     })
     
     # Monitoring and alerting
-    monitoring_alerting: Dict[str, Any] = field(default_factory=lambda: {
+    monitoring_alerting: dict[str, Any] = field(default_factory=lambda: {
         'alert_manager': {
             'history_size': 1000,
             'deduplication_window': 300,
@@ -165,7 +166,7 @@ class ErrorHandlingConfig:
     })
     
     # Logging configuration
-    logging_config: Dict[str, Any] = field(default_factory=lambda: {
+    logging_config: dict[str, Any] = field(default_factory=lambda: {
         'version': 1,
         'disable_existing_loggers': False,
         'formatters': {
@@ -209,12 +210,12 @@ class ErrorHandlingConfig:
 class ConfigManager:
     """Manages configuration loading and validation for the error handling system."""
     
-    def __init__(self, config_path: Optional[Union[str, Path]] = None):
+    def __init__(self, config_path: str | Path | None = None):
         self.config_path = Path(config_path) if config_path else None
-        self.config: Optional[ErrorHandlingConfig] = None
+        self.config: ErrorHandlingConfig | None = None
         self.logger = logging.getLogger('config_manager')
     
-    def load_config(self, config_path: Optional[Union[str, Path]] = None) -> ErrorHandlingConfig:
+    def load_config(self, config_path: str | Path | None = None) -> ErrorHandlingConfig:
         """Load configuration from file or create default."""
         if config_path:
             self.config_path = Path(config_path)
@@ -248,7 +249,7 @@ class ConfigManager:
             self.logger.info("Falling back to default configuration")
             return ErrorHandlingConfig()
     
-    def _dict_to_config(self, config_dict: Dict[str, Any]) -> ErrorHandlingConfig:
+    def _dict_to_config(self, config_dict: dict[str, Any]) -> ErrorHandlingConfig:
         """Convert dictionary to ErrorHandlingConfig."""
         return ErrorHandlingConfig(
             global_exception_handling=config_dict.get('global_exception_handling', {}),
@@ -292,7 +293,7 @@ class ConfigManager:
         
         self.logger.info("Configuration validation completed successfully")
     
-    def save_config(self, config_path: Optional[Union[str, Path]] = None):
+    def save_config(self, config_path: str | Path | None = None):
         """Save current configuration to file."""
         if config_path:
             self.config_path = Path(config_path)
@@ -321,7 +322,7 @@ class ConfigManager:
             self.logger.error(f"Failed to save configuration to {self.config_path}: {e}")
             raise
     
-    def _config_to_dict(self, config: ErrorHandlingConfig) -> Dict[str, Any]:
+    def _config_to_dict(self, config: ErrorHandlingConfig) -> dict[str, Any]:
         """Convert ErrorHandlingConfig to dictionary."""
         return {
             'global_exception_handling': config.global_exception_handling,
@@ -334,11 +335,11 @@ class ConfigManager:
             'logging_config': config.logging_config
         }
     
-    def get_config(self) -> Optional[ErrorHandlingConfig]:
+    def get_config(self) -> ErrorHandlingConfig | None:
         """Get current configuration."""
         return self.config
     
-    def update_config(self, updates: Dict[str, Any]):
+    def update_config(self, updates: dict[str, Any]):
         """Update configuration with new values."""
         if not self.config:
             self.config = ErrorHandlingConfig()
@@ -357,7 +358,7 @@ class ConfigManager:
         # Re-validate after update
         self._validate_config(self.config)
     
-    def create_sample_config(self, output_path: Union[str, Path]):
+    def create_sample_config(self, output_path: str | Path):
         """Create a sample configuration file."""
         sample_config = ErrorHandlingConfig()
         config_dict = self._config_to_dict(sample_config)
@@ -376,7 +377,7 @@ class ConfigManager:
         
         self.logger.info(f"Sample configuration created at {output_path}")
     
-    def _add_config_descriptions(self, config_dict: Dict[str, Any]) -> Dict[str, Any]:
+    def _add_config_descriptions(self, config_dict: dict[str, Any]) -> dict[str, Any]:
         """Add descriptions to configuration for better documentation."""
         # This would add detailed comments and descriptions
         # For simplicity, returning the config as-is
@@ -384,19 +385,19 @@ class ConfigManager:
 
 
 # Factory function
-def create_config_manager(config_path: Optional[Union[str, Path]] = None) -> ConfigManager:
+def create_config_manager(config_path: str | Path | None = None) -> ConfigManager:
     """Create a configured config manager."""
     return ConfigManager(config_path)
 
 
 # Convenience functions
-def load_error_handling_config(config_path: Optional[Union[str, Path]] = None) -> ErrorHandlingConfig:
+def load_error_handling_config(config_path: str | Path | None = None) -> ErrorHandlingConfig:
     """Load error handling configuration."""
     config_manager = ConfigManager(config_path)
     return config_manager.load_config()
 
 
-def create_sample_config(output_path: Union[str, Path]):
+def create_sample_config(output_path: str | Path):
     """Create a sample configuration file."""
     config_manager = ConfigManager()
     config_manager.create_sample_config(output_path)

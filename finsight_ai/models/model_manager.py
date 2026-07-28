@@ -2,10 +2,10 @@
 Model training and management utilities
 """
 
+import glob
 import os
 import pickle
-import glob
-from typing import Dict, Any, Optional
+from typing import Any
 
 
 class ModelManager:
@@ -15,7 +15,7 @@ class ModelManager:
         self.model_path = model_path
         os.makedirs(model_path, exist_ok=True)
 
-    def load_model(self, model_name: str) -> Optional[Any]:
+    def load_model(self, model_name: str) -> Any | None:
         """Load a trained model from disk"""
         path = os.path.join(self.model_path, model_name)
         if not os.path.exists(path):
@@ -42,7 +42,7 @@ class ModelManager:
         except Exception as e:
             raise RuntimeError(f"Failed to save model '{model_name}': {e}")
 
-    def list_models(self) -> Dict[str, Any]:
+    def list_models(self) -> dict[str, Any]:
         """List all available models"""
         models = {}
         for ext in ('*.pkl', '*.pt', '*.pth', '*.h5', '*.joblib'):
@@ -56,7 +56,7 @@ class ModelManager:
                 }
         return models
 
-    def evaluate_model(self, model_name: str, test_data: Any) -> Dict[str, Any]:
+    def evaluate_model(self, model_name: str, test_data: Any) -> dict[str, Any]:
         """Evaluate model performance on test data"""
         model = self.load_model(model_name)
         if model is None:

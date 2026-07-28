@@ -8,19 +8,20 @@ Author: Financial AI System
 Date: 2025-11-06
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-from scipy.optimize import differential_evolution
-import warnings
-from typing import Dict, List, Any, Optional
-from datetime import datetime
 import itertools
 import json
-import os
-from dataclasses import dataclass
-from abc import ABC, abstractmethod
 import logging
+import os
+import warnings
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from scipy.optimize import differential_evolution
 
 # Suppress warnings
 warnings.filterwarnings('ignore')
@@ -58,26 +59,24 @@ class PerformanceMetrics:
     profit_factor: float
     var_95: float
     var_99: float
-    beta: Optional[float] = None
-    alpha: Optional[float] = None
-    information_ratio: Optional[float] = None
+    beta: float | None = None
+    alpha: float | None = None
+    information_ratio: float | None = None
 
 class Strategy(ABC):
     """Abstract base class for trading strategies"""
     
-    def __init__(self, name: str, parameters: Dict[str, Any] = None):
+    def __init__(self, name: str, parameters: dict[str, Any] | None = None):
         self.name = name
         self.parameters = parameters or {}
         
     @abstractmethod
     def generate_signals(self, data: pd.DataFrame) -> pd.Series:
         """Generate trading signals (-1, 0, 1) for short, hold, long"""
-        pass
     
     @abstractmethod
     def get_position_size(self, data: pd.DataFrame, signals: pd.Series, capital: float) -> pd.Series:
         """Calculate position sizes based on signals and available capital"""
-        pass
 
 class SMAStrategy(Strategy):
     """Simple Moving Average Crossover Strategy"""
@@ -142,7 +141,7 @@ class RSIStrategy(Strategy):
 class CustomStrategy(Strategy):
     """Dynamic strategy defined by a list of conditions"""
     
-    def __init__(self, conditions: List[Dict[str, Any]]):
+    def __init__(self, conditions: list[dict[str, Any]]):
         super().__init__("Custom_Strategy", {'conditions': conditions})
         
     def generate_signals(self, data: pd.DataFrame) -> pd.Series:
@@ -236,8 +235,8 @@ class AISignalStrategy(Strategy):
     def __init__(self, symbol: str = "SOLUSDT"):
         super().__init__("AISignal_Strategy", {'symbol': symbol})
         try:
-            from signal_generator import SignalGenerator
             from feature_engineer import FeatureEngineer
+            from signal_generator import SignalGenerator
             self.sg = SignalGenerator()
             self.fe = FeatureEngineer()
         except ImportError:
@@ -284,7 +283,7 @@ class Backtester:
         self.config = config or BacktestConfig()
         self.meta_labeler = meta_labeler
         self.require_walk_forward = require_walk_forward
-        self.walk_forward_result: Optional[Dict[str, Any]] = None
+        self.walk_forward_result: dict[str, Any] | None = None
         self.positions = pd.DataFrame()
         self.portfolio_value = pd.Series()
         self.trades = pd.DataFrame()
@@ -327,7 +326,7 @@ class Backtester:
         else:  # fixed
             return self.config.commission * abs(trades['shares']) * price
     
-    def validate_walk_forward_stability(self) -> Dict[str, Any]:
+    def validate_walk_forward_stability(self) -> dict[str, Any]:
         """Mandatory pre-trade validation: run 30-round walk-forward stability test.
 
         Returns a dict with 'passed', 'reason', and full walk_forward_stability_test
@@ -358,7 +357,7 @@ class Backtester:
                     "reason": f"validation_error: {e}",
                     "mandatory": self.require_walk_forward}
 
-    def run_backtest(self, data: pd.DataFrame, strategy: Strategy) -> Dict[str, Any]:
+    def run_backtest(self, data: pd.DataFrame, strategy: Strategy) -> dict[str, Any]:
         """Run the complete backtest"""
         logger.info(f"Starting backtest for strategy: {strategy.name}")
 
@@ -567,7 +566,7 @@ class Backtester:
     
     def walk_forward_analysis(self, data: pd.DataFrame, strategy: Strategy, 
                             train_months: int = 12, test_months: int = 3,
-                            step_months: int = 1) -> Dict[str, PerformanceMetrics]:
+                            step_months: int = 1) -> dict[str, PerformanceMetrics]:
         """Perform walk-forward analysis"""
         logger.info("Starting walk-forward analysis")
         
@@ -604,7 +603,7 @@ class Backtester:
         return results
     
     def monte_carlo_simulation(self, data: pd.DataFrame, strategy: Strategy, 
-                             num_simulations: int = 1000) -> Dict[str, np.ndarray]:
+                             num_simulations: int = 1000) -> dict[str, np.ndarray]:
         """Perform Monte Carlo simulation"""
         logger.info(f"Starting Monte Carlo simulation with {num_simulations} runs")
         
@@ -626,8 +625,8 @@ class Backtester:
         }
     
     def optimize_parameters(self, data: pd.DataFrame, strategy_class: type,
-                          param_ranges: Dict[str, List], objective: str = 'sharpe_ratio',
-                          method: str = 'grid') -> Dict[str, Any]:
+                          param_ranges: dict[str, list], objective: str = 'sharpe_ratio',
+                          method: str = 'grid') -> dict[str, Any]:
         """Optimize strategy parameters"""
         logger.info(f"Optimizing parameters for {strategy_class.__name__}")
         
@@ -639,7 +638,7 @@ class Backtester:
             raise ValueError(f"Unknown optimization method: {method}")
     
     def _grid_search_optimization(self, data: pd.DataFrame, strategy_class: type,
-                                param_ranges: Dict[str, List], objective: str) -> Dict[str, Any]:
+                                param_ranges: dict[str, list], objective: str) -> dict[str, Any]:
         """Perform grid search optimization"""
         # Generate parameter combinations
         param_names = list(param_ranges.keys())
@@ -674,7 +673,7 @@ class Backtester:
         }
     
     def _differential_evolution_optimization(self, data: pd.DataFrame, strategy_class: type,
-                                           param_ranges: Dict[str, List], objective: str) -> Dict[str, Any]:
+                                           param_ranges: dict[str, list], objective: str) -> dict[str, Any]:
         """Perform differential evolution optimization"""
         # Define bounds for optimization
         bounds = []
@@ -701,7 +700,7 @@ class Backtester:
         # Get best parameters
         best_params = dict(zip(param_names, [int(p) if isinstance(p, float) else p for p in result.x]))
         best_strategy = strategy_class(**best_params)
-        best_result = self.run_backtest(data, best_strategy)
+        self.run_backtest(data, best_strategy)
         
         return {
             'best_parameters': best_params,
@@ -710,7 +709,7 @@ class Backtester:
         }
     
     def stress_test(self, data: pd.DataFrame, strategy: Strategy, 
-                   scenarios: List[Dict[str, float]] = None) -> Dict[str, PerformanceMetrics]:
+                   scenarios: list[dict[str, float]] | None = None) -> dict[str, PerformanceMetrics]:
         """Perform stress testing with different market scenarios"""
         if scenarios is None:
             scenarios = [
@@ -753,7 +752,7 @@ class ReportGenerator:
         os.makedirs(f"{output_dir}/charts", exist_ok=True)
     
     def generate_report(self, backtester: Backtester, strategy_name: str,
-                      additional_data: Dict[str, Any] = None) -> str:
+                      additional_data: dict[str, Any] | None = None) -> str:
         """Generate comprehensive backtest report"""
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
         report_name = f"backtest_report_{strategy_name}_{timestamp}"
@@ -776,7 +775,7 @@ class ReportGenerator:
         return report_path
     
     def _create_html_report(self, backtester: Backtester, strategy_name: str, 
-                          additional_data: Dict[str, Any] = None) -> str:
+                          additional_data: dict[str, Any] | None = None) -> str:
         """Create HTML report with charts and metrics"""
         metrics = backtester.performance_metrics
         

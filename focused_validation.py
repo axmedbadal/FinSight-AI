@@ -15,24 +15,21 @@ Date: 2025-11-06
 """
 
 import asyncio
-import sys
-import os
-import time
 import json
 import logging
-import traceback
+import os
 import random
-import hashlib
-from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Any
+import sys
+import time
+import traceback
 from dataclasses import dataclass
-import concurrent.futures
+from datetime import datetime
+from typing import Any
+
+import aiohttp
 
 # Third-party imports
 import pandas as pd
-import numpy as np
-import aiohttp
 
 # Add workspace to path
 sys.path.insert(0, '/workspace')
@@ -67,7 +64,7 @@ class FocusedValidationSuite:
     """Focused validation suite for rapid testing."""
     
     def __init__(self):
-        self.results: List[TestResult] = []
+        self.results: list[TestResult] = []
         self.config = self._load_config()
         
     def _load_config(self):
@@ -78,7 +75,7 @@ class FocusedValidationSuite:
             'concurrent_requests': 3
         }
     
-    async def run_all_tests(self) -> Dict[str, Any]:
+    async def run_all_tests(self) -> dict[str, Any]:
         """Run all validation tests."""
         logger.info("=" * 60)
         logger.info("FOCUSED API INTEGRATION AND ERROR HANDLING VALIDATION")
@@ -98,7 +95,7 @@ class FocusedValidationSuite:
             duration = time.time() - start_time
             summary = self._generate_summary(duration)
             
-            logger.info(f"=" * 60)
+            logger.info("=" * 60)
             logger.info(f"VALIDATION COMPLETED IN {duration:.2f} SECONDS")
             logger.info(f"Results: {summary}")
             logger.info("=" * 60)
@@ -106,7 +103,7 @@ class FocusedValidationSuite:
             return summary
             
         except Exception as e:
-            logger.error(f"Validation failed: {str(e)}")
+            logger.error(f"Validation failed: {e!s}")
             return {"error": str(e)}
     
     async def _test_api_integrations(self):
@@ -306,12 +303,11 @@ class FocusedValidationSuite:
         """Test timeout handling."""
         start_time = time.time()
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    'https://httpbin.org/delay/3',
-                    timeout=aiohttp.ClientTimeout(total=1.0)
-                ) as response:
-                    pass
+            async with aiohttp.ClientSession() as session, session.get(
+                'https://httpbin.org/delay/3',
+                timeout=aiohttp.ClientTimeout(total=1.0)
+            ):
+                pass
                     
             duration = time.time() - start_time
             self.results.append(TestResult(
@@ -335,12 +331,11 @@ class FocusedValidationSuite:
         """Test network failure handling."""
         start_time = time.time()
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    'https://invalid-endpoint-12345.com',
-                    timeout=aiohttp.ClientTimeout(total=2.0)
-                ) as response:
-                    pass
+            async with aiohttp.ClientSession() as session, session.get(
+                'https://invalid-endpoint-12345.com',
+                timeout=aiohttp.ClientTimeout(total=2.0)
+            ):
+                pass
                     
             duration = time.time() - start_time
             self.results.append(TestResult(
@@ -734,7 +729,7 @@ class FocusedValidationSuite:
             
             valid_count = 0
             for key, expected in test_keys:
-                is_valid, message = validate_key(key)
+                is_valid, _message = validate_key(key)
                 if is_valid == expected:
                     valid_count += 1
             
@@ -883,7 +878,7 @@ class FocusedValidationSuite:
                 "Component Communication", "FAIL", duration, str(e)
             ))
     
-    def _generate_summary(self, total_duration: float) -> Dict[str, Any]:
+    def _generate_summary(self, total_duration: float) -> dict[str, Any]:
         """Generate test summary."""
         total_tests = len(self.results)
         passed_tests = len([r for r in self.results if r.status == 'PASS'])
@@ -934,7 +929,7 @@ class FocusedValidationSuite:
         
         return summary
     
-    def _generate_recommendations(self) -> List[str]:
+    def _generate_recommendations(self) -> list[str]:
         """Generate recommendations based on results."""
         recommendations = []
         
@@ -1026,7 +1021,7 @@ async def main():
         return 0 if summary_data['failed'] == 0 else 1
         
     except Exception as e:
-        logger.error(f"Validation suite failed: {str(e)}")
+        logger.error(f"Validation suite failed: {e!s}")
         logger.error(traceback.format_exc())
         return 1
 

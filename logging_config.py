@@ -9,14 +9,12 @@ This module provides comprehensive logging setup with:
 - Timestamps and source information
 """
 
+import json
 import logging
 import logging.handlers
-import os
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Optional, Any
-import json
 
 
 class StructuredFormatter(logging.Formatter):
@@ -86,12 +84,12 @@ class ComponentLogger:
         self.log_dir.mkdir(exist_ok=True)
         
         # Main loggers dictionary
-        self.loggers: Dict[str, logging.Logger] = {}
+        self.loggers: dict[str, logging.Logger] = {}
         
         # Specific loggers
-        self.error_logger: Optional[logging.Logger] = None
-        self.performance_logger: Optional[logging.Logger] = None
-        self.signal_logger: Optional[logging.Logger] = None
+        self.error_logger: logging.Logger | None = None
+        self.performance_logger: logging.Logger | None = None
+        self.signal_logger: logging.Logger | None = None
         
         # Setup loggers
         self._setup_main_loggers()
@@ -211,7 +209,7 @@ class ComponentLogger:
         """Get a logger for a specific component"""
         return self.loggers.get(component, logging.getLogger(component))
     
-    def log_error(self, message: str, exception: Optional[Exception] = None, component: str = 'main') -> None:
+    def log_error(self, message: str, exception: Exception | None = None, component: str = 'main') -> None:
         """Log an error message"""
         extra = {'component': component, 'event_type': 'error'}
         if self.error_logger:
@@ -231,7 +229,7 @@ class ComponentLogger:
         if self.performance_logger:
             self.performance_logger.info(message, extra=extra)
     
-    def log_signal(self, signal_id: str, signal_type: str, data: Dict, component: str = 'main') -> None:
+    def log_signal(self, signal_id: str, signal_type: str, data: dict, component: str = 'main') -> None:
         """Log signal information"""
         extra = {
             'component': component,
@@ -263,7 +261,7 @@ class ComponentLogger:
 
 
 # Global logging instance
-_logging_instance: Optional[ComponentLogger] = None
+_logging_instance: ComponentLogger | None = None
 
 
 def setup_logging(log_dir: str = "logs") -> ComponentLogger:
@@ -302,7 +300,7 @@ def get_logger(component: str) -> logging.Logger:
     return _logging_instance.get_logger(component)
 
 
-def log_error(message: str, exception: Optional[Exception] = None, component: str = 'main') -> None:
+def log_error(message: str, exception: Exception | None = None, component: str = 'main') -> None:
     """Log an error message"""
     global _logging_instance
     
@@ -322,7 +320,7 @@ def log_performance(operation: str, duration: float, component: str = 'main') ->
     _logging_instance.log_performance(operation, duration, component)
 
 
-def log_signal(signal_id: str, signal_type: str, data: Dict, component: str = 'main') -> None:
+def log_signal(signal_id: str, signal_type: str, data: dict, component: str = 'main') -> None:
     """Log signal information"""
     global _logging_instance
     
@@ -343,4 +341,5 @@ def close_logging() -> None:
 
 # Cleanup on exit
 import atexit
+
 atexit.register(close_logging)

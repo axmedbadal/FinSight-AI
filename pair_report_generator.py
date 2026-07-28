@@ -8,9 +8,9 @@ multi-symbol backtest results. Outputs JSON and optional HTML.
 import json
 import logging
 import os
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -85,7 +85,7 @@ class AggregatedMetrics:
     worst_pair: str
 
 
-def aggregate_pair_metrics(pair_list: List[PairMetrics]) -> AggregatedMetrics:
+def aggregate_pair_metrics(pair_list: list[PairMetrics]) -> AggregatedMetrics:
     if not pair_list:
         return AggregatedMetrics(0.0, 0.0, 0.0, 0.0, "", "")
     total_return_mean = float(np.mean([p.total_return for p in pair_list]))
@@ -105,15 +105,15 @@ def aggregate_pair_metrics(pair_list: List[PairMetrics]) -> AggregatedMetrics:
 
 
 def generate_pair_report(
-    backtest_results: Dict[str, Dict[str, Any]],
+    backtest_results: dict[str, dict[str, Any]],
     output_dir: str = "output/reports",
-    report_name: Optional[str] = None,
+    report_name: str | None = None,
 ) -> str:
     os.makedirs(output_dir, exist_ok=True)
     report_name = report_name or f"pair_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 
-    pair_list: List[PairMetrics] = []
-    raw_results: Dict[str, Any] = {}
+    pair_list: list[PairMetrics] = []
+    raw_results: dict[str, Any] = {}
 
     for symbol, result in backtest_results.items():
         perf_metrics = result.get("performance_metrics")
@@ -151,7 +151,7 @@ def generate_pair_report(
     return json_path
 
 
-def _write_html_report(path: str, report: Dict[str, Any]) -> None:
+def _write_html_report(path: str, report: dict[str, Any]) -> None:
     pair_rows = ""
     for p in report.get("pairs", []):
         pair_rows += f"""

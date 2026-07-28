@@ -15,29 +15,26 @@ Date: 2025-11-06
 """
 
 import asyncio
-import sys
-import os
-import time
-import json
-import sqlite3
-import logging
-import traceback
-import psutil
-import random
 import hashlib
-import threading
-from datetime import datetime, timedelta
+import json
+import logging
+import os
+import random
+import sqlite3
+import sys
+import time
+import aiofiles
+import traceback
+from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Any, Callable
-from dataclasses import dataclass, asdict
-from contextlib import asynccontextmanager
-import concurrent.futures
+from typing import Any
 
 # Third-party imports
 import aiohttp
-import pandas as pd
 import numpy as np
-from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
+import pandas as pd
+import psutil
 
 # Add workspace to path
 sys.path.insert(0, '.')
@@ -57,13 +54,19 @@ logger = logging.getLogger('validation_suite')
 
 # Import system components
 from data_collector import DataCollector
-from error_handling.recovery.api_recovery import APIErrorHandler, RateLimitManager, QuotaManager, CircuitBreakerStats
-from error_handling import GlobalExceptionHandler, get_global_handler, handle_exceptions, ExceptionHandlingContext
+from error_handling import (
+    ExceptionHandlingContext,
+    get_global_handler,
+    handle_exceptions,
+)
+from error_handling.recovery.api_recovery import (
+    APIErrorHandler,
+)
 from logging_config import get_logger
 
 # Import news analyzer components with fallback
 try:
-    from news_analyzer import NewsAnalyzer, NewsAPIClient, FinvizScraper, DataProcessor
+    from news_analyzer import DataProcessor, FinvizScraper, NewsAnalyzer, NewsAPIClient
 except ImportError as e:
     logger.warning(f"Could not import news analyzer components: {e}")
     # Create dummy classes for testing
@@ -122,11 +125,11 @@ class ValidationResult:
     category: str
     status: str  # PASS, FAIL, WARNING, SKIP
     duration: float
-    details: Dict[str, Any]
-    errors: List[str]
+    details: dict[str, Any]
+    errors: list[str]
     timestamp: datetime
     
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data['timestamp'] = self.timestamp.isoformat()
         return data
@@ -143,15 +146,15 @@ class PerformanceMetrics:
     cpu_usage_percent: float
     concurrent_requests: int
     
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 class ValidationSuite:
     """Comprehensive validation suite for API integrations and error handling."""
     
     def __init__(self):
-        self.results: List[ValidationResult] = []
-        self.performance_metrics: List[PerformanceMetrics] = []
+        self.results: list[ValidationResult] = []
+        self.performance_metrics: list[PerformanceMetrics] = []
         self.error_handler = get_global_handler()
         self.api_error_handler = APIErrorHandler()
         self.data_collector = None
@@ -168,7 +171,7 @@ class ValidationSuite:
         
         logger.info("Validation Suite initialized")
     
-    def _load_test_config(self) -> Dict[str, Any]:
+    def _load_test_config(self) -> dict[str, Any]:
         """Load configuration for testing."""
         return {
             'test_timeout': 30.0,
@@ -185,7 +188,7 @@ class ValidationSuite:
             }
         }
     
-    async def run_full_validation(self) -> Dict[str, Any]:
+    async def run_full_validation(self) -> dict[str, Any]:
         """Run the complete validation suite."""
         logger.info("=" * 80)
         logger.info("STARTING COMPREHENSIVE API INTEGRATION AND ERROR HANDLING VALIDATION")
@@ -212,7 +215,7 @@ class ValidationSuite:
             await self._save_validation_results()
             
             duration = time.time() - start_time
-            logger.info(f"=" * 80)
+            logger.info("=" * 80)
             logger.info(f"VALIDATION COMPLETED IN {duration:.2f} SECONDS")
             logger.info(f"TOTAL TESTS: {len(self.results)}")
             logger.info(f"PASSED: {len([r for r in self.results if r.status == 'PASS'])}")
@@ -224,7 +227,7 @@ class ValidationSuite:
             return report
             
         except Exception as e:
-            logger.error(f"Validation suite failed: {str(e)}")
+            logger.error(f"Validation suite failed: {e!s}")
             logger.error(traceback.format_exc())
             return {"error": str(e), "traceback": traceback.format_exc()}
     
@@ -275,7 +278,7 @@ class ValidationSuite:
             logger.info("Components initialized successfully")
             
         except Exception as e:
-            logger.error(f"Failed to initialize components: {str(e)}")
+            logger.error(f"Failed to initialize components: {e!s}")
             raise
     
     async def _run_api_integration_tests(self):
@@ -341,7 +344,7 @@ class ValidationSuite:
             status = "PASS" if not errors else "FAIL"
             
         except Exception as e:
-            errors.append(f"Exception in Binance API test: {str(e)}")
+            errors.append(f"Exception in Binance API test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -393,7 +396,7 @@ class ValidationSuite:
             status = "PASS" if not errors else "FAIL"
             
         except Exception as e:
-            errors.append(f"Exception in Yahoo Finance API test: {str(e)}")
+            errors.append(f"Exception in Yahoo Finance API test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -436,7 +439,7 @@ class ValidationSuite:
             status = "PASS" if not errors else "FAIL"
             
         except Exception as e:
-            errors.append(f"Exception in Alpha Vantage API test: {str(e)}")
+            errors.append(f"Exception in Alpha Vantage API test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -483,7 +486,7 @@ class ValidationSuite:
                 status = "PASS" if not errors else "FAIL"
                 
         except Exception as e:
-            errors.append(f"Exception in NewsAPI test: {str(e)}")
+            errors.append(f"Exception in NewsAPI test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -520,7 +523,7 @@ class ValidationSuite:
             status = "PASS" if not errors else "FAIL"
             
         except Exception as e:
-            errors.append(f"Exception in Finviz scraping test: {str(e)}")
+            errors.append(f"Exception in Finviz scraping test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -569,7 +572,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in rate limiting test: {str(e)}")
+            errors.append(f"Exception in rate limiting test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -613,7 +616,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in quota management test: {str(e)}")
+            errors.append(f"Exception in quota management test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -656,7 +659,7 @@ class ValidationSuite:
             # Test with invalid URL
             async with aiohttp.ClientSession() as session:
                 try:
-                    async with session.get('https://invalid-api-endpoint-12345.com', timeout=aiohttp.ClientTimeout(total=5)) as response:
+                    async with session.get('https://invalid-api-endpoint-12345.com', timeout=aiohttp.ClientTimeout(total=5)):
                         pass
                 except Exception as e:
                     logger.info(f"✓ Invalid endpoint properly handled: {type(e).__name__}")
@@ -664,7 +667,7 @@ class ValidationSuite:
             # Test with connection refused
             try:
                 async with aiohttp.ClientSession() as session:
-                    async with session.get('http://localhost:99999', timeout=aiohttp.ClientTimeout(total=5)) as response:
+                    async with session.get('http://localhost:99999', timeout=aiohttp.ClientTimeout(total=5)):
                         pass
             except Exception as e:
                 logger.info(f"✓ Connection refused properly handled: {type(e).__name__}")
@@ -672,7 +675,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in network failure test: {str(e)}")
+            errors.append(f"Exception in network failure test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -703,7 +706,7 @@ class ValidationSuite:
                     async with session.get(
                         'https://httpbin.org/delay/10', 
                         timeout=aiohttp.ClientTimeout(total=2)
-                    ) as response:
+                    ):
                         pass
             except asyncio.TimeoutError:
                 logger.info("✓ Timeout properly caught and handled")
@@ -727,7 +730,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in timeout test: {str(e)}")
+            errors.append(f"Exception in timeout test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -773,7 +776,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in quota exhaustion test: {str(e)}")
+            errors.append(f"Exception in quota exhaustion test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -829,7 +832,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in data corruption test: {str(e)}")
+            errors.append(f"Exception in data corruption test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -899,7 +902,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in resource exhaustion test: {str(e)}")
+            errors.append(f"Exception in resource exhaustion test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -947,7 +950,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in circuit breaker test: {str(e)}")
+            errors.append(f"Exception in circuit breaker test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -993,7 +996,7 @@ class ValidationSuite:
                 result = test_retry_with_decorator()
                 logger.info(f"✓ Retry strategy successful: {result}")
             except Exception as e:
-                errors.append(f"Retry strategy failed: {str(e)}")
+                errors.append(f"Retry strategy failed: {e!s}")
             
             # Test exception handling context
             with ExceptionHandlingContext("test_context"):
@@ -1006,7 +1009,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in recovery strategy test: {str(e)}")
+            errors.append(f"Exception in recovery strategy test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -1079,7 +1082,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in data validation test: {str(e)}")
+            errors.append(f"Exception in data validation test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -1142,7 +1145,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in missing data test: {str(e)}")
+            errors.append(f"Exception in missing data test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -1211,7 +1214,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in data cleaning test: {str(e)}")
+            errors.append(f"Exception in data cleaning test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -1286,7 +1289,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in feature engineering test: {str(e)}")
+            errors.append(f"Exception in feature engineering test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -1332,7 +1335,7 @@ class ValidationSuite:
             except ImportError:
                 logger.warning("⚠ SentimentModel not available, skipping")
             except Exception as e:
-                logger.warning(f"⚠ Sentiment model test skipped: {str(e)}")
+                logger.warning(f"⚠ Sentiment model test skipped: {e!s}")
             
             # Test with invalid inputs
             invalid_inputs = [
@@ -1347,7 +1350,7 @@ class ValidationSuite:
             for i, invalid_input in enumerate(invalid_inputs):
                 try:
                     # This should handle invalid inputs gracefully
-                    result = processor.calculate_sentiment(str(invalid_input)) if invalid_input is not None else 0
+                    result = sentiment_processor.calculate_sentiment(str(invalid_input)) if invalid_input is not None else 0
                     logger.info(f"✓ Invalid input {i+1} handled gracefully")
                 except Exception as e:
                     logger.warning(f"⚠ Invalid input {i+1} caused exception: {type(e).__name__}")
@@ -1355,7 +1358,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in model input validation test: {str(e)}")
+            errors.append(f"Exception in model input validation test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -1437,7 +1440,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in concurrent operations test: {str(e)}")
+            errors.append(f"Exception in concurrent operations test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -1510,7 +1513,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in memory usage test: {str(e)}")
+            errors.append(f"Exception in memory usage test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -1580,7 +1583,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in CPU utilization test: {str(e)}")
+            errors.append(f"Exception in CPU utilization test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -1668,7 +1671,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in I/O efficiency test: {str(e)}")
+            errors.append(f"Exception in I/O efficiency test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -1739,7 +1742,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in background job test: {str(e)}")
+            errors.append(f"Exception in background job test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -1837,7 +1840,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in API key handling test: {str(e)}")
+            errors.append(f"Exception in API key handling test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -1921,7 +1924,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in data sanitization test: {str(e)}")
+            errors.append(f"Exception in data sanitization test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -1958,7 +1961,7 @@ class ValidationSuite:
                         else:
                             errors.append(f"HTTPS request failed with status {response.status}")
                 except Exception as e:
-                    errors.append(f"HTTPS communication failed: {str(e)}")
+                    errors.append(f"HTTPS communication failed: {e!s}")
                 
                 try:
                     # Test HTTP endpoint (should still work for public APIs)
@@ -1968,7 +1971,7 @@ class ValidationSuite:
                         else:
                             logger.warning("⚠ HTTP request failed (may be expected)")
                 except Exception as e:
-                    logger.warning(f"⚠ HTTP communication failed: {str(e)}")
+                    logger.warning(f"⚠ HTTP communication failed: {e!s}")
             
             # Test SSL certificate verification
             try:
@@ -1980,7 +1983,7 @@ class ValidationSuite:
                         else:
                             errors.append(f"SSL verification failed with status {response.status}")
             except Exception as e:
-                errors.append(f"SSL certificate verification failed: {str(e)}")
+                errors.append(f"SSL certificate verification failed: {e!s}")
             
             # Test timeout handling for security
             try:
@@ -1998,7 +2001,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in secure communication test: {str(e)}")
+            errors.append(f"Exception in secure communication test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -2099,7 +2102,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in file permissions test: {str(e)}")
+            errors.append(f"Exception in file permissions test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -2184,7 +2187,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in environment security test: {str(e)}")
+            errors.append(f"Exception in environment security test: {e!s}")
             status = "FAIL"
         
         finally:
@@ -2318,7 +2321,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in complete pipeline test: {str(e)}")
+            errors.append(f"Exception in complete pipeline test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -2425,7 +2428,7 @@ class ValidationSuite:
                 logger.info(f"✓ News analysis: {len(processed_articles)} articles processed in {analysis_duration:.2f}s")
                 
             except Exception as e:
-                errors.append(f"News analysis workflow failed: {str(e)}")
+                errors.append(f"News analysis workflow failed: {e!s}")
             
             # Test Scenario 3: Error recovery workflow
             logger.info("Scenario 3: Error recovery workflow...")
@@ -2503,7 +2506,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in end-to-end workflow test: {str(e)}")
+            errors.append(f"Exception in end-to-end workflow test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -2576,7 +2579,7 @@ class ValidationSuite:
                 rate_manager = self.api_error_handler.rate_limit_manager
                 
                 # Simulate API call with rate limiting
-                can_make_request = rate_manager.check_rate_limit('test_api')
+                rate_manager.check_rate_limit('test_api')
                 rate_manager.record_request('test_api')
                 
                 logger.info("✓ Rate limit manager integration working")
@@ -2585,13 +2588,13 @@ class ValidationSuite:
                 quota_manager = self.api_error_handler.quota_manager
                 
                 quota_manager.register_quota('test_api', 10, 'daily')
-                can_proceed = quota_manager.check_quota('test_api', 1)
+                quota_manager.check_quota('test_api', 1)
                 quota_manager.record_usage('test_api', 1)
                 
                 logger.info("✓ Quota manager integration working")
                 
             except Exception as e:
-                errors.append(f"API error handler integration failed: {str(e)}")
+                errors.append(f"API error handler integration failed: {e!s}")
             
             # Test logging integration
             logger.info("Testing logging integration...")
@@ -2604,7 +2607,7 @@ class ValidationSuite:
                 logger.info("✓ Logging integration working")
                 
             except Exception as e:
-                errors.append(f"Logging integration failed: {str(e)}")
+                errors.append(f"Logging integration failed: {e!s}")
             
             # Test configuration management
             logger.info("Testing configuration management...")
@@ -2626,12 +2629,12 @@ class ValidationSuite:
                     errors.append("Configuration management failed")
                 
             except Exception as e:
-                errors.append(f"Configuration management failed: {str(e)}")
+                errors.append(f"Configuration management failed: {e!s}")
             
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in cross-component communication test: {str(e)}")
+            errors.append(f"Exception in cross-component communication test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -2687,7 +2690,7 @@ class ValidationSuite:
                     errors.append("File persistence: data mismatch")
                 
             except Exception as e:
-                errors.append(f"File persistence failed: {str(e)}")
+                errors.append(f"File persistence failed: {e!s}")
             
             finally:
                 test_file.unlink(missing_ok=True)
@@ -2721,7 +2724,7 @@ class ValidationSuite:
                     errors.append("CSV persistence: data mismatch")
                 
             except Exception as e:
-                errors.append(f"CSV persistence failed: {str(e)}")
+                errors.append(f"CSV persistence failed: {e!s}")
             
             finally:
                 csv_file.unlink(missing_ok=True)
@@ -2767,7 +2770,7 @@ class ValidationSuite:
                         errors.append("Database persistence: data mismatch")
                 
             except Exception as e:
-                errors.append(f"Database persistence failed: {str(e)}")
+                errors.append(f"Database persistence failed: {e!s}")
             
             finally:
                 db_file.unlink(missing_ok=True)
@@ -2796,7 +2799,7 @@ class ValidationSuite:
                     errors.append("Data integrity verification failed")
                 
             except Exception as e:
-                errors.append(f"Data integrity test failed: {str(e)}")
+                errors.append(f"Data integrity test failed: {e!s}")
             
             finally:
                 integrity_file.unlink(missing_ok=True)
@@ -2804,7 +2807,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in data persistence test: {str(e)}")
+            errors.append(f"Exception in data persistence test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -2957,7 +2960,7 @@ class ValidationSuite:
             status = "PASS"
             
         except Exception as e:
-            errors.append(f"Exception in real-time operations test: {str(e)}")
+            errors.append(f"Exception in real-time operations test: {e!s}")
             status = "FAIL"
         
         duration = time.time() - start_time
@@ -2985,7 +2988,7 @@ class ValidationSuite:
             data_points.append(data_point)
         return data_points
     
-    def _generate_validation_report(self) -> Dict[str, Any]:
+    def _generate_validation_report(self) -> dict[str, Any]:
         """Generate comprehensive validation report."""
         
         # Calculate summary statistics
@@ -3080,7 +3083,7 @@ class ValidationSuite:
         
         return report
     
-    def _generate_recommendations(self) -> List[str]:
+    def _generate_recommendations(self) -> list[str]:
         """Generate recommendations based on test results."""
         recommendations = []
         
@@ -3190,8 +3193,7 @@ class ValidationSuite:
                 
                 if result.errors:
                     f.write("Errors:\n")
-                    for error in result.errors:
-                        f.write(f"  - {error}\n")
+                    f.writelines(f"  - {error}\n" for error in result.errors)
                 
                 f.write("\n" + "-" * 40 + "\n\n")
         
@@ -3239,7 +3241,7 @@ async def main():
         return 0 if summary['failed'] == 0 else 1
         
     except Exception as e:
-        logger.error(f"Validation suite failed: {str(e)}")
+        logger.error(f"Validation suite failed: {e!s}")
         logger.error(traceback.format_exc())
         return 1
 

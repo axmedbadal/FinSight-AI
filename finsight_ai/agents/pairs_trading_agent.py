@@ -1,25 +1,26 @@
 import glob
 import logging
-import numpy as np
 import os
-import pandas as pd
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Any
 
-from .base_agent import TradingAgent, AgentSignal, AgentSignalType
+import numpy as np
+import pandas as pd
+
+from .base_agent import AgentSignal, AgentSignalType, TradingAgent
 
 logger = logging.getLogger(__name__)
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data", "raw")
 
-PAIR_MAP: Dict[str, List[str]] = {
+PAIR_MAP: dict[str, list[str]] = {
     "SOLUSDT": ["ADAUSDT"],
     "DOTUSDT": ["ADAUSDT", "SOLUSDT"],
     "XLMUSDT": ["XRPUSDT"],
 }
 
-COINT_PVAL_HISTORY: Dict[str, List[Tuple[datetime, float]]] = {}
-PAIR_DISABLED_UNTIL: Dict[str, datetime] = {}
+COINT_PVAL_HISTORY: dict[str, list[tuple[datetime, float]]] = {}
+PAIR_DISABLED_UNTIL: dict[str, datetime] = {}
 
 try:
     from statsmodels.tsa.stattools import adfuller
@@ -29,7 +30,7 @@ except ImportError:
     _HAS_STATSMODELS = False
 
 
-def _load_latest_csv(symbol: str, timeframe: str = "1h") -> Optional[pd.DataFrame]:
+def _load_latest_csv(symbol: str, timeframe: str = "1h") -> pd.DataFrame | None:
     if not os.path.isdir(DATA_DIR):
         return None
     candidates = glob.glob(os.path.join(DATA_DIR, f"*{symbol}*{timeframe}*.csv"))
@@ -69,7 +70,7 @@ def _ols_beta(y: np.ndarray, x: np.ndarray) -> float:
     return num / denom if denom != 0 else 0.0
 
 
-def adf_test(series: np.ndarray, critical_pval: float = 0.05) -> Tuple[bool, float]:
+def adf_test(series: np.ndarray, critical_pval: float = 0.05) -> tuple[bool, float]:
     if not _HAS_STATSMODELS or len(series) < 10:
         return True, 0.0
     try:
@@ -85,7 +86,7 @@ def engle_granger_test(
     y: np.ndarray,
     x: np.ndarray,
     critical_pval: float = 0.05,
-) -> Tuple[bool, float, float]:
+) -> tuple[bool, float, float]:
     beta = _ols_beta(y, x)
     residuals = y - beta * x
     is_stationary, pvalue = adf_test(residuals, critical_pval)
@@ -100,7 +101,7 @@ class KalmanSpread:
         self.theta = np.array([0.0, 1.0], dtype=np.float64)
         self.P = np.eye(2, dtype=np.float64) * 10.0
 
-    def update(self, y: float, x: float) -> Tuple[float, float]:
+    def update(self, y: float, x: float) -> tuple[float, float]:
         Q = np.array([[self.wt_alpha, 0.0], [0.0, self.wt_beta]], dtype=np.float64)
         H = np.array([1.0, x], dtype=np.float64)
 
@@ -127,7 +128,7 @@ def compute_pair_signal(
     coint_pval_threshold: float = 0.05,
     coint_period_days: int = 30,
     disable_break_days: int = 7,
-) -> Tuple[str, float, Dict[str, Any]]:
+) -> tuple[str, float, dict[str, Any]]:
     primary_close = _ensure_tz_aware(primary_close)
     paired_close = _ensure_tz_aware(paired_close)
     common = primary_close.dropna().align(paired_close.dropna(), join="inner")
@@ -141,13 +142,13 @@ def compute_pair_signal(
     is_coint = True
     coint_pval = 0.0
     if _HAS_STATSMODELS:
-        is_coint, coint_pval, static_beta = engle_granger_test(
+        is_coint, coint_pval, _static_beta = engle_granger_test(
             log_p[-window:], log_q[-window:], critical_pval=coint_pval_threshold,
         )
         if not is_coint:
-            static_beta = _ols_beta(log_p[-window:], log_q[-window:])
+            _ols_beta(log_p[-window:], log_q[-window:])
     else:
-        static_beta = _ols_beta(log_p[-window:], log_q[-window:])
+        _ols_beta(log_p[-window:], log_q[-window:])
 
     kf = KalmanSpread()
     kalman_betas = []
@@ -177,12 +178,10 @@ def compute_pair_signal(
         COINT_PVAL_HISTORY[pair_key] = [(t, p) for t, p in COINT_PVAL_HISTORY[pair_key] if t >= cutoff]
         recent_pvals = [p for _, p in COINT_PVAL_HISTORY[pair_key][-coint_period_days:]]
         rolling_coint_check = sum(1 for p in recent_pvals if p < coint_pval_threshold) >= max(len(recent_pvals) * 0.8, 1)
-        lowest_coint_pval = min(recent_pvals) if recent_pvals else 1.0
+        min(recent_pvals) if recent_pvals else 1.0
     else:
         rolling_coint_check = is_coint
-        lowest_coint_pval = coint_pval
 
-    coint_break_days = 0
     if pair_key and pair_key in PAIR_DISABLED_UNTIL:
         if now < PAIR_DISABLED_UNTIL[pair_key]:
             logger.debug("Pair %s disabled until %s (cointegration broken)", pair_key, PAIR_DISABLED_UNTIL[pair_key])
@@ -225,8 +224,8 @@ def compute_pair_signal(
 class PairsTradingAgent(TradingAgent):
     def __init__(
         self,
-        config: Optional[Dict] = None,
-        pair_map: Optional[Dict[str, List[str]]] = None,
+        config: dict | None = None,
+        pair_map: dict[str, list[str]] | None = None,
     ):
         super().__init__(name="PairsTradingExpert", config=config)
         self.pair_map = pair_map or PAIR_MAP
@@ -238,7 +237,7 @@ class PairsTradingAgent(TradingAgent):
         self.coint_period_days = 30
         self.disable_break_days = 7
 
-    def get_pairs(self, symbol: str) -> List[str]:
+    def get_pairs(self, symbol: str) -> list[str]:
         return self.pair_map.get(symbol, [])
 
     def generate_signal(
@@ -297,7 +296,7 @@ class PairsTradingAgent(TradingAgent):
         best_signal = AgentSignalType.NEUTRAL
         best_conf = 0.0
         best_rationale = ""
-        best_meta: Dict[str, Any] = {"pairs_checked": []}
+        best_meta: dict[str, Any] = {"pairs_checked": []}
 
         for paired_symbol in pairs:
             paired_df = _load_latest_csv(paired_symbol, self.timeframe)

@@ -1,10 +1,12 @@
 """
 Simple script to view FinSight AI results without Unicode issues
 """
-import pandas as pd
 import os
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+
 
 def view_collected_data():
     """View the most recently collected data"""
@@ -17,7 +19,7 @@ def view_collected_data():
     csv_files = sorted(data_dir.glob("*.csv"), key=os.path.getmtime, reverse=True)
     
     print(f"\nTotal CSV files found: {len(csv_files)}")
-    print(f"\nMost recent data files (last 10):")
+    print("\nMost recent data files (last 10):")
     print("-" * 60)
     
     for i, file in enumerate(csv_files[:10], 1):

@@ -7,13 +7,12 @@ a clean, easy-to-read report containing actionable trading insights.
 """
 
 import asyncio
-import pandas as pd
 from datetime import datetime
-import json
 
 from data_collector import DataCollector
 from feature_engineer import FeatureEngineer
 from signal_generator import SignalGenerator
+
 
 async def generate_insights_for_symbols(symbols, timeframes):
     print("=" * 70)
@@ -27,7 +26,7 @@ async def generate_insights_for_symbols(symbols, timeframes):
     sg = SignalGenerator()
 
     for symbol in symbols:
-        print(f"\n" + "*" * 40)
+        print("\n" + "*" * 40)
         print(f"Analyzing {symbol}")
         print("*" * 40)
         
@@ -54,7 +53,7 @@ async def generate_insights_for_symbols(symbols, timeframes):
                 continue
 
             # 3. Use SignalGenerator to get scores
-            tech_score, tech_details = sg._calculate_technical_score(features)
+            tech_score, _tech_details = sg._calculate_technical_score(features)
             ml_score = sg._calculate_ml_score(features)
             market_regime = sg._detect_market_regime(features)
             

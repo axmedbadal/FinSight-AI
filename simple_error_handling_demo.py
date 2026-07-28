@@ -4,14 +4,15 @@ Simplified demonstration of the error handling and recovery system.
 Focuses on core functionality with working imports.
 """
 
+import logging
+import random
 import sys
 import time
-import random
-import logging
-import pandas as pd
+from datetime import datetime
+from typing import Any
+
 import numpy as np
-from typing import Any, Dict, List
-from datetime import datetime, timedelta
+import pandas as pd
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')
@@ -22,11 +23,10 @@ sys.path.append('/workspace')
 
 # Test core imports
 try:
+    from error_handling import handle_exceptions
     from error_handling.exceptions import (
-        FinSightError, AgentError, APIError, DataError, ModelError
+        AgentError,
     )
-    from error_handling import handle_exceptions, ExceptionHandlingContext
-    from error_handling.monitoring import AlertSeverity, MonitoringEventType
     CORE_IMPORTS_WORK = True
     logger.info("✓ Core imports successful")
 except Exception as e:
@@ -43,7 +43,7 @@ class MockAgent:
         self.status = "healthy"
         self.request_count = 0
         
-    def process_request(self, data: Any) -> Dict[str, Any]:
+    def process_request(self, data: Any) -> dict[str, Any]:
         """Process a request (may fail randomly)."""
         self.request_count += 1
         
@@ -236,8 +236,8 @@ def demonstrate_persistence():
         
         # Load state back
         with open(state_file, 'r') as f:
-            loaded_state = json.load(f)
-        print(f"  ✓ State loaded successfully")
+            json.load(f)
+        print("  ✓ State loaded successfully")
         
     except Exception as e:
         print(f"  ✗ State persistence failed: {e}")
@@ -317,13 +317,13 @@ def main():
         print("✓ Performance monitoring and analytics")
         
         # Show system capabilities summary
-        print(f"\nSystem Capabilities:")
+        print("\nSystem Capabilities:")
         print(f"• Core imports: {'✓ Working' if CORE_IMPORTS_WORK else '✗ Issues detected'}")
-        print(f"• Exception handling: ✓ Implemented")
-        print(f"• Recovery mechanisms: ✓ Available")
-        print(f"• Monitoring: ✓ Active")
-        print(f"• Alerting: ✓ Configured")
-        print(f"• Persistence: ✓ Functional")
+        print("• Exception handling: ✓ Implemented")
+        print("• Recovery mechanisms: ✓ Available")
+        print("• Monitoring: ✓ Active")
+        print("• Alerting: ✓ Configured")
+        print("• Persistence: ✓ Functional")
         
     except Exception as e:
         print(f"\nDemonstration failed with error: {e}")

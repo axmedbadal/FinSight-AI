@@ -55,6 +55,11 @@ try:
     # Phase 5: Council of Experts
     from finsight_ai.agents.trend_agent import TrendAgent
     from finsight_ai.agents.volatility_agent import VolatilityAgent
+    from finsight_ai.agents.seasonality_agent import SeasonalityAgent
+    from finsight_ai.agents.pairs_trading_agent import PairsTradingAgent
+    from finsight_ai.agents.prediction_agent import PredictionAgent
+    from finsight_ai.agents.recommendation_agent import RecommendationAgent
+    from finsight_ai.agents.analysis_agent import AnalysisAgent
     from ml_trainer import ModelCalibrator
     from news_analyzer import NewsAnalyzer
     from regime_detector import MarketRegime, RegimeDetector
@@ -263,7 +268,12 @@ class SignalGenerator:
             self.agents = [
                 TrendAgent(config=self.config),
                 MeanReversionAgent(config=self.config),
-                VolatilityAgent(config=self.config)
+                VolatilityAgent(config=self.config),
+                SeasonalityAgent(config=self.config),
+                PairsTradingAgent(config=self.config),
+                PredictionAgent(config=self.config),
+                RecommendationAgent(config=self.config),
+                AnalysisAgent(config=self.config),
             ]
             self.consensus_manager = ConsensusManager(self.agents, config=self.config)
             

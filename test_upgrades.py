@@ -7,23 +7,25 @@ This script tests:
 3. Adaptive slippage calculation and enforcement in PaperTradingEngine.
 """
 
+import json
 import os
+import shutil
+import sqlite3
 import sys
 import tempfile
-import sqlite3
-import shutil
 import threading
 import unittest
-import numpy as np
-import json
 from pathlib import Path
+
+import numpy as np
 
 # Add project root to path just in case
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from monitoring_system.monitoring_manager import DatabaseManager, DatabaseWriterQueue
 from ml_trainer import ModelCalibrator
 from monitoring_system.execution_engine import PaperTradingEngine
+from monitoring_system.monitoring_manager import DatabaseManager, DatabaseWriterQueue
+
 
 class TestFinSightUpgrades(unittest.TestCase):
     def setUp(self):
@@ -217,7 +219,7 @@ class TestFinSightUpgrades(unittest.TestCase):
         cursor.execute("SELECT price, slippage_applied, realized_pnl FROM paper_trades WHERE symbol = 'BTCUSDT' AND trade_type = 'SELL'")
         sell_row = cursor.fetchone()
         self.assertIsNotNone(sell_row)
-        actual_exit_price, actual_exit_slippage, actual_realized_pnl = sell_row
+        actual_exit_price, actual_exit_slippage, _actual_realized_pnl = sell_row
         
         self.assertAlmostEqual(actual_exit_slippage, expected_exit_slippage_pct, places=6)
         self.assertAlmostEqual(actual_exit_price, expected_closed_price, places=4)
@@ -243,7 +245,9 @@ class TestFinSightUpgrades(unittest.TestCase):
         
         import asyncio
         import hashlib
+
         import pandas as pd
+
         from data_collector import DataCollector
         from optimized_data_collector import OptimizedDataCollector
         

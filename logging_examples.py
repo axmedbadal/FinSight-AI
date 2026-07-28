@@ -9,15 +9,16 @@ This file demonstrates how to use the logging system in real applications:
 - Custom log levels
 """
 
-import time
 import random
+import time
+
 from logging_config import (
-    setup_logging,
+    close_logging,
     get_logger,
     log_error,
     log_performance,
     log_signal,
-    close_logging
+    setup_logging,
 )
 
 
@@ -27,7 +28,7 @@ def example_web_application():
     print("-" * 40)
     
     # Initialize logging
-    logging_system = setup_logging("logs")
+    setup_logging("logs")
     
     # Get component loggers
     app_logger = get_logger('main')
@@ -187,7 +188,7 @@ def example_realtime_system():
     print("-" * 40)
     
     logger = get_logger('main')
-    perf_logger = get_logger('performance')
+    get_logger('performance')
     
     # Simulate system metrics collection
     for i in range(5):
@@ -290,7 +291,7 @@ def example_error_handling():
             
         except Exception as e:
             log_error(f"Operation {operation_name} failed", exception=e, component='main')
-            logger.error(f"Operation {operation_name} failed: {str(e)}")
+            logger.error(f"Operation {operation_name} failed: {e!s}")
             return False
     
     # Test successful operations

@@ -14,7 +14,7 @@ import math
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -25,11 +25,11 @@ ENTROPY_MAX = math.log(3)  # log(3) when BUY/SELL/NEUTRAL equally distributed
 @dataclass
 class DiversitySnapshot:
     timestamp: str
-    direction_counts: Dict[str, int]
+    direction_counts: dict[str, int]
     agreement_pct: float
     entropy: float
     herding: bool
-    committee_internal_agreement: Dict[str, float]
+    committee_internal_agreement: dict[str, float]
     agents_voting: int
     majority_direction: str
 
@@ -58,7 +58,7 @@ class EnsembleDiversityTracker:
         self.committee_collapse_threshold = committee_collapse_threshold
 
         self._state = DiversityState()
-        self._committee_config: Dict[str, List[str]] = {
+        self._committee_config: dict[str, list[str]] = {
             "TECHNICAL": ["MomentumAgent", "MeanReversionAgent", "VolBreakoutAgent",
                           "ScalperAgent", "PatternRecogAgent", "SeasonalityAgent"],
             "EXECUTION": ["SmartRouterAgent", "MarketMakerAgent", "TWAPAgent", "VWAPAgent"],
@@ -68,14 +68,14 @@ class EnsembleDiversityTracker:
 
     def record(
         self,
-        agent_signals: Dict[str, Dict[str, Any]],
-        committee_map: Optional[Dict[str, str]] = None,
+        agent_signals: dict[str, dict[str, Any]],
+        committee_map: dict[str, str] | None = None,
     ) -> DiversitySnapshot:
         """Record a round of agent signals and compute diversity metrics."""
         counts = {"BUY": 0, "SELL": 0, "NEUTRAL": 0}
         agents_voted = 0
 
-        for agent_name, sig in agent_signals.items():
+        for sig in agent_signals.values():
             direction = sig.get("direction", "NEUTRAL")
             gate_passed = sig.get("gate_passed", True)
             if gate_passed:
@@ -118,7 +118,7 @@ class EnsembleDiversityTracker:
 
         return snapshot
 
-    def get_summary(self) -> Dict[str, Any]:
+    def get_summary(self) -> dict[str, Any]:
         """Return a summary of diversity metrics."""
         if not self._state.history:
             return {
@@ -155,7 +155,7 @@ class EnsembleDiversityTracker:
             ],
         }
 
-    def _shannon_entropy(self, counts: List[int]) -> float:
+    def _shannon_entropy(self, counts: list[int]) -> float:
         total = sum(counts)
         if total == 0:
             return 0.0
@@ -168,9 +168,9 @@ class EnsembleDiversityTracker:
 
     def _committee_internal_agreement(
         self,
-        agent_signals: Dict[str, Dict[str, Any]],
-        committee_map: Optional[Dict[str, str]] = None,
-    ) -> Dict[str, float]:
+        agent_signals: dict[str, dict[str, Any]],
+        committee_map: dict[str, str] | None = None,
+    ) -> dict[str, float]:
         result = {}
         cmap = committee_map or self._committee_config
         for committee, agents in cmap.items():
