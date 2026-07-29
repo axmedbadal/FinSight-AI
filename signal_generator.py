@@ -1077,8 +1077,8 @@ class SignalGenerator:
         # Save signals to storage
         self._save_signals(final_signals, timestamp)
 
-        # Execute paper trades for actionable signals
-        self._execute_paper_trades(active_signals)
+        # Paper trades are executed by the caller (main.py monitor loop or monitoring_api.py)
+        # self._execute_paper_trades(active_signals)
 
         return final_signals
     

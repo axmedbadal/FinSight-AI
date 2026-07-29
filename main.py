@@ -718,10 +718,21 @@ class SystemOrchestrator:
                     except Exception as e:
                         self.logger.warning(f"Sentiment refresh failed (continuing): {e}")
                 
-                # Periodically run signal generation to populate council state for the dashboard
+                # Periodically run signal generation + paper trade execution
                 if cycle_count % 5 == 0 and self.signal_generator is not None:
-                    loop = asyncio.get_event_loop()
-                    loop.run_in_executor(None, self.signal_generator.generate_signals, self.config.symbols)
+                    try:
+                        from signal_generator import SignalType
+                        loop = asyncio.get_event_loop()
+                        signals = await loop.run_in_executor(
+                            None, self.signal_generator.generate_signals, self.config.symbols
+                        )
+                        if signals:
+                            active = [s for s in signals if s.signal_type in (SignalType.BUY, SignalType.SELL, SignalType.STRONG_BUY, SignalType.STRONG_SELL)]
+                            self.logger.info(f"Generated {len(signals)} signals ({len(active)} actionable)")
+                            if active:
+                                await self._execute_monitor_trades(active)
+                    except Exception as e:
+                        self.logger.error(f"Signal generation failed: {e}")
                 
                 await asyncio.sleep(self.config.monitoring_interval)
                 
@@ -856,11 +867,65 @@ class SystemOrchestrator:
                 }
             
             return None
-            
+
         except Exception as e:
             self.logger.error(f"Error executing paper trade: {e}")
             return None
-    
+
+    async def _execute_monitor_trades(self, signals):
+        """Execute paper trades from monitor-mode signal generation."""
+        try:
+            from pathlib import Path
+            db_path = str(Path(self.config.data_dir) / 'monitoring.db')
+            import sys as _sys
+            _sys.path.insert(0, str(Path(__file__).resolve().parent / 'monitoring_system'))
+            from execution_engine import PaperTradingEngine
+
+            engine = PaperTradingEngine(db_path, portfolio_value=100000.0)
+            active_positions = engine.get_active_positions()
+            held_symbols = {p['symbol'] for p in active_positions}
+
+            trades_logged = 0
+            for sig in signals:
+                symbol = sig.symbol
+                if symbol in held_symbols:
+                    continue
+
+                price = 100.0
+                try:
+                    data_dir = Path(self.config.data_dir) / 'raw'
+                    raw_files = list(data_dir.glob(f"*{symbol}_*.csv"))
+                    if raw_files:
+                        import pandas as pd
+                        latest = max(raw_files, key=lambda p: p.stat().st_mtime)
+                        df = pd.read_csv(latest)
+                        if 'close' in df.columns and len(df) > 0:
+                            price = float(df['close'].iloc[-1])
+                except Exception:
+                    pass
+
+                if price <= 0:
+                    continue
+
+                quantity = 0.02 * engine.portfolio_value / price
+                signal_type = sig.signal_type.value if hasattr(sig.signal_type, 'value') else str(sig.signal_type)
+                confidence = float(sig.confidence) if hasattr(sig, 'confidence') else 0.5
+
+                ok = engine.execute_signal(
+                    symbol=symbol, signal_type=signal_type, price=price,
+                    quantity=quantity, confidence=confidence,
+                    signal_strength=getattr(sig, 'signal_strength', 0.0),
+                )
+                if ok:
+                    trades_logged += 1
+                    self.logger.info(f"Monitor trade: {signal_type} {symbol} @ {price:.4f} qty={quantity:.2f}")
+
+            if trades_logged:
+                engine.record_equity_snapshot()
+                self.logger.info(f"Executed {trades_logged} monitor trades, equity snapshot recorded")
+        except Exception as e:
+            self.logger.error(f"Monitor trade execution error: {e}")
+
     async def _execute_trade_simulation(self, symbol, signals, risk_check):
         """Execute a simulated trade"""
         try:
