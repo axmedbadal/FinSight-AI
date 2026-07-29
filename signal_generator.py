@@ -1145,8 +1145,23 @@ class SignalGenerator:
             
             if consensus_type == AgentSignalType.NEUTRAL:
                 self.logger.debug(f"Council reached NEUTRAL consensus for {symbol}")
-                self._log_rejected_signal(symbol, 'NEUTRAL', 0.0, 'Council reached NEUTRAL consensus')
-                return None
+                signal_type = SignalType.HOLD
+                signal_strength = SignalStrength.WEAK
+                neutral_signal = TradingSignal(
+                    symbol=symbol, signal_type=signal_type,
+                    signal_strength=signal_strength, confidence=0.0,
+                    timestamp=timestamp, timeframe=signal_timeframe,
+                    metadata={
+                        'market_regime': regime_val,
+                        'consensus_metrics': {
+                            'agreement': agreement,
+                            'votes': {str(k): v for k, v in consensus_results['votes'].items()}
+                        },
+                        'agent_confidence': {a.agent_name: {'signal': a.signal_type.name, 'confidence': a.confidence} for a in agent_signals},
+                    },
+                    rationale="Council reached NEUTRAL consensus"
+                )
+                return neutral_signal
 
             # Trace agent votes for dashboard diagnostics
             vote_summary = ', '.join(
