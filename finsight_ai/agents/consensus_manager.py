@@ -121,9 +121,9 @@ class ConsensusManager:
         
         # Determine consensus type
         consensus_type = AgentSignalType.NEUTRAL
-        if normalized_score > 0.2 and agent_votes[AgentSignalType.BUY] > agent_votes[AgentSignalType.SELL]:
+        if normalized_score > 0.15 and agent_votes[AgentSignalType.BUY] > agent_votes[AgentSignalType.SELL]:
             consensus_type = AgentSignalType.BUY
-        elif normalized_score < -0.2 and agent_votes[AgentSignalType.SELL] > agent_votes[AgentSignalType.BUY]:
+        elif normalized_score < -0.15 and agent_votes[AgentSignalType.SELL] > agent_votes[AgentSignalType.BUY]:
             consensus_type = AgentSignalType.SELL
 
         self.logger.info(

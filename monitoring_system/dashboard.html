@@ -748,7 +748,8 @@ function loadSignals() {
       return;
     }
     var total = raw.length;
-    var filtered = _showAllSignals ? raw : raw.filter(function(s){ return (s.confidence||0) >= 0.75; });
+    var useHighConfFilter = _showAllSignals; // when false (default), don't filter — show everything
+    var filtered = useHighConfFilter ? raw.filter(function(s){ return (s.confidence||0) >= 0.75; }) : raw;
     // Group by (symbol, rounded-minute) to deduplicate same-symbol same-minute signals
     function _minKey(s) {
       try { var d = new Date(s.timestamp); if (!isNaN(d)) return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()+' '+d.getHours()+':'+d.getMinutes(); } catch(e) {}
@@ -779,7 +780,7 @@ function loadSignals() {
     html += '<button class="pill tw-btn' + (_signalTimeWindow === 86400 ? ' active' : '') + '" data-tw="86400" onclick="setSignalWindow(86400,\'24h\')" style="font-size:0.65rem;padding:1px 8px">24h</button>';
     html += '<button class="pill tw-btn' + (_signalTimeWindow === 0 ? ' active' : '') + '" data-tw="0" onclick="setSignalWindow(0,\'All\')" style="font-size:0.65rem;padding:1px 8px">All</button>';
     html += '</div>';
-    html += '<button class="pill" onclick="toggleShowAllSignals()" style="font-size:0.7rem;padding:2px 10px">' + (_showAllSignals ? 'High Confidence Only (≥75%)' : 'Show All Signals') + '</button>';
+    html += '<button class="pill" onclick="toggleShowAllSignals()" style="font-size:0.7rem;padding:2px 10px">' + (_showAllSignals ? 'Show All Signals' : 'High Confidence Only (≥75%)') + '</button>';
     html += '</div>';
     html += '<table class="data-table"><thead><tr><th>Time</th><th>TF</th><th>Symbol</th><th>Dir</th><th>Conf</th><th></th></tr></thead><tbody>';
     display.forEach(function(s){
