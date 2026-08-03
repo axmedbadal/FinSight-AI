@@ -96,7 +96,7 @@ class MTFConfig(BaseModel):
     required: bool = True
     min_agreement: int = Field(default=2, ge=1)
     rules: dict[str, MTFAlignmentRule] = Field(default_factory=lambda: {
-        "5m": MTFAlignmentRule(confirm_tfs=["15m", "1h"], min_agreement=2),
+        "5m": MTFAlignmentRule(confirm_tfs=["15m", "1h", "4h"], min_agreement=3),
         "15m": MTFAlignmentRule(confirm_tfs=["1h", "4h"], min_agreement=2),
         "1h": MTFAlignmentRule(confirm_tfs=["4h", "1d"], min_agreement=2),
         "4h": MTFAlignmentRule(confirm_tfs=["1d"], min_agreement=1),

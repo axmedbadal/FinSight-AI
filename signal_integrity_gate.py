@@ -32,7 +32,7 @@ class Regime(str, Enum):
 # ──────────────────────────────────────────────
 
 MTF_RULES: dict[str, dict[str, Any]] = {
-    "5m":  {"confirm_tfs": ["15m", "1h"], "min_agreement": 2},
+    "5m":  {"confirm_tfs": ["15m", "1h", "4h"], "min_agreement": 3},
     "15m": {"confirm_tfs": ["1h", "4h"],  "min_agreement": 2},
     "1h":  {"confirm_tfs": ["4h", "1d"],  "min_agreement": 2},
     "4h":  {"confirm_tfs": ["1d"],        "min_agreement": 1},

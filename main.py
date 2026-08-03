@@ -370,6 +370,8 @@ class SystemOrchestrator:
         features_dir.mkdir(parents=True, exist_ok=True)
 
         signal_tf = getattr(self.config, 'signal_timeframe', '5m')
+        # Timeframes needed for MTF confirmation of a signal_tf signal
+        self._mtf_confirm_tfs = ["15m", "1h", "4h"]
         raw_files = list(raw_dir.glob(f"*{symbol}_{signal_tf}_*.csv"))
         if not raw_files:
             raw_files = list(raw_dir.glob(f"*{symbol}_*.csv"))
@@ -381,7 +383,7 @@ class SystemOrchestrator:
             try:
                 await self.data_collector.collect_symbol_data(
                     symbol=symbol,
-                    timeframes=[signal_tf],
+                    timeframes=[signal_tf, *self._mtf_confirm_tfs],
                     days=self.config.max_history_days
                 )
             except Exception as e:
@@ -887,6 +889,41 @@ class SystemOrchestrator:
             self.logger.error(f"Error executing paper trade: {e}")
             return None
 
+    def _compute_tf_directions(self, symbol: str) -> dict[str, str]:
+        """Compute per-timeframe trend direction from the latest raw CSV for each TF.
+
+        Direction is derived from a fast SMA vs slow SMA comparison. Missing or
+        unreadable TF data is reported as "none" (fails MTF alignment fail-safe).
+        """
+        import pandas as pd
+        data_dir = Path(self.config.data_dir) / 'raw'
+        signal_tf = getattr(self.config, 'signal_timeframe', '5m')
+        tfs = [signal_tf, *getattr(self, '_mtf_confirm_tfs', ["15m", "1h", "4h"])]
+        directions: dict[str, str] = {}
+        for tf in tfs:
+            files = list(data_dir.glob(f"*{symbol}_{tf}_*.csv"))
+            if not files:
+                directions[tf] = "none"
+                continue
+            latest = max(files, key=lambda p: p.stat().st_mtime)
+            try:
+                df = pd.read_csv(latest)
+                closes = df['close'].dropna()
+                if len(closes) < 11:
+                    directions[tf] = "flat"
+                    continue
+                fast = closes.tail(10).mean()
+                slow = closes.tail(30).mean() if len(closes) >= 30 else closes.mean()
+                if fast > slow * 1.001:
+                    directions[tf] = "up"
+                elif fast < slow * 0.999:
+                    directions[tf] = "down"
+                else:
+                    directions[tf] = "flat"
+            except Exception:
+                directions[tf] = "none"
+        return directions
+
     async def _execute_monitor_trades(self, signals):
         """Execute paper trades from monitor-mode signal generation."""
         try:
@@ -933,6 +970,23 @@ class SystemOrchestrator:
                         f"Skipping {signal_type} {symbol}: confidence {confidence:.2f} < min_confidence {min_conf}"
                     )
                     continue
+
+                # Multi-timeframe alignment gate: 5m signal must align with 15m, 1h and 4h
+                if getattr(self.config, 'mtf_alignment_required', True):
+                    try:
+                        from signal_integrity_gate import MTFAlignmentCheck
+                        tf_directions = self._compute_tf_directions(symbol)
+                        signal_tf = getattr(self.config, 'signal_timeframe', '5m')
+                        mtf_result = MTFAlignmentCheck().check(signal_tf, tf_directions)
+                        if not mtf_result.passed:
+                            self.logger.info(
+                                f"Skipping {signal_type} {symbol}: MTF gate {mtf_result.reason}"
+                            )
+                            continue
+                    except Exception as e:
+                        self.logger.warning(
+                            f"MTF gate error for {symbol}, proceeding without MTF check: {e}"
+                        )
 
                 ok = engine.execute_signal(
                     symbol=symbol, signal_type=signal_type, price=price,
