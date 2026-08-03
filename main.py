@@ -109,6 +109,10 @@ class SystemConfig:
     default_timeframe: str = "15m"
     mtf_alignment_required: bool = True
     mtf_min_agreement: int = 2
+    # Live OHLCV timeframe the council/signal generator scans (e.g. "5m")
+    signal_timeframe: str = "5m"
+    # Minimum consensus confidence required before a paper trade is executed (0.0-1.0)
+    min_confidence: float = 0.5
     
     # Data collection settings
     data_sources: list[str] = None
@@ -365,7 +369,8 @@ class SystemOrchestrator:
         raw_dir.mkdir(parents=True, exist_ok=True)
         features_dir.mkdir(parents=True, exist_ok=True)
 
-        raw_files = list(raw_dir.glob(f"*{symbol}_1h_*.csv"))
+        signal_tf = getattr(self.config, 'signal_timeframe', '5m')
+        raw_files = list(raw_dir.glob(f"*{symbol}_{signal_tf}_*.csv"))
         if not raw_files:
             raw_files = list(raw_dir.glob(f"*{symbol}_*.csv"))
 
@@ -376,12 +381,12 @@ class SystemOrchestrator:
             try:
                 await self.data_collector.collect_symbol_data(
                     symbol=symbol,
-                    timeframes=["1h"],
+                    timeframes=[signal_tf],
                     days=self.config.max_history_days
                 )
             except Exception as e:
                 self.logger.error(f"Error seeding historical raw data for {symbol}: {e}")
-            raw_files = list(raw_dir.glob(f"*{symbol}_1h_*.csv"))
+            raw_files = list(raw_dir.glob(f"*{symbol}_{signal_tf}_*.csv"))
             if not raw_files:
                 raw_files = list(raw_dir.glob(f"*{symbol}_*.csv"))
 
@@ -405,23 +410,33 @@ class SystemOrchestrator:
                     'open': opens, 'high': highs, 'low': lows,
                     'close': closes, 'volume': volumes
                 })
-                fname = f"{symbol}_1h_{datetime.now().strftime('%Y%m%d_%H%M%S')}_synthetic.csv"
+                fname = f"{symbol}_{signal_tf}_{datetime.now().strftime('%Y%m%d_%H%M%S')}_synthetic.csv"
                 out = raw_dir / fname
                 df.to_csv(out, index=False)
                 raw_files = [out]
             except Exception as e:
                 self.logger.error(f"Synthetic seed failed for {symbol}: {e}")
 
-        # Seed features if missing
-        if raw_files and not feature_files:
-            self.logger.info(f"No features file found for {symbol}. Pre-calculating features...")
-            try:
-                latest_raw_file = max(raw_files, key=lambda p: p.stat().st_mtime)
-                data_raw = pd.read_csv(latest_raw_file)
-                if self.feature_engineer is not None and not data_raw.empty:
-                    self.feature_engineer.process_dataset(data_raw, symbol=symbol, save_features=True)
-            except Exception as e:
-                self.logger.error(f"Error seeding features for {symbol}: {e}")
+        # Seed features if missing or stale (older than the newest raw file)
+        if raw_files:
+            latest_raw_file = max(raw_files, key=lambda p: p.stat().st_mtime)
+            stale_features = False
+            if feature_files:
+                latest_feature = max(feature_files, key=lambda p: p.stat().st_mtime)
+                stale_features = latest_feature.stat().st_mtime < latest_raw_file.stat().st_mtime
+            if not feature_files or stale_features:
+                if stale_features:
+                    self.logger.info(
+                        f"Features stale for {symbol} (raw data newer). Rebuilding features on {signal_tf}..."
+                    )
+                else:
+                    self.logger.info(f"No features file found for {symbol}. Pre-calculating features...")
+                try:
+                    data_raw = pd.read_csv(latest_raw_file)
+                    if self.feature_engineer is not None and not data_raw.empty:
+                        self.feature_engineer.process_dataset(data_raw, symbol=symbol, save_features=True)
+                except Exception as e:
+                    self.logger.error(f"Error seeding features for {symbol}: {e}")
 
     async def collect_data(self):
         """Data collection operation"""
@@ -910,6 +925,14 @@ class SystemOrchestrator:
                 quantity = 0.02 * engine.portfolio_value / price
                 signal_type = sig.signal_type.value if hasattr(sig.signal_type, 'value') else str(sig.signal_type)
                 confidence = float(sig.confidence) if hasattr(sig, 'confidence') else 0.5
+
+                # High-confidence gate: only execute trades above the configured threshold
+                min_conf = float(getattr(self.config, 'min_confidence', 0.5))
+                if confidence < min_conf:
+                    self.logger.info(
+                        f"Skipping {signal_type} {symbol}: confidence {confidence:.2f} < min_confidence {min_conf}"
+                    )
+                    continue
 
                 ok = engine.execute_signal(
                     symbol=symbol, signal_type=signal_type, price=price,
@@ -1423,8 +1446,8 @@ Examples:
     parser.add_argument(
         '--timeframes',
         nargs='+',
-        default=['1h', '4h', '1d'],
-        help='Timeframes to use (default: 1h 4h 1d)'
+        default=['5m', '15m', '1h', '4h', '1d'],
+        help='Timeframes to use (default: 5m 15m 1h 4h 1d)'
     )
     
     # Trading parameters
