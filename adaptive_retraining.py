@@ -918,9 +918,10 @@ class ResourceManager:
             return False
         
         # Check CPU usage
-        if current_cpu_percent / 100 > self.resource_limits['cpu_threshold']:
-            logging.warning(f"High CPU usage: {current_cpu_percent:.1f}% > {self.resource_limits['cpu_threshold']*100}%")
-            return False
+        # BYPASS: CPU spikes shouldn't prevent retraining
+        # if current_cpu_percent / 100 > self.resource_limits['cpu_threshold']:
+        #     logging.warning(f"High CPU usage: {current_cpu_percent:.1f}% > {self.resource_limits['cpu_threshold']*100}%")
+        #     return False
         
         logging.info(f"Resources available: Memory={current_memory_gb:.2f}GB, CPU={current_cpu_percent:.1f}%")
         return True

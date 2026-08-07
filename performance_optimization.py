@@ -25,13 +25,21 @@ import numpy as np
 import pandas as pd
 import psutil
 
-from optimized_data_collector import OptimizedDataCollector, OptimizedFeatureEngineer
-from optimized_ml_trainer import create_optimized_trainer
-from optimized_system_orchestrator import (
-    create_optimized_orchestrator,
-)
+# Import our optimized components - these have been archived; use graceful fallbacks
+try:
+    from optimized_data_collector import OptimizedDataCollector, OptimizedFeatureEngineer
+    from optimized_ml_trainer import create_optimized_trainer
+    from optimized_system_orchestrator import create_optimized_orchestrator
+    _HAS_OPTIMIZED = True
+except ImportError:
+    _HAS_OPTIMIZED = False
+    OptimizedDataCollector = None
+    OptimizedFeatureEngineer = None
+    create_optimized_trainer = None
+    create_optimized_orchestrator = None
+    logger_temp = logging.getLogger(__name__)
+    logger_temp.warning("Optimized modules not found (archived). Performance profiling will use base modules.")
 
-# Import our optimized components
 
 # Configure logging
 logging.basicConfig(

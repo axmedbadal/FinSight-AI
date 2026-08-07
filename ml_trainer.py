@@ -34,6 +34,9 @@ from torch.utils.data import DataLoader, TensorDataset
 # Suppress warnings for cleaner output
 warnings.filterwarnings('ignore')
 
+# Limit PyTorch CPU threads to prevent 100% CPU usage
+torch.set_num_threads(2)
+
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)

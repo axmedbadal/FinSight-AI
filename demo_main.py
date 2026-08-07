@@ -49,7 +49,7 @@ def test_main_help():
     print("Testing help command...")
     subprocess.run([sys.executable, 'main.py', '--help'], 
                           capture_output=True, text=True)
-    print("✓ Help command works")
+    print("[OK] Help command works")
     return True
 
 def test_main_modes():
@@ -69,9 +69,9 @@ def test_main_modes():
         ], capture_output=True, text=True, timeout=30)
         
         if result.returncode in [0, 1]:  # 0 = success, 1 = expected error due to missing modules
-            print(f"✓ {mode} mode initialization works")
+            print(f"[OK] {mode} mode initialization works")
         else:
-            print(f"✗ {mode} mode failed: {result.stderr}")
+            print(f"[FAIL] {mode} mode failed: {result.stderr}")
 
 def main():
     """Main demo function"""

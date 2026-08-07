@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 class MonitoringSystemLauncher:
     """Main launcher for the comprehensive monitoring system"""
     
-    def __init__(self, config_path: str = "./monitoring_system/config.json"):
+    def __init__(self, config_path: str = "./config.json"):
         self.config_path = config_path
         self.config = self.load_config()
         self.monitoring_system = None

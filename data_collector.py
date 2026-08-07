@@ -1815,6 +1815,19 @@ class DataCollector:
                         filepath = self.save_data(data, filename, 'crypto')
                         if filepath:
                             saved_files.append(str(filepath))
+                    else:
+                        logger.warning(f"Binance fetch failed for {symbol}. Falling back to Yahoo Finance.")
+                        yahoo_symbol = f"{symbol.replace('USDT', '')}-USD"
+                        period_map = {30: '1mo', 90: '3mo', 180: '6mo', 365: '1y', 730: '2y'}
+                        period = period_map.get(days, '1y')
+                        data = await self.fetch_yahoo_history(yahoo_symbol, period=period, interval=interval)
+                        if data is not None and len(data) > 0:
+                            filename = f"{symbol}_{binance_interval}_yahoo_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+                            filepath = self.save_data(data, filename, 'crypto')
+                            if filepath:
+                                saved_files.append(str(filepath))
+                        else:
+                            logger.error(f"Yahoo fallback also failed for {symbol}")
             else:
                 # Collect stock data — try multiple timeframes, fall back to local CSV on failure
                 period_map = {
@@ -1864,6 +1877,11 @@ class DataCollector:
                     # Also get recent klines
                     data = await self.fetch_binance_klines(symbol, '1h', limit=1)
                     return data
+                else:
+                    logger.warning(f"Binance ticker failed for {symbol}. Falling back to Yahoo quote.")
+                    yahoo_symbol = f"{symbol.replace('USDT', '')}-USD"
+                    quotes = await self.fetch_yahoo_quote([yahoo_symbol])
+                    return quotes
             else:
                 # Get latest quote
                 quotes = await self.fetch_yahoo_quote([symbol])

@@ -249,7 +249,10 @@ class TestFinSightUpgrades(unittest.TestCase):
         import pandas as pd
 
         from data_collector import DataCollector
-        from optimized_data_collector import OptimizedDataCollector
+        try:
+            from optimized_data_collector import OptimizedDataCollector
+        except ImportError:
+            OptimizedDataCollector = None  # Archived — not needed for this test
         
         # 1. Test when Yahoo Finance is completely disabled
         collector = DataCollector(enable_yahoo_finance=False)

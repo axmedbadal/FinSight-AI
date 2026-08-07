@@ -84,10 +84,20 @@ warnings.filterwarnings('ignore')
 # Configure logging
 from logging_config import get_logger
 
-# Import optimized system components
-from optimized_system_orchestrator import OptimizedSystemOrchestrator, create_optimized_orchestrator
-from optimized_data_collector import OptimizedDataCollector, OptimizedFeatureEngineer
-from optimized_ml_trainer import OptimizedTrainer, create_optimized_trainer
+# Import optimized system components — graceful fallback since they've been archived
+try:
+    from optimized_system_orchestrator import OptimizedSystemOrchestrator, create_optimized_orchestrator
+    from optimized_data_collector import OptimizedDataCollector, OptimizedFeatureEngineer
+    from optimized_ml_trainer import OptimizedTrainer, create_optimized_trainer
+    _HAS_OPTIMIZED = True
+except ImportError:
+    _HAS_OPTIMIZED = False
+    OptimizedSystemOrchestrator = None
+    create_optimized_orchestrator = None
+    OptimizedDataCollector = None
+    OptimizedFeatureEngineer = None
+    OptimizedTrainer = None
+    create_optimized_trainer = None
 from performance_profiler import PerformanceOptimizer
 
 

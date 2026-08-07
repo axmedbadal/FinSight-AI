@@ -200,6 +200,7 @@ class XGBoostBaseLearner:
             n_estimators=self.n_estimators,
             max_depth=self.max_depth,
             learning_rate=self.learning_rate,
+            n_jobs=2,
             subsample=0.8,
             colsample_bytree=0.8,
             verbosity=0,

@@ -106,7 +106,7 @@ TIMESCALEDB_SCHEMA = {
         CREATE TABLE IF NOT EXISTS paper_positions (
             id SERIAL PRIMARY KEY,
             symbol VARCHAR(50) NOT NULL,
-            side VARCHAR(20),
+            position_type VARCHAR(20),
             quantity DOUBLE PRECISION,
             entry_price DOUBLE PRECISION,
             current_price DOUBLE PRECISION,

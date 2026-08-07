@@ -1,0 +1,37 @@
+{
+  "operation_mode": "analyze",
+  "symbols": [
+    "BTCUSDT",
+    "ETHUSDT"
+  ],
+  "timeframes": [
+    "1h",
+    "4h"
+  ],
+  "data_sources": [
+    "binance",
+    "yahoo"
+  ],
+  "collection_interval": 60,
+  "max_history_days": 30,
+  "model_type": "lstm",
+  "sequence_length": 60,
+  "prediction_horizon": 24,
+  "initial_capital": 50000.0,
+  "max_position_size": 0.1,
+  "stop_loss": 0.02,
+  "take_profit": 0.06,
+  "max_drawdown": 0.15,
+  "monitoring_interval": 30,
+  "max_workers": 2,
+  "data_dir": "./data",
+  "logs_dir": "./logs",
+  "models_dir": "./models",
+  "output_dir": "./output",
+  "alert_thresholds": {
+    "max_drawdown": 0.1,
+    "min_sharpe_ratio": 1.0,
+    "max_volatility": 0.25,
+    "min_trades_per_day": 5
+  }
+}
