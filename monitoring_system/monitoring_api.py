@@ -1215,7 +1215,7 @@ def handle_settings():
     try:
         import json
         import os
-        config_path = os.path.join(os.path.dirname(__file__), 'config.json')
+        config_path = str(_PROJECT_ROOT / 'config.json')
         
         if request.method == 'GET':
             if os.path.exists(config_path):
@@ -1646,7 +1646,7 @@ def get_signal_metrics():
 @app.route('/api/monitoring/config', methods=['GET', 'POST'])
 def manage_monitoring_config():
     """Get or update monitoring configuration"""
-    config_file = str(_HERE / 'config.json')
+    config_file = str(_PROJECT_ROOT / 'config.json')
     
     if request.method == 'GET':
         try:

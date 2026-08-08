@@ -917,11 +917,11 @@ class ResourceManager:
             logging.warning(f"Insufficient memory: {current_memory_gb:.2f}GB > {self.resource_limits['memory_gb']}GB")
             return False
         
-        # Check CPU usage
-        # BYPASS: CPU spikes shouldn't prevent retraining
-        # if current_cpu_percent / 100 > self.resource_limits['cpu_threshold']:
-        #     logging.warning(f"High CPU usage: {current_cpu_percent:.1f}% > {self.resource_limits['cpu_threshold']*100}%")
-        #     return False
+        # Check CPU usage — only block on genuine overload, not transient spikes
+        cpu_hard_cap = min(max(self.resource_limits['cpu_threshold'], 0.9), 1.0)
+        if current_cpu_percent / 100 > cpu_hard_cap:
+            logging.warning(f"High CPU usage: {current_cpu_percent:.1f}% > {cpu_hard_cap*100}%")
+            return False
         
         logging.info(f"Resources available: Memory={current_memory_gb:.2f}GB, CPU={current_cpu_percent:.1f}%")
         return True
