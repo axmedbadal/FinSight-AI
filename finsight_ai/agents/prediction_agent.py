@@ -124,6 +124,16 @@ class PredictionAgent(TradingAgent):
         conf = prediction["confidence"]
         momentum = prediction.get("momentum_annualized", 0)
 
+        # Incorporate the trained ensemble ML score when it is meaningful.
+        # The ensemble output (trained LSTM/XGBoost/TabNet) is a stronger signal
+        # than the simple moving-average heuristic, so it overrides the heuristic
+        # when the model is confident enough to take a directional view.
+        if ml_score is not None and abs(ml_score) >= 0.2:
+            trend = "uptrend" if ml_score > 0 else "downtrend"
+            conf = min(abs(ml_score), 0.95)
+            strength = max(abs(ml_score), 0.3)
+            momentum = ml_score
+
         if trend == "uptrend" and conf > 0.3:
             signal_type = AgentSignalType.BUY
             confidence = min(conf * strength * 1.2, 0.9)

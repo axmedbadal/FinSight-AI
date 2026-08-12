@@ -486,7 +486,7 @@ class DataManager:
     
     def _generate_sample_data(self) -> pd.DataFrame:
         """Generate sample data for demonstration"""
-        np.random.seed(42)
+        np.random.seed(int(time.time()) % 2**32)
         n_samples = 1000
         
         data = {

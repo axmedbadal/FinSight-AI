@@ -1320,7 +1320,10 @@ class ModelCalibrator:
             calibrated probability (float between 0 and 1)
         """
         if self is None or not getattr(self, 'is_fitted', False):
-            return float(1.0 / (1.0 + np.exp(-score)))
+            # Unfitted calibrator: map the [-1, 1] score linearly to a [0, 1]
+            # probability. A raw sigmoid would squash scores near 0 (e.g. 0.92
+            # -> 0.72) and distort downstream confidence, so keep the scale.
+            return float(max(0.0, min(1.0, (score + 1.0) / 2.0)))
 
         X = np.array([[score]])
         probs = self.model.predict_proba(X)

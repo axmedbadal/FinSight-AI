@@ -733,6 +733,12 @@ class RiskManager:
         # Calculate recommended position size
         # Priority: signal.position_size (set by signal_generator Kelly calc) > simple fallback
         signal_strength = getattr(signal, 'signal_strength', 0.5) if hasattr(signal, 'signal_strength') else 0.5
+        # Normalize SignalStrength enum to a numeric multiplier (falls back to 0.5 for plain floats)
+        _STRENGTH_MULTIPLIERS = {'WEAK': 0.5, 'MODERATE': 0.8, 'STRONG': 1.0, 'VERY_STRONG': 1.2}
+        if hasattr(signal_strength, 'name') and hasattr(signal_strength, 'value') and not isinstance(signal_strength, (int, float)):
+            signal_strength = _STRENGTH_MULTIPLIERS.get(signal_strength.name, 1.0)
+        elif isinstance(signal_strength, bool):
+            signal_strength = 1.0 if signal_strength else 0.5
         position_size_frac = getattr(signal, 'position_size', None)
         if position_size_frac is not None and position_size_frac > 0:
             recommended_size = position_size_frac * portfolio_value

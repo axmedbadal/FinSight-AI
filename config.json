@@ -21,7 +21,7 @@
     "mtf_alignment_required": true,
     "mtf_min_agreement": 2,
     "signal_timeframe": "5m",
-    "min_confidence": 0.5,
+    "min_confidence": 0.2,
 
     "win_definition": {
         "max_holding_candles": 24,

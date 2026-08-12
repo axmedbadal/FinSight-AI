@@ -208,7 +208,7 @@ class SignalGenerator:
                 'strong': 0.8
             },
             'risk_filters': {
-                'min_confidence': 0.4,
+                'min_confidence': 0.2,
                 'max_volatility': 0.25,
                 'min_volume_ratio': 0.7,
                 'min_data_quality': 0.7
@@ -452,12 +452,13 @@ class SignalGenerator:
             df['timestamp'] = pd.to_datetime(df['timestamp'], unit='ms')
 
             if hasattr(self, 'feature_engineer') and self.feature_engineer is not None:
-                features_df = self.feature_engineer.calculate_all_indicators(df)
+                # Use the full feature pipeline so the feature set matches the
+                # 115-feature set the heterogeneous ensemble was trained on.
+                features_df = self.feature_engineer.process_dataset(
+                    df, symbol=symbol, target_column=None, save_features=False
+                )
             else:
                 features_df = df.copy()
-
-            if hasattr(self, 'feature_engineer') and self.feature_engineer is not None:
-                features_df = self.feature_engineer.handle_missing_values(features_df)
 
             self.logger.info(f"Computed features live for {symbol} ({timeframe}): {features_df.shape}")
             return features_df
