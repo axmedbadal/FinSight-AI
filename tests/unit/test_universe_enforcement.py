@@ -183,17 +183,14 @@ class TestConsensusPairBoosts:
 
 class TestEntryPointDefaults:
     def test_run_system_symbols(self):
-        import importlib
-        spec = importlib.util.spec_from_file_location("run_system", str(PROJECT_ROOT / "run_system.py"))
-        importlib.util.module_from_spec(spec)
-        # We can't fully import it (side effects), so parse the source
-        source = (PROJECT_ROOT / "run_system.py").read_text()
-        # Check the default symbols line
-        match = re.search(r'self\.symbols\s*=\s*\[(.*?)\]', source)
-        assert match, "Could not find self.symbols in run_system.py"
-        symbols_str = match.group(1)
+        # Actual live entry point (run_system.py was archived — superseded by
+        # monitoring_system/start_monitoring.py)
+        entry = PROJECT_ROOT / "monitoring_system" / "start_monitoring.py"
+        if not entry.exists():
+            pytest.skip("start_monitoring.py not found")
+        source = entry.read_text()
         for unapproved in UNAPPROVED:
-            assert unapproved not in symbols_str, f"run_system.py still has {unapproved} in default symbols"
+            assert unapproved not in source, f"start_monitoring.py still has {unapproved} in defaults"
 
     def test_optimized_config_symbols(self):
         cfg_path = PROJECT_ROOT / "optimized_config.json"

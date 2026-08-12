@@ -118,9 +118,9 @@ def _bb_signal(close: pd.Series, high: pd.Series, low: pd.Series) -> tuple[str, 
     from feature_engineer import TechnicalIndicators
     bands = TechnicalIndicators.bollinger_bands(close, window=20, num_std=2)
     price = float(close.iloc[-1]) if not close.empty else 0
-    if price <= float(bands["lower"].iloc[-1]):
+    if price <= float(bands["bb_lower"].iloc[-1]):
         return "BUY", 0.7
-    elif price >= float(bands["upper"].iloc[-1]):
+    elif price >= float(bands["bb_upper"].iloc[-1]):
         return "SELL", 0.7
     return "NEUTRAL", 0.0
 

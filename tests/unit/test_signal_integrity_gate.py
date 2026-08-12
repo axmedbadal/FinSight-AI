@@ -56,14 +56,14 @@ class TestVolatilityNormalizationCheck:
 
 
 class TestMTFAlignmentCheck:
-    def test_5m_needs_two_confirmations(self):
+    def test_5m_needs_three_confirmations(self):
         check = MTFAlignmentCheck()
-        result = check.check("5m", {"5m": "up", "15m": "up", "1h": "up"})
+        result = check.check("5m", {"5m": "up", "15m": "up", "1h": "up", "4h": "up"})
         assert result.passed is True
 
     def test_5m_insufficient_agreement(self):
         check = MTFAlignmentCheck()
-        result = check.check("5m", {"5m": "up", "15m": "down", "1h": "down"})
+        result = check.check("5m", {"5m": "up", "15m": "down", "1h": "down", "4h": "down"})
         assert result.passed is False
 
     def test_1d_no_confirmation_needed(self):

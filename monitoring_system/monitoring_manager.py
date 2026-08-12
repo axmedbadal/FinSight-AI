@@ -1384,6 +1384,11 @@ class ComprehensiveMonitoringSystem:
         # Wire retraining trigger
         if 'model_performance' in self.monitors:
             self.monitors['model_performance'].retraining_trigger = self.trigger_system_retraining
+
+        # Cooldown per (metric, severity) so persistently elevated metrics
+        # do not re-trigger "Repeated warning" alerts every 10 minutes.
+        self._last_repeated_alert: dict[tuple[str, str], float] = {}
+        self.REPEATED_ALERT_COOLDOWN_SECONDS = 3600
             
     async def trigger_system_retraining(self, reason: str):
         """Trigger the adaptive retraining system"""
@@ -1486,6 +1491,12 @@ class ComprehensiveMonitoringSystem:
 
                 for row in rows:
                     metric_name, severity, count = row
+                    key = (metric_name, severity)
+                    now = time.time()
+                    # Cooldown: do not re-alert the same persistently elevated
+                    # metric until the cooldown has elapsed (or it resolves).
+                    if now - self._last_repeated_alert.get(key, 0) < self.REPEATED_ALERT_COOLDOWN_SECONDS:
+                        continue
                     # Check if alert already exists for this metric in last 10 minutes
                     cursor.execute(f'''
                         SELECT COUNT(*) FROM alerts
@@ -1498,6 +1509,7 @@ class ComprehensiveMonitoringSystem:
                             severity=severity,
                             category="system"
                         )
+                        self._last_repeated_alert[key] = now
 
                 conn.close()
                 conn = None

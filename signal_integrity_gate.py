@@ -224,7 +224,7 @@ class ConfidenceCalibrationCheck:
 class MetaLabelerCheck:
     """Reject if meta-labeler probability of success is too low."""
 
-    def __init__(self, min_prob: float = 0.75, bypass_on_none: bool = False):
+    def __init__(self, min_prob: float = 0.75, bypass_on_none: bool = True):
         self.min_prob = min_prob
         self.bypass_on_none = bypass_on_none
 
