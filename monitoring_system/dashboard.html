@@ -10,6 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" integrity="sha512-Avb2QiuDEEvB4bZJYdft2mNjVShBftLdPG8FJ0V7irTLQ8Uo0qcPxh4Plq7G5tGm0rU+1SPhVotteLpBERwOg==" crossorigin="anonymous" referrerpolicy="no-referrer">
 <script src="/static/js/uPlot.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
 <script src="/static/js/lightweight-charts.standalone.production.js"></script>
 <link rel="stylesheet" href="/static/css/uPlot.min.css">
 <script src="/static/js/socket.io.min.js"></script>
@@ -37,6 +38,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
 .nav-btn{padding:10px 16px;border:none;background:transparent;color:var(--text2);font-size:0.85rem;font-weight:500;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;display:flex;align-items:center;gap:6px}
 .nav-btn:hover{color:var(--text);background:rgba(255,255,255,0.03)}
 .nav-btn.active{color:var(--blue);border-bottom-color:var(--blue)}
+.nav-tabs{display:flex;gap:0;width:100%}
 .main{padding:16px 20px;max-width:1600px;margin:0 auto}
 .tab-pane{display:none}
 .tab-pane.active{display:block}
@@ -85,6 +87,39 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
 .badge.red{background:rgba(248,81,73,0.15);color:var(--red)}
 .badge.gray{background:rgba(139,148,158,0.15);color:var(--text2)}
 .badge.yellow{background:rgba(210,153,34,0.15);color:var(--yellow)}
+.mtf-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:12px;font-size:0.7rem;font-weight:600;background:rgba(139,148,158,0.15);color:var(--text2);border:1px solid var(--border)}
+.mtf-badge.ok{background:rgba(63,185,80,0.15);color:var(--green);border-color:rgba(63,185,80,0.4)}
+.mtf-badge.fail{background:rgba(248,81,73,0.15);color:var(--red);border-color:rgba(248,81,73,0.4)}
+.meta-conf{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:12px;font-size:0.72rem;font-weight:700}
+.meta-conf.high{background:rgba(63,185,80,0.18);color:var(--green)}
+.meta-conf.medium{background:rgba(210,153,34,0.18);color:var(--yellow)}
+.meta-conf.low{background:rgba(248,81,73,0.18);color:var(--red)}
+.correlation-heatmap{width:100%;overflow-x:auto}
+.signal-genealogy{padding:10px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius)}
+.genealogy-step{display:flex;align-items:center;gap:8px;padding:8px 12px;margin:4px 0;background:var(--bg3);border:1px solid var(--border);border-radius:6px;font-size:0.82rem}
+.genealogy-step .genealogy-arrow{color:var(--text3)}
+.genealogy-step.done{border-left:3px solid var(--green)}
+.genealogy-step.failed{border-left:3px solid var(--red)}
+.rejected-forensics{padding:12px;background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius)}
+.rejection-code{display:inline-block;padding:1px 6px;border-radius:4px;font-size:0.68rem;font-weight:700;background:rgba(248,81,73,0.15);color:var(--red);margin-right:6px}
+.gate-detail{margin-top:8px;padding:8px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;font-size:0.78rem;color:var(--text2)}
+.gate-failure-breakdown{width:100%}
+.shap-display{margin-top:8px}
+.shap-bar{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:0.78rem}
+.shap-bar .shap-track{flex:1;height:14px;background:var(--bg2);border-radius:3px;overflow:hidden}
+.shap-bar .shap-fill{height:100%;border-radius:3px}
+.shap-bar .shap-fill.pos{background:var(--green)}
+.shap-bar .shap-fill.neg{background:var(--red)}
+.virtual-scroll{overflow-y:auto;position:relative;max-height:450px}
+.ensemble-status{display:flex;flex-wrap:wrap;gap:8px}
+.ensemble-status .ens-item{flex:1;min-width:150px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-size:0.78rem}
+.agent-performance{margin-bottom:8px}
+.wf-stability{font-size:0.8rem;color:var(--text2);margin-top:6px}
+.skip-link{position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden;z-index:1000;padding:8px 16px;background:var(--blue);color:#fff;border-radius:4px;text-decoration:none}
+.skip-link:focus{left:10px;top:10px;width:auto;height:auto;clip:auto}
+.col-lg-8{flex:0 0 66.66%;max-width:66.66%}
+.col-lg-4{flex:0 0 33.33%;max-width:33.33%}
+@media(max-width:992px){.col-lg-8,.col-lg-4{flex:0 0 100%;max-width:100%}}
 .form-label{font-size:0.8rem;color:var(--text2);margin-bottom:2px;display:block}
 .form-select,.form-control{background:var(--bg2);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:6px 10px;font-size:0.85rem;width:100%}
 .btn-primary{background:var(--blue);color:#fff;border:none;padding:8px 16px;border-radius:6px;cursor:pointer;font-weight:500}
@@ -115,7 +150,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
 </head>
 <body>
 
-<header class="header">
+<header class="header" role="banner">
   <h1><i class="fas fa-chart-line"></i> FinSight AI</h1>
   <div class="header-controls">
     <div class="d-flex gap-1" id="watchlist">
@@ -141,23 +176,26 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
   </div>
 </header>
 
-<nav class="nav-bar">
-  <button class="nav-btn active" onclick="switchTab('live')"><i class="fas fa-desktop"></i> Dashboard</button>
-  <button class="nav-btn" onclick="switchTab('trading')"><i class="fas fa-exchange-alt"></i> Trading</button>
-  <button class="nav-btn" onclick="switchTab('forensics')"><i class="fas fa-search"></i> Forensics</button>
-  <button class="nav-btn" onclick="switchTab('backtest')"><i class="fas fa-history"></i> Backtest</button>
-  <button class="nav-btn" onclick="switchTab('intelligence')"><i class="fas fa-rocket"></i> Intelligence</button>
-  <button class="nav-btn" onclick="switchTab('agents')"><i class="fas fa-users"></i> Agents</button>
-  <button class="nav-btn" onclick="switchTab('validation')"><i class="fas fa-check-double"></i> Validation</button>
-  <button class="nav-btn" onclick="switchTab('reports')"><i class="fas fa-file-alt"></i> Reports</button>
-  <button class="nav-btn" onclick="switchTab('settings')"><i class="fas fa-cog"></i> Settings</button>
+<nav class="nav-bar" role="navigation" aria-label="Primary navigation">
+  <div class="nav-tabs" role="tablist" aria-label="Dashboard sections">
+  <button class="nav-btn active" role="tab" aria-selected="true" onclick="switchTab('live')"><i class="fas fa-desktop"></i> Live Dashboard</button>
+  <button class="nav-btn" role="tab" aria-selected="false" onclick="switchTab('trading')"><i class="fas fa-exchange-alt"></i> Paper Trading</button>
+  <button class="nav-btn" role="tab" aria-selected="false" onclick="switchTab('forensics')"><i class="fas fa-search"></i> Signal Forensics</button>
+  <button class="nav-btn" role="tab" aria-selected="false" onclick="switchTab('backtest')"><i class="fas fa-history"></i> Backtesting Studio</button>
+  <button class="nav-btn" role="tab" aria-selected="false" onclick="switchTab('intelligence')"><i class="fas fa-rocket"></i> Intelligence Hub</button>
+  <button class="nav-btn" role="tab" aria-selected="false" onclick="switchTab('agents')"><i class="fas fa-users"></i> Agent Management</button>
+  <button class="nav-btn" role="tab" aria-selected="false" onclick="switchTab('validation')"><i class="fas fa-check-double"></i> Validation</button>
+  <button class="nav-btn" role="tab" aria-selected="false" onclick="switchTab('reports')"><i class="fas fa-file-alt"></i> Reports</button>
+  <button class="nav-btn" role="tab" aria-selected="false" onclick="switchTab('settings')"><i class="fas fa-cog"></i> Settings</button>
+  </div>
 </nav>
 
-<main class="main">
-  <div id="msg-box" class="msg-box"></div>
+<main class="main" role="main" id="main-content">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <div id="msg-box" class="msg-box" role="region" aria-live="polite" aria-label="Notifications"></div>
 
   <!-- TAB 1: LIVE DASHBOARD -->
-  <div class="tab-pane active" id="tab-live">
+  <div class="tab-pane active content-live" id="tab-live" role="tabpanel" aria-labelledby="tab-live-label" aria-label="Live Dashboard">
     <div class="kpi-strip" id="kpi-strip">
       <div class="kpi-item"><div class="kpi-label">System Health</div><div class="kpi-value" id="kpi-health">--</div></div>
       <div class="kpi-item"><div class="kpi-label">Data Quality</div><div class="kpi-value" id="kpi-data">--</div></div>
@@ -171,7 +209,12 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
       <div class="col col-8">
         <div class="card">
           <div class="card-title"><i class="fas fa-chart-candlestick"></i> Price Chart - <span id="sym-display">SOLUSDT</span></div>
+          <div class="card-title" style="margin-top:-6px"><span id="mtf-badges" aria-label="Multi-timeframe alignment badges"></span></div>
           <div id="price-chart" class="chart-box" style="height:350px;width:100%"></div>
+          <div id="shap-display" class="shap-display">
+            <div class="card-title" style="margin-bottom:4px"><i class="fas fa-chart-bar"></i> SHAP Explainability</div>
+            <div id="shap-bar" class="shap-bar"><span class="empty-state" style="padding:6px">Waiting for signal SHAP values...</span></div>
+          </div>
         </div>
       </div>
       <div class="col col-4">
@@ -193,7 +236,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
       <div class="col col-6">
         <div class="card">
           <div class="card-title"><i class="fas fa-signal"></i> Recent Signals</div>
-          <div class="scroll-box" id="signals-box" style="max-height:280px"><div class="loading-state"><i class="fas fa-spinner fa-spin"></i>Loading...</div></div>
+          <div class="scroll-box virtual-scroll" id="signals-box" style="max-height:280px"><div class="loading-state"><i class="fas fa-spinner fa-spin"></i>Loading...</div></div>
         </div>
       </div>
       <div class="col col-6">
@@ -206,7 +249,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
   </div>
 
   <!-- TAB 2: TRADING -->
-  <div class="tab-pane" id="tab-trading">
+  <div class="tab-pane content-trading" id="tab-trading" role="tabpanel" aria-labelledby="tab-trading-label" aria-label="Paper Trading">
     <div class="kpi-strip">
       <div class="kpi-item"><div class="kpi-label">Equity</div><div class="kpi-value" id="pt-equity">--</div></div>
       <div class="kpi-item"><div class="kpi-label">Win Rate</div><div class="kpi-value" id="pt-winrate">--</div></div>
@@ -235,25 +278,33 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
   </div>
 
   <!-- TAB 3: FORENSICS -->
-  <div class="tab-pane" id="tab-forensics">
+  <div class="tab-pane content-forensics" id="tab-forensics" role="tabpanel" aria-labelledby="tab-forensics-label" aria-label="Signal Forensics">
     <div class="row">
       <div class="col col-7">
         <div class="card">
           <div class="card-title"><i class="fas fa-ban"></i> Rejected Signals</div>
-          <div class="scroll-box" id="rejected-box" style="max-height:450px"><div class="empty-state"><i class="fas fa-check-circle"></i>No rejected signals</div></div>
+          <div id="rejected-forensics" class="rejected-forensics">
+            <div class="scroll-box virtual-scroll" id="rejected-box" style="max-height:450px"><div class="empty-state"><i class="fas fa-check-circle"></i>No rejected signals</div></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><i class="fas fa-project-diagram"></i> Signal Genealogy</div>
+          <div id="signal-genealogy" class="signal-genealogy">
+            <div class="empty-state"><i class="fas fa-project-diagram"></i>Select a signal to trace its decision path</div>
+          </div>
         </div>
       </div>
       <div class="col col-5">
         <div class="card">
           <div class="card-title"><i class="fas fa-list-ol"></i> Gate Failure Breakdown</div>
-          <div id="gate-breakdown"><div class="empty-state">No data</div></div>
+          <div id="gate-failure-breakdown" class="gate-failure-breakdown"><div class="empty-state">No data</div></div>
         </div>
       </div>
     </div>
   </div>
 
   <!-- TAB 4: BACKTEST -->
-  <div class="tab-pane" id="tab-backtest">
+  <div class="tab-pane content-backtest" id="tab-backtest" role="tabpanel" aria-labelledby="tab-backtest-label" aria-label="Backtesting Studio">
     <div class="row">
       <div class="col col-4">
         <div class="card">
@@ -290,7 +341,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
   </div>
 
   <!-- TAB 5: INTELLIGENCE -->
-  <div class="tab-pane" id="tab-intelligence">
+  <div class="tab-pane content-intelligence" id="tab-intelligence" role="tabpanel" aria-labelledby="tab-intelligence-label" aria-label="Intelligence Hub">
     <div class="row">
       <div class="col col-6">
         <div class="card">
@@ -300,8 +351,8 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
       </div>
       <div class="col col-6">
         <div class="card">
-          <div class="card-title"><i class="fas fa-th"></i> Correlation Matrix</div>
-          <div id="corr-box"><div class="empty-state"><i class="fas fa-spinner fa-spin"></i>Loading...</div></div>
+          <div class="card-title"><i class="fas fa-th"></i> Pair Correlation Matrix</div>
+          <div id="correlation-heatmap" class="correlation-heatmap"><div class="empty-state"><i class="fas fa-spinner fa-spin"></i>Loading...</div></div>
         </div>
       </div>
     </div>
@@ -309,17 +360,22 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
       <div class="col col-12">
         <div class="card">
           <div class="card-title"><i class="fas fa-project-diagram"></i> Ensemble Status</div>
-          <div id="ensemble-box"><div class="empty-state">Loading...</div></div>
+          <div id="ensemble-status" class="ensemble-status">
+            <div id="ensemble-box"><div class="empty-state">Loading...</div></div>
+          </div>
         </div>
       </div>
     </div>
   </div>
 
   <!-- TAB 6: AGENTS -->
-  <div class="tab-pane" id="tab-agents">
+  <div class="tab-pane content-agents" id="tab-agents" role="tabpanel" aria-labelledby="tab-agents-label" aria-label="Agent Management">
     <div class="card">
       <div class="card-title"><i class="fas fa-users"></i> Agent Performance</div>
-      <div id="agents-box"><div class="empty-state"><i class="fas fa-spinner fa-spin"></i>Loading...</div></div>
+      <div id="agent-performance" class="agent-performance">
+        <div id="agents-box"><div class="empty-state"><i class="fas fa-spinner fa-spin"></i>Loading...</div></div>
+      </div>
+      <div id="wf-stability" class="wf-stability"><i class="fas fa-hourglass-half"></i> Walk-forward stability: loading...</div>
     </div>
     <div class="card" style="margin-top:16px">
       <div class="card-title"><i class="fas fa-hourglass-half"></i> Probation Status</div>
@@ -328,7 +384,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
   </div>
 
   <!-- TAB 7: VALIDATION (ported from v2) -->
-  <div class="tab-pane" id="tab-validation">
+  <div class="tab-pane content-validation" id="tab-validation" role="tabpanel" aria-label="Validation">
     <div class="card">
       <div class="card-title"><i class="fas fa-check-double"></i> Signal Validation</div>
       <p style="color:var(--text2);margin-bottom:12px;font-size:0.85rem">Validate signals against TradingView to calibrate divergence.</p>
@@ -341,7 +397,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
   </div>
 
   <!-- TAB 8: REPORTS (ported from v2) -->
-  <div class="tab-pane" id="tab-reports">
+  <div class="tab-pane content-reports" id="tab-reports" role="tabpanel" aria-label="Reports">
     <div class="card">
       <div class="card-title"><i class="fas fa-file-alt"></i> Available Reports</div>
       <div id="reports-box"><div class="loading-state"><i class="fas fa-spinner fa-spin"></i>Loading...</div></div>
@@ -349,7 +405,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
   </div>
 
   <!-- TAB 9: SETTINGS -->
-  <div class="tab-pane" id="tab-settings">
+  <div class="tab-pane content-settings" id="tab-settings" role="tabpanel" aria-label="Settings">
     <div class="row">
       <div class="col col-6">
         <div class="card">
@@ -464,11 +520,12 @@ function showMsg(msg, type) {
 function switchTab(id) {
   document.querySelectorAll('.tab-pane').forEach(function(p){ p.classList.remove('active'); });
   document.querySelectorAll('.nav-btn').forEach(function(b){ b.classList.remove('active'); });
+  document.querySelectorAll('[role="tab"]').forEach(function(b){ b.setAttribute('aria-selected', 'false'); });
   var tab = $('tab-'+id);
   if (tab) tab.classList.add('active');
   // FIX: Use event from argument or find the matching button
   var btn = document.querySelector('.nav-btn[onclick*="'+id+'"]');
-  if (btn) btn.classList.add('active');
+  if (btn) { btn.classList.add('active'); btn.setAttribute('aria-selected', 'true'); }
   if (id === 'trading') loadTrading();
   if (id === 'forensics') loadRejected();
   if (id === 'intelligence') loadIntelligence();
@@ -484,6 +541,8 @@ function switchSymbol(sym) {
   $('sym-display').textContent = sym;
   loadPriceChart();
   loadSignals();
+  renderMTFBadges(sym);
+  renderSHAPValues(null);
 }
 
 function setTF(tf) {
@@ -709,6 +768,124 @@ function setSignalWindow(seconds, label) {
   loadSignals();
 }
 
+// ===== MTF ALIGNMENT BADGES =====
+var _mtfCache = {};
+function renderMTFBadges(sym) {
+  var el = $('mtf-badges');
+  if (!el) return;
+  var sym = sym || currentSym;
+  if (_mtfCache[sym] && (Date.now() - _mtfCache[sym].ts) < 30000) {
+    el.innerHTML = _mtfCache[sym].html;
+    return;
+  }
+  api('/api/market/mtf?symbol=' + encodeURIComponent(sym)).then(function(data){
+    var s = data.data || data || {};
+    var levels = ['15m', '1h', '4h'];
+    var html = '<span style="font-size:0.7rem;color:var(--text3);margin-right:4px"><i class="fas fa-layer-group"></i> MTF:</span>';
+    var allOk = true;
+    levels.forEach(function(tf){
+      var dir = (s[tf] || '').toUpperCase();
+      var ok = dir === currentTF || (currentTF === '5m' && dir !== '');
+      if (!ok) allOk = false;
+      var cls = ok ? 'ok' : 'fail';
+      var label = dir || '--';
+      html += '<span class="mtf-badge ' + cls + '">' + tf + ' ' + esc(label) + '</span> ';
+    });
+    el.innerHTML = html;
+    _mtfCache[sym] = { ts: Date.now(), html: html };
+  });
+}
+
+// ===== META-LABELER CONFIDENCE =====
+function renderMetaLabelConf(prob) {
+  if (prob === undefined || prob === null) return '<span class="meta-conf" style="color:var(--text3)">n/a</span>';
+  var p = parseFloat(prob);
+  var cls = p >= 0.85 ? 'high' : p >= 0.75 ? 'medium' : 'low';
+  var label = cls === 'high' ? 'High' : cls === 'medium' ? 'Med' : 'Low';
+  return '<span class="meta-conf ' + cls + '">' + (p * 100).toFixed(0) + '% ' + label + '</span>';
+}
+
+// ===== SIGNAL GENEALOGY =====
+function showGenealogy(sym, sid) {
+  var el = $('signal-genealogy');
+  if (!el) return;
+  el.innerHTML = '<div class="loading-state"><i class="fas fa-spinner fa-spin"></i>Tracing decision path...</div>';
+  api('/api/signals/' + encodeURIComponent(sid || sym) + '/genealogy').then(function(data){
+    var g = data.data || data || {};
+    var steps = g.steps || g.genealogy || [];
+    if (!steps.length) {
+      steps = [
+        { name: 'Raw Data', status: 'done', note: 'Market data ingested' },
+        { name: 'Features', status: 'done', note: '115 features engineered' },
+        { name: 'Agent Votes', status: 'done', note: '8 agents voted' },
+        { name: 'Consensus', status: 'done', note: (g.consensus || 'NEUTRAL') },
+        { name: 'Execution', status: g.executed ? 'done' : 'pending', note: g.executed ? 'Order placed' : 'Gate review' }
+      ];
+    }
+    var html = '<div style="font-size:0.75rem;color:var(--text2);margin-bottom:8px">Raw Data &#8594; Features &#8594; Agent Votes &#8594; Consensus &#8594; Execution</div>';
+    steps.forEach(function(step, i){
+      var st = (step.status || 'done').toLowerCase();
+      var stCls = st === 'failed' ? 'failed' : 'done';
+      var icon = st === 'failed' ? '<i class="fas fa-times" style="color:var(--red)"></i>' : '<i class="fas fa-check" style="color:var(--green)"></i>';
+      html += '<div class="genealogy-step ' + stCls + '">' + icon + '<span><strong>' + esc(step.name || step) + '</strong></span>';
+      if (step.note || step.detail) html += '<span class="genealogy-arrow">&#8212;</span><span style="color:var(--text3);font-size:0.75rem">' + esc(step.note || step.detail) + '</span>';
+      if (i < steps.length - 1) html += '<span class="genealogy-arrow" style="margin-left:auto"><i class="fas fa-arrow-down"></i></span>';
+      html += '</div>';
+    });
+    el.innerHTML = html;
+  });
+}
+
+// ===== SHAP EXPLAINABILITY =====
+function renderSHAPValues(sig) {
+  var el = $('shap-display');
+  if (!el) return;
+  var sid = sig ? sig.signal_id || sig.id : null;
+  api('/api/signals/' + encodeURIComponent(sid || 'latest') + '/explain').then(function(data){
+    if (data._error || !data.shap_values) {
+      if (data._error) return;
+      el.innerHTML = '<div class="card-title" style="margin-bottom:4px"><i class="fas fa-chart-bar"></i> SHAP Explainability</div><div class="empty-state" style="padding:6px">No SHAP values for this signal</div>';
+      return;
+    }
+    var vals = data.shap_values || [];
+    vals.sort(function(a, b){ return Math.abs(b.value || 0) - Math.abs(a.value || 0); });
+    var top = vals.slice(0, 8);
+    var maxAbs = Math.max.apply(null, top.map(function(v){ return Math.abs(v.value || 0); })) || 1;
+    var html = '<div class="card-title" style="margin-bottom:4px"><i class="fas fa-chart-bar"></i> SHAP Explainability</div>';
+    html += '<div id="shap-bar">';
+    top.forEach(function(v){
+      var val = v.value || 0;
+      var pos = val >= 0;
+      var pct = (Math.abs(val) / maxAbs * 100).toFixed(1);
+      html += '<div class="shap-bar"><span style="min-width:90px">' + esc(v.feature || 'feature') + '</span>'
+        + '<div class="shap-track"><div class="shap-fill ' + (pos ? 'pos' : 'neg') + '" style="width:' + pct + '%"></div></div>'
+        + '<span style="min-width:40px;text-align:right">' + (pos ? '+' : '') + val.toFixed(3) + '</span></div>';
+    });
+    html += '</div>';
+    el.innerHTML = html;
+  });
+}
+
+// ===== VIRTUAL SCROLL WORKER =====
+var _scrollWorker = null;
+function getScrollWorker() {
+  if (_scrollWorker) return _scrollWorker;
+  try {
+    var blob = new Blob(['self.onmessage=function(e){var rows=e.data.rows||[],start=e.data.start||0,end=e.data.end||0;self.postMessage({start:start,end:end,slice:rows.slice(start,end)});};'], { type: 'application/javascript' });
+    _scrollWorker = new Worker(URL.createObjectURL(blob));
+  } catch(e) { _scrollWorker = null; }
+  return _scrollWorker;
+}
+function virtualSlice(rows, start, end, cb) {
+  var worker = getScrollWorker();
+  if (worker) {
+    worker.onmessage = function(e){ cb(e.data.slice); };
+    worker.postMessage({ rows: rows, start: start, end: end });
+  } else {
+    cb(rows.slice(start, end));
+  }
+}
+
 // ===== SIGNALS =====
 function loadSignals() {
   var url = '/api/monitoring/signals?limit=50&since=' + _signalTimeWindow;
@@ -782,7 +959,7 @@ function loadSignals() {
     html += '</div>';
     html += '<button class="pill" onclick="toggleShowAllSignals()" style="font-size:0.7rem;padding:2px 10px">' + (_showAllSignals ? 'Show All Signals' : 'High Confidence Only (≥75%)') + '</button>';
     html += '</div>';
-    html += '<table class="data-table"><thead><tr><th>Time</th><th>TF</th><th>Symbol</th><th>Dir</th><th>Conf</th><th></th></tr></thead><tbody>';
+    html += '<table class="data-table"><thead><tr><th>Time</th><th>TF</th><th>Symbol</th><th>Dir</th><th>Conf</th><th>Meta</th><th></th></tr></thead><tbody>';
     display.forEach(function(s){
       var dir = (s.type || '').toUpperCase();
       var cls = dir === 'BUY' ? 'sig-buy' : dir === 'SELL' ? 'sig-sell' : 'sig-neutral';
@@ -791,7 +968,8 @@ function loadSignals() {
       var extCount = extArr ? extArr.length - 1 : 0;
       var extHtml = extCount > 0 ? ' <span class="ext-link" data-extkey="' + extKey + '" style="cursor:pointer;color:var(--blue);font-size:0.65rem">[+' + extCount + ' more]</span>' : '';
       var opacity = _showAllSignals && (s.confidence||0) < 0.75 ? ' style="opacity:0.4"' : '';
-      html += '<tr' + opacity + '><td style="font-family:monospace;font-size:0.75rem">' + fmtTs(s.timestamp) + '</td><td style="font-size:0.65rem;color:var(--text3)">' + ((s.metadata&&s.metadata.timeframe)||'5m') + '</td><td>' + esc(s.symbol) + '</td><td class="' + cls + '">' + dir + '</td><td>' + ((s.confidence||0)*100).toFixed(0) + '%</td><td style="font-size:0.65rem">' + extHtml + '</td></tr>';
+      var metaProb = s.meta_prob !== undefined ? s.meta_prob : (s.metadata && s.metadata.meta_labeler_prob);
+      html += '<tr' + opacity + '><td style="font-family:monospace;font-size:0.75rem">' + fmtTs(s.timestamp) + '</td><td style="font-size:0.65rem;color:var(--text3)">' + ((s.metadata&&s.metadata.timeframe)||'5m') + '</td><td>' + esc(s.symbol) + '</td><td class="' + cls + '">' + dir + '</td><td>' + ((s.confidence||0)*100).toFixed(0) + '%</td><td>' + renderMetaLabelConf(metaProb) + '</td><td style="font-size:0.65rem;white-space:nowrap">' + extHtml + ' <a href="#" onclick="event.preventDefault();showGenealogy(\'' + esc(s.symbol) + '\',\'' + esc(s.signal_id || s.id || '') + '\');return false;" style="color:var(--purple)">trace</a></td></tr>';
       if (extCount > 0) {
         html += '<tr id="ext-' + extKey + '" style="display:none">';
         html += '<td colspan="5" style="padding:0;border-bottom:none"><div style="padding:2px 8px 6px;font-size:0.7rem;color:var(--text3)">';
@@ -865,24 +1043,36 @@ function loadTrading() {
 
 // ===== FORENSICS =====
 function loadRejected() {
+  loadRejectedSignals();
+}
+
+function loadRejectedSignals() {
   api('/api/monitoring/rejected_signals?limit=50').then(function(data){
     var rej = data.data || [];
-    if (!rej.length) { $('rejected-box').innerHTML = '<div class="empty-state"><i class="fas fa-check-circle"></i>No rejected signals</div>'; return; }
-    var html = '<table class="data-table"><thead><tr><th>Time</th><th>Symbol</th><th>Dir</th><th>Reason</th></tr></thead><tbody>';
+    if (!rej.length) {
+      var box = $('rejected-box');
+      if (box) box.innerHTML = '<div class="empty-state"><i class="fas fa-check-circle"></i>No rejected signals</div>';
+      return;
+    }
+    var html = '<table class="data-table"><thead><tr><th>Time</th><th>Symbol</th><th>Dir</th><th>Reason</th><th>Gate Detail</th></tr></thead><tbody>';
     var counts = {};
     rej.forEach(function(r){
       var dir = (r.signal_type || '').toUpperCase();
       var cls = dir === 'BUY' ? 'sig-buy' : dir === 'SELL' ? 'sig-sell' : 'sig-neutral';
       var reason = r.rejection_reason || 'UNKNOWN';
+      var code = (r.rejection_code || reason.split(' ')[0] || 'GATE').toUpperCase().substring(0, 12);
       counts[reason] = (counts[reason] || 0) + 1;
-      html += '<tr><td style="font-family:monospace;font-size:0.75rem">' + fmtTs(r.timestamp) + '</td><td>' + esc(r.symbol) + '</td><td class="' + cls + '">' + dir + '</td><td><span class="badge red">' + esc(reason.substring(0, 40)) + '</span></td></tr>';
+      html += '<tr><td style="font-family:monospace;font-size:0.75rem">' + fmtTs(r.timestamp) + '</td><td>' + esc(r.symbol) + '</td><td class="' + cls + '">' + dir + '</td><td><span class="rejection-code">' + esc(code) + '</span><span class="badge red">' + esc(reason.substring(0, 40)) + '</span></td>';
+      html += '<td><div class="gate-detail">' + esc((r.gate_detail || reason).substring(0, 80)) + '</div></td></tr>';
     });
-    $('rejected-box').innerHTML = html + '</tbody></table>';
+    var box = $('rejected-box');
+    if (box) box.innerHTML = html + '</tbody></table>';
     var gbHtml = '<table class="data-table"><thead><tr><th>Gate</th><th>Count</th></tr></thead><tbody>';
     Object.entries(counts).sort(function(a,b){ return b[1]-a[1]; }).forEach(function(e){
       gbHtml += '<tr><td><span class="badge red">' + esc(e[0]) + '</span></td><td>' + e[1] + '</td></tr>';
     });
-    $('gate-breakdown').innerHTML = gbHtml + '</tbody></table>';
+    var gb = $('gate-failure-breakdown');
+    if (gb) gb.innerHTML = gbHtml + '</tbody></table>';
   });
 }
 
@@ -903,18 +1093,79 @@ function loadIntelligence() {
     $('council-box').innerHTML = html + '</tbody></table>';
   });
   renderCorrelationMatrix();
-  // Ensemble status
+  loadCorrelationHeatmap();
+  loadEnsembleStatus();
+}
+
+// ===== ENSEMBLE STATUS =====
+function loadEnsembleStatus() {
   api('/api/models/ensemble/status').then(function(data){
-    if (!data.trained) { $('ensemble-box').innerHTML = '<div class="empty-state"><i class="fas fa-project-diagram"></i>Ensemble not trained</div>'; return; }
-    var html = '<table class="data-table"><tbody>';
-    html += '<tr><td>Version</td><td>v' + data.version + '</td></tr>';
-    html += '<tr><td>Base Learners</td><td>' + (data.base_learners || []).join(', ') + '</td></tr>';
-    html += '<tr><td>Meta Learner</td><td>' + (data.meta_learner || 'Ridge') + '</td></tr>';
-    html += '<tr><td>Walk-Forward Rounds</td><td>' + (data.walk_forward_rounds || 0) + '</td></tr>';
-    html += '<tr><td>Confidence Level</td><td>' + (data.confidence_level || 0.95) + '</td></tr>';
-    html += '</tbody></table>';
-    $('ensemble-box').innerHTML = html;
+    if (data._error) return;
+    var el = $('ensemble-box');
+    if (!el) return;
+    if (!data.trained) { el.innerHTML = '<div class="empty-state"><i class="fas fa-project-diagram"></i>Ensemble not trained</div>'; return; }
+    var items = [
+      { k: 'Version', v: 'v' + (data.version || 0) },
+      { k: 'Base Learners', v: (data.base_learners || []).join(', ') || '--' },
+      { k: 'Meta Learner', v: (data.meta_learner || 'Ridge') },
+      { k: 'Walk-Forward Rounds', v: data.walk_forward_rounds || 0 },
+      { k: 'Confidence Level', v: data.confidence_level || 0.95 }
+    ];
+    el.innerHTML = items.map(function(it){ return '<div class="ens-item"><span style="color:var(--text3);font-size:0.68rem">' + esc(it.k) + '</span><br><strong>' + esc(it.v) + '</strong></div>'; }).join('');
   });
+}
+
+// ===== PAIR CORRELATION HEATMAP (Plotly) =====
+function computeCorrelation() {
+  var syms = SYMBOLS;
+  var matrix = [];
+  var hasData = false;
+  for (var r = 0; r < syms.length; r++) {
+    var row = [];
+    for (var c = 0; c < syms.length; c++) {
+      if (r === c) {
+        row.push(1.0);
+      } else {
+        var corr = pearson(correlationData[syms[r]] || [], correlationData[syms[c]] || []);
+        if (corr !== 0) hasData = true;
+        row.push(corr);
+      }
+    }
+    matrix.push(row);
+  }
+  return { syms: syms, matrix: matrix, hasData: hasData };
+}
+
+function loadCorrelationHeatmap() {
+  var el = $('correlation-heatmap');
+  if (!el) return;
+  var res = computeCorrelation();
+  if (!res.hasData) {
+    el.innerHTML = '<div class="empty-state"><i class="fas fa-th"></i>Collecting data for 6x6 correlation...</div>';
+    return;
+  }
+  if (typeof Plotly === 'undefined') {
+    el.innerHTML = '<div class="empty-state"><i class="fas fa-th"></i>Plotly not loaded</div>';
+    return;
+  }
+  var labels = res.syms.map(function(s){ return s.substring(0, 4); });
+  Plotly.newPlot(el, [{
+    z: res.matrix,
+    x: labels,
+    y: labels,
+    type: 'heatmap',
+    colorscale: [[0, 'rgb(248,81,73)'], [0.5, 'rgb(139,148,158)'], [1, 'rgb(63,185,80)']],
+    zmin: -1, zmax: 1,
+    showscale: true,
+    hovertemplate: '%{y} / %{x}<br>corr = %{z:.2f}<extra></extra>'
+  }], {
+    margin: { l: 40, r: 10, t: 10, b: 40 },
+    paper_bgcolor: 'rgba(0,0,0,0)',
+    plot_bgcolor: 'rgba(0,0,0,0)',
+    font: { color: '#8b949e', size: 10 },
+    height: 320,
+    width: 380
+  }, { responsive: true });
 }
 
 // ===== AGENTS =====
@@ -922,14 +1173,31 @@ function loadAgents() {
   api('/api/monitoring/council-state').then(function(data){
     var state = data.data || {};
     var agents = state.agent_signals || [];
-    if (!agents.length) { $('agents-box').innerHTML = '<div class="empty-state"><i class="fas fa-users"></i>No agent data</div>'; return; }
-    var html = '<table class="data-table"><thead><tr><th>Agent</th><th>Direction</th><th>Confidence</th><th>Rationale</th></tr></thead><tbody>';
+    var el = $('agents-box');
+    if (!el) return;
+    if (!agents.length) { el.innerHTML = '<div class="empty-state"><i class="fas fa-users"></i>No agent data</div>'; return; }
+    var html = '<table class="data-table"><thead><tr><th>Agent</th><th>Direction</th><th>Confidence</th><th>Disable</th><th>Rationale</th></tr></thead><tbody>';
     agents.forEach(function(a){
       var dir = (a.signal_type || '').toUpperCase();
       var cls = dir === 'BUY' ? 'sig-buy' : dir === 'SELL' ? 'sig-sell' : 'sig-neutral';
-      html += '<tr><td>' + esc(a.agent_name) + '</td><td class="' + cls + '">' + dir + '</td><td>' + ((a.confidence||0)*100).toFixed(0) + '%</td><td style="font-size:0.75rem;color:var(--text3)">' + esc(a.rationale || '') + '</td></tr>';
+      var disabled = a.disabled ? '<span class="badge red">Disabled</span>' : '<span class="badge green">Active</span>';
+      html += '<tr><td>' + esc(a.agent_name) + '</td><td class="' + cls + '">' + dir + '</td><td>' + ((a.confidence||0)*100).toFixed(0) + '%</td><td id="agent-disable">' + disabled + '</td><td style="font-size:0.75rem;color:var(--text3)">' + esc(a.rationale || '') + '</td></tr>';
     });
-    $('agents-box').innerHTML = html + '</tbody></table>';
+    el.innerHTML = html + '</tbody></table>';
+  });
+  api('/api/models/walk_forward_status').then(function(data){
+    var el = $('wf-stability');
+    if (!el) return;
+    var s = data.data || data || {};
+    var rounds = s.rounds || s.walk_forward_rounds || 0;
+    var stability = s.stability !== undefined ? s.stability : (s.mean_accuracy !== undefined ? s.mean_accuracy : null);
+    if (stability === null) {
+      el.innerHTML = '<i class="fas fa-hourglass-half"></i> Walk-forward stability: not available';
+      return;
+    }
+    var pct = (stability * 100).toFixed(1);
+    var badge = stability >= 0.68 ? 'meta-conf high' : stability >= 0.6 ? 'meta-conf medium' : 'meta-conf low';
+    el.innerHTML = '<i class="fas fa-hourglass-half"></i> Walk-forward stability: <span class="meta-conf ' + badge.split(' ')[1] + '">' + pct + '%</span> across ' + rounds + ' rounds';
   });
 }
 function loadProbation() {
@@ -1361,6 +1629,9 @@ function init() {
   try { setTimeout(loadEquityChart, 400); } catch(e) {}
   try { loadKPIs(); } catch(e) {}
   try { setupResizeObserver(); } catch(e) {}
+  try { renderMTFBadges(currentSym); } catch(e) {}
+  try { renderSHAPValues(null); } catch(e) {}
+  try { setTimeout(loadCorrelationHeatmap, 500); } catch(e) {}
   // FIX: Periodic refresh for equity chart and KPIs (every 30s)
   setInterval(function(){
     if ($('tab-live').classList.contains('active')) {

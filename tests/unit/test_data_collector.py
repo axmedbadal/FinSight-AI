@@ -108,12 +108,16 @@ class TestDataCollector:
         }).set_index('timestamp')
         
         with patch.object(data_collector, 'fetch_binance_klines', new=AsyncMock(return_value=mock_df)):
-            # Also patch save_data to avoid file writes
-            with patch.object(data_collector, 'save_data', return_value="dummy_path.csv"):
-                results = await data_collector.collect_crypto_data(symbols, intervals, limit=10)
-                
-                assert len(results) == 2 # 2 symbols * 1 interval
-                assert results == ["dummy_path.csv", "dummy_path.csv"]
+            # Also mock the secondary sources (Yahoo/Alpha Vantage) so the
+            # test only exercises the Binance batch path in isolation.
+            with patch.object(data_collector, 'fetch_yahoo_history', new=AsyncMock(return_value=None)), \
+                 patch.object(data_collector, 'fetch_alpha_vantage_crypto', new=AsyncMock(return_value=None)):
+                # Also patch save_data to avoid file writes
+                with patch.object(data_collector, 'save_data', return_value="dummy_path.csv"):
+                    results = await data_collector.collect_crypto_data(symbols, intervals, limit=10)
+                    
+                    assert len(results) == 2 # 2 symbols * 1 interval
+                    assert results == ["dummy_path.csv", "dummy_path.csv"]
 
     @pytest.mark.api
     @pytest.mark.slow

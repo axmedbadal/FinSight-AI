@@ -144,7 +144,15 @@ class OrderExecutor:
         if self._risk is not None:
             if hasattr(self._risk, 'can_open_position'):
                 try:
-                    allowed, reason = self._risk.can_open_position(symbol, self._default_qty)
+                    risk_result = self._risk.can_open_position(symbol, self._default_qty)
+                    # Accept either (allowed, reason) tuple or {"allowed":..,"reason":..} dict
+                    if isinstance(risk_result, dict):
+                        allowed = risk_result.get("allowed", True)
+                        reason = risk_result.get("reason", "")
+                    elif isinstance(risk_result, tuple):
+                        allowed, reason = risk_result[0], risk_result[1]
+                    else:
+                        allowed, reason = True, ""
                     if not allowed:
                         self._stats.rejected += 1
                         return OrderResult(
@@ -211,10 +219,19 @@ class OrderExecutor:
                 )
 
         if self._risk is not None and hasattr(self._risk, "open_trade"):
-            self._risk.open_trade(
-                symbol=symbol, entry_price=price_with_slippage,
-                quantity=quantity, side=direction,
-            )
+            try:
+                self._risk.open_trade(
+                    symbol=symbol, entry_price=price_with_slippage,
+                    quantity=quantity, side=direction,
+                )
+            except TypeError:
+                # SpotRiskManager-style signature: open_trade(symbol, size_pct, entry_price)
+                try:
+                    self._risk.open_trade(
+                        symbol, quantity, price_with_slippage,
+                    )
+                except Exception as e:
+                    logger.warning("open_trade failed: %s", e)
 
         self._stats.filled += 1
         record = TradeRecord(

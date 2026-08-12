@@ -197,6 +197,12 @@ class MetaLabeler:
         if len(n_timestamps) != len(X):
             logger.warning("Timestamp count (%d) != sample count (%d), falling back to index-based split", len(n_timestamps), len(X))
             n_timestamps = np.arange(len(X))
+        elif len(n_timestamps) > 1 and np.all(n_timestamps[1:] == n_timestamps[:-1]):
+            # All timestamps identical (e.g. synthetic/test data) — no temporal
+            # ordering to split on. Fall back to index-based walk-forward so the
+            # stability gates are actually exercised instead of passing vacuously.
+            logger.warning("Timestamps are not increasing, falling back to index-based split")
+            n_timestamps = np.arange(len(X))
 
         windows = []
         stable = True

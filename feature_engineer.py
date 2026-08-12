@@ -159,31 +159,43 @@ class FeatureEngineer:
         
         # Create a copy to avoid modifying original data
         features_df = df.copy()
-        
+
+        def _add_indicator_columns(data: dict[str, pd.Series]) -> None:
+            """Add indicator columns, skipping any that already exist.
+
+            Avoids duplicate columns when the input is already-engineered
+            features (e.g. a previously saved features_*.csv being re-fed
+            through the pipeline), which otherwise breaks downstream
+            alignment like ``df['close'] / df.get('sma_20', ...)``.
+            """
+            for col, series in data.items():
+                if col not in features_df.columns:
+                    features_df[col] = series
+
         # Price-based indicators
-        features_df['rsi'] = self.indicators.rsi(df['close'])
-        
+        _add_indicator_columns({'rsi': self.indicators.rsi(df['close'])})
+
         macd_data = self.indicators.macd(df['close'])
-        features_df = pd.concat([features_df, pd.DataFrame(macd_data)], axis=1)
-        
+        _add_indicator_columns(macd_data)
+
         bb_data = self.indicators.bollinger_bands(df['close'])
-        features_df = pd.concat([features_df, pd.DataFrame(bb_data)], axis=1)
-        
+        _add_indicator_columns(bb_data)
+
         ma_data = self.indicators.moving_averages(df['close'])
-        features_df = pd.concat([features_df, pd.DataFrame(ma_data)], axis=1)
-        
+        _add_indicator_columns(ma_data)
+
         # Price-action indicators
         stoch_data = self.indicators.stochastic(df['high'], df['low'], df['close'])
-        features_df = pd.concat([features_df, pd.DataFrame(stoch_data)], axis=1)
-        
-        features_df['williams_r'] = self.indicators.williams_r(df['high'], df['low'], df['close'])
-        features_df['cci'] = self.indicators.cci(df['high'], df['low'], df['close'])
-        features_df['atr'] = self.indicators.atr(df['high'], df['low'], df['close'])
-        
+        _add_indicator_columns(stoch_data)
+
+        _add_indicator_columns({'williams_r': self.indicators.williams_r(df['high'], df['low'], df['close'])})
+        _add_indicator_columns({'cci': self.indicators.cci(df['high'], df['low'], df['close'])})
+        _add_indicator_columns({'atr': self.indicators.atr(df['high'], df['low'], df['close'])})
+
         # Volume indicators
         vol_data = self.indicators.volume_indicators(df['volume'], df['close'])
-        features_df = pd.concat([features_df, pd.DataFrame(vol_data)], axis=1)
-        
+        _add_indicator_columns(vol_data)
+
         logger.info(f"Calculated {len([col for col in features_df.columns if col not in df.columns])} technical indicators")
         return features_df
     

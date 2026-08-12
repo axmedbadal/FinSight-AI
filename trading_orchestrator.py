@@ -97,7 +97,15 @@ class TradingOrchestrator:
             if self._risk is not None:
                 if hasattr(self._risk, 'can_open_position'):
                     try:
-                        allowed, reason = self._risk.can_open_position(symbol, self._executor._default_qty)
+                        risk_result = self._risk.can_open_position(symbol, self._executor._default_qty)
+                        # Accept either (allowed, reason) tuple or {"allowed":..,"reason":..} dict
+                        if isinstance(risk_result, dict):
+                            allowed = risk_result.get("allowed", True)
+                            reason = risk_result.get("reason", "")
+                        elif isinstance(risk_result, tuple):
+                            allowed, reason = risk_result[0], risk_result[1]
+                        else:
+                            allowed, reason = True, ""
                         if not allowed:
                             errors.append(f"risk gate: {reason}")
                     except TypeError:

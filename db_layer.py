@@ -274,25 +274,36 @@ class DatabaseManager:
     """
 
     def __init__(self, config: DatabaseConfig | None = None):
+        explicit_config = config is not None
         self._config = config or DatabaseConfig()
 
-        # Override from environment first, then config.json
-        backend = os.environ.get("DB_BACKEND", self._config.backend)
-        db_url = os.environ.get("DATABASE_URL", self._config.database_url)
+        # Explicitly-passed config is authoritative. Only fall back to
+        # environment + config.json when no config was supplied.
+        if not explicit_config:
+            # Override from environment first, then config.json
+            backend = os.environ.get("DB_BACKEND", self._config.backend)
+            db_url = os.environ.get("DATABASE_URL", self._config.database_url)
 
-        # Also check config.json for database section
-        try:
-            import json as _json
-            config_path = Path("config.json")
-            if config_path.exists():
-                raw = _json.loads(config_path.read_text())
-                db_cfg = raw.get("database", {})
-                if not backend or backend == "sqlite":
-                    backend = db_cfg.get("backend", backend)
-                if not db_url:
-                    db_url = db_cfg.get("database_url", db_url)
-        except Exception:
-            pass
+            # Also check config.json for database section
+            try:
+                import json as _json
+                config_path = Path("config.json")
+                if config_path.exists():
+                    raw = _json.loads(config_path.read_text())
+                    db_cfg = raw.get("database", {})
+                    if not backend or backend == "sqlite":
+                        backend = db_cfg.get("backend", backend)
+                    if not db_url:
+                        db_url = db_cfg.get("database_url", db_url)
+            except Exception:
+                pass
+
+            self._config.backend = backend
+            if db_url:
+                self._config.database_url = db_url
+
+        backend = self._config.backend
+        db_url = self._config.database_url
 
         if backend == "timescaledb" or db_url:
             if not _HAS_ASYNCPG:
