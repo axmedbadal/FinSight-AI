@@ -1542,9 +1542,10 @@ function loadKPIs() {
     if (metrics.length) $('kpi-data').textContent = metrics[0].value > 0 ? 'OK' : 'WARN';
     else $('kpi-data').textContent = '--';
   });
-  api('/api/monitoring/metrics?type=performance&limit=1').then(function(data) {
+  api('/api/monitoring/metrics?type=performance&name=model_accuracy&hours=168&limit=1').then(function(data) {
     var metrics = data.data || [];
     if (metrics.length) { var v = parseFloat(metrics[0].value) || 0; $('kpi-model').textContent = (v * 100).toFixed(0) + '%'; }
+    else $('kpi-model').textContent = '--';
   });
   api('/api/trading/stats').then(function(data) {
     var s = data.data || {};

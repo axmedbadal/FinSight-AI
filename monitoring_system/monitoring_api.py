@@ -210,6 +210,7 @@ def get_metrics():
     """Get metrics with optional filtering"""
     try:
         metric_type = request.args.get('type')
+        metric_name = request.args.get('name')
         try:
             hours = int(request.args.get('hours', 1))
         except (ValueError, TypeError):
@@ -229,13 +230,17 @@ def get_metrics():
                 FROM metrics
                 WHERE timestamp > ?
             '''
+            params = [threshold]
             
             if metric_type:
-                query += ' AND metric_type = ? ORDER BY timestamp DESC LIMIT ?'
-                cursor.execute(query, (threshold, metric_type, limit))
-            else:
-                query += ' ORDER BY timestamp DESC LIMIT ?'
-                cursor.execute(query, (threshold, limit))
+                query += ' AND metric_type = ?'
+                params.append(metric_type)
+            if metric_name:
+                query += ' AND name = ?'
+                params.append(metric_name)
+            query += ' ORDER BY timestamp DESC LIMIT ?'
+            params.append(limit)
+            cursor.execute(query, params)
             
             results = cursor.fetchall()
         finally:
@@ -1322,32 +1327,61 @@ def get_rejected_signals():
 def get_market_mtf():
     """Return higher-timeframe trend directions for MTF alignment badges.
 
-    Reads the latest council state and maps each symbol's higher timeframe
-    signals (15m/1h/4h) into a per-symbol dict of directions.
+    Computes per-timeframe (5m/15m/1h/4h) directions from the raw OHLCV CSVs
+    using the same fast-SMA-vs-slow-SMA heuristic as
+    ``main.MonitoringService._compute_tf_directions``. Falls back to the
+    persisted council state if no CSVs are present.
     """
     try:
         symbol = (request.args.get('symbol') or '').upper()
-        path = _PROJECT_ROOT / 'data' / 'council_state.json'
-        result = {}
-        if path.exists():
+        if not symbol:
+            return jsonify({'success': True, 'data': {},
+                            'timestamp': datetime.now().isoformat()})
+
+        raw_dir = _PROJECT_ROOT / 'data' / 'raw'
+        result: dict[str, str] = {}
+        for tf in ('5m', '15m', '1h', '4h'):
+            files = list(raw_dir.glob(f'*{symbol}_{tf}_*.csv'))
+            if not files:
+                files = list(raw_dir.glob(f'*{symbol}_{tf}.csv'))
+            if not files:
+                result[tf] = 'none'
+                continue
+            latest = max(files, key=lambda p: p.stat().st_mtime)
             try:
-                with open(path) as f:
-                    raw = json.load(f)
-            except (OSError, json.JSONDecodeError):
-                raw = {}
-            for sig in raw.get('agent_signals', []):
-                sym = (sig.get('symbol') or '').upper()
-                tf = (sig.get('timeframe') or '').lower()
-                direction = (sig.get('direction') or sig.get('signal_type') or '').upper()
-                if not sym or not tf:
+                import pandas as pd
+                df = pd.read_csv(latest)
+                closes = df['close'].dropna()
+                if len(closes) < 11:
+                    result[tf] = 'flat'
                     continue
-                if tf in ('15m', '1h', '4h') and direction in ('BUY', 'SELL', 'NEUTRAL'):
-                    result.setdefault(sym, {})[tf] = direction
-        if symbol and symbol in result:
-            data = result[symbol]
-        else:
-            data = result.get(symbol) or {}
-        return jsonify({'success': True, 'data': data,
+                fast = closes.tail(10).mean()
+                slow = closes.tail(30).mean() if len(closes) >= 30 else closes.mean()
+                if fast > slow * 1.001:
+                    result[tf] = 'up'
+                elif fast < slow * 0.999:
+                    result[tf] = 'down'
+                else:
+                    result[tf] = 'flat'
+            except Exception:
+                result[tf] = 'none'
+
+        # Fallback: persist timeframe directions from council state if CSVs are stale/missing.
+        if all(v == 'none' for v in result.values()):
+            path = _PROJECT_ROOT / 'data' / 'council_state.json'
+            if path.exists():
+                try:
+                    with open(path) as f:
+                        raw = json.load(f)
+                except (OSError, json.JSONDecodeError):
+                    raw = {}
+                for sig in raw.get('agent_signals', []):
+                    tf = (sig.get('timeframe') or '').lower()
+                    direction = (sig.get('direction') or sig.get('signal_type') or '').upper()
+                    if tf in ('5m', '15m', '1h', '4h') and direction in ('BUY', 'SELL', 'NEUTRAL', 'HOLD'):
+                        result[tf] = 'up' if direction == 'BUY' else ('down' if direction == 'SELL' else 'flat')
+
+        return jsonify({'success': True, 'data': result,
                         'timestamp': datetime.now().isoformat()})
     except Exception as e:
         logger.warning(f"Error in market/mtf: {e}")
