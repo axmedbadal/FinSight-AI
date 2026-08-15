@@ -245,9 +245,17 @@ class DataCollector:
             max_concurrent_requests = max_workers
 
         self.max_concurrent_requests: int = max_concurrent_requests
-        self.rate_limiter: RateLimiter = RateLimiter(20, 60)  # 20 requests per minute
+        self.rate_limiter: RateLimiter = RateLimiter(20, 60)  # Global safety net: 20 requests per minute
         # Dedicated Yahoo rate limiter: ~5 req / 60s (more conservative to avoid 429)
         self._yahoo_rate_limiter: RateLimiter = RateLimiter(5, 60)
+        # Per-source rate limiters (spec 2.1.B): separate limits per data provider.
+        # The global limiter remains as a safety net; source limiters gate each provider.
+        self._source_limiters: dict[str, RateLimiter] = {
+            'binance': RateLimiter(1200, 60),          # 1200 req/min (weight-based)
+            'yahoo': RateLimiter(2000, 3600),          # 2000 req/hour
+            'alpha_vantage': RateLimiter(5, 60),       # 5 req/min (free tier)
+            'coingecko': RateLimiter(30, 60),          # 30 req/min
+        }
         self.base_urls: dict[str, str] = {
             'binance': 'https://api.binance.com/api/v3',
             'binance_futures': 'https://fapi.binance.com/fapi/v1',
@@ -277,6 +285,16 @@ class DataCollector:
         # Initialize Yahoo Finance caches
         self._yahoo_quote_cache: dict[str, dict[str, Any]] = {}
         self._yahoo_history_cache: dict[tuple[str, str, str], pd.DataFrame] = {}
+
+        # Data source health + freshness tracking (spec 2.1.A.5-6)
+        self.data_source: str = "unknown"          # "binance" | "yahoo" | "unknown"
+        self._last_ohclv_fetch: dict[tuple[str, str], float] = {}  # (symbol, interval) -> epoch
+        self._fetch_failures: dict[tuple[str, str], int] = {}
+        self._ws_health: dict[str, Any] = {
+            "connected": False,
+            "reconnect_count": 0,
+            "last_event_ts": 0.0,
+        }
 
         # Create data directories
         if data_dir is not None:
@@ -399,6 +417,90 @@ class DataCollector:
             await self.session.close()
             logger.info("HTTP session closed and resources released")
 
+    @staticmethod
+    def _source_for_url(url: str) -> str:
+        """Return the data-source key for a URL (binance/yahoo/alpha_vantage/coingecko)."""
+        if 'binance.com' in url:
+            return 'binance'
+        if 'yahoo.com' in url or 'yfinance' in url:
+            return 'yahoo'
+        if 'alphavantage.co' in url:
+            return 'alpha_vantage'
+        if 'coingecko.com' in url or 'api.coingecko' in url:
+            return 'coingecko'
+        return 'binance'
+
+    async def check_data_source_health(self, timeout: float = 5.0) -> str:
+        """Probe Binance REST ping and set the active data source flag.
+
+        If Binance /api/v3/ping responds within ``timeout`` seconds, mark
+        ``self.data_source = "binance"`` and disable the Yahoo fallback
+        preference. Otherwise mark ``"yahoo"`` so callers route through
+        Yahoo. Logs the decision at WARNING level when falling back.
+        """
+        import socket as _socket
+
+        logger.info("Checking data source health: probing Binance /api/v3/ping")
+        try:
+            sock = _socket.create_connection(('api.binance.com', 443), timeout=timeout)
+            sock.close()
+        except OSError as e:
+            logger.warning(f"Binance ping failed ({e!s}); falling back to Yahoo Finance")
+            self.data_source = "yahoo"
+            return self.data_source
+        try:
+            async with self.get_session() as session:
+                async with session.get(
+                    f"{self.base_urls['binance']}/ping", timeout=aiohttp.ClientTimeout(total=timeout)
+                ) as resp:
+                    if resp.status == 200:
+                        logger.info("Binance REST ping OK — using Binance as primary data source")
+                        self.data_source = "binance"
+                        return self.data_source
+                    logger.warning(f"Binance ping HTTP {resp.status}; falling back to Yahoo Finance")
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+            logger.warning(f"Binance ping error ({e!s}); falling back to Yahoo Finance")
+        self.data_source = "yahoo"
+        return self.data_source
+
+    def record_fetch(self, symbol: str, interval: str) -> None:
+        """Record the timestamp of a successful OHLCV fetch for a symbol/interval."""
+        self._last_ohclv_fetch[(symbol, interval)] = time.time()
+        self._fetch_failures[(symbol, interval)] = 0
+
+    def record_fetch_failure(self, symbol: str, interval: str) -> int:
+        """Record a failed fetch and return the consecutive failure count."""
+        key = (symbol, interval)
+        self._fetch_failures[key] = self._fetch_failures.get(key, 0) + 1
+        return self._fetch_failures[key]
+
+    def is_symbol_stale(self, symbol: str, interval: str,
+                        max_age_seconds: int = 300) -> bool:
+        """True if the most recent successful fetch for symbol/interval is
+        older than ``max_age_seconds`` (spec 2.1.A.6: 5-minute freshness)."""
+        last = self._last_ohclv_fetch.get((symbol, interval))
+        if last is None:
+            return True
+        return (time.time() - last) > max_age_seconds
+
+    def freshness_report(self, symbols: list[str],
+                         intervals: list[str] | None = None) -> dict[str, Any]:
+        """Return per-symbol freshness info for the System Health view."""
+        if intervals is None:
+            intervals = ['5m', '15m', '1h', '4h', '1d']
+        report: dict[str, Any] = {}
+        for symbol in symbols:
+            entries = {}
+            for interval in intervals:
+                last = self._last_ohclv_fetch.get((symbol, interval))
+                entries[interval] = {
+                    'last_fetch_ts': last,
+                    'stale': self.is_symbol_stale(symbol, interval),
+                    'failures': self._fetch_failures.get((symbol, interval), 0),
+                }
+            report[symbol] = entries
+        return report
+
     def _yahoo_circuit_open(self) -> bool:
         """Return True if the Yahoo Finance circuit breaker is currently open
         (i.e. we recently received several 429s and should stop hammering)."""
@@ -519,11 +621,20 @@ class DataCollector:
             try:
                 # Wait for rate limit if necessary
                 token = await self.rate_limiter.wait()
+                # Per-source token bucket (spec 2.1.B): Binance 1200/min,
+                # Yahoo 2000/h, Alpha Vantage 5/min, CoinGecko 30/min.
+                source = self._source_for_url(url)
+                source_limiter = self._source_limiters.get(source)
+                source_token = None
+                if source_limiter is not None and source_limiter is not self.rate_limiter:
+                    source_token = await source_limiter.wait()
                 if is_yahoo:
                     # Use dedicated, more conservative Yahoo rate limiter
                     yahoo_token = await self._yahoo_rate_limiter.wait()
                     if self._yahoo_circuit_open():
                         logger.warning(f"Yahoo Finance circuit breaker open, skipping request to {url}")
+                        if source_token is not None:
+                            source_limiter.release(source_token)
                         return None
 
                 # Browser-like headers to avoid 429 from Yahoo Finance and other APIs
@@ -567,10 +678,13 @@ class DataCollector:
                         # Non-2xx response: release the slot so we don't burn
                         # capacity on requests the server never accepted.
                         self.rate_limiter.release(token)
+                        if source_token is not None:
+                            source_limiter.release(source_token)
                         if yahoo_token is not None:
                             self._yahoo_rate_limiter.release(yahoo_token)
                         token = None
                         yahoo_token = None
+                        source_token = None
 
                         if response.status == 429:
                             # Rate limit exceeded - wait longer before retry
@@ -605,7 +719,10 @@ class DataCollector:
             except asyncio.TimeoutError:
                 # Network timeout - retry with exponential backoff
                 self._release_tokens(token, yahoo_token)
+                if source_token is not None:
+                    source_limiter.release(source_token)
                 token = yahoo_token = None
+                source_token = None
                 logger.warning(f"Timeout error on attempt {attempt + 1}/{retry_count} for {url}")
                 if attempt < retry_count - 1:
                     wait_time = 2 ** attempt + random.uniform(0, 1)
@@ -615,7 +732,10 @@ class DataCollector:
             except aiohttp.ClientError as e:
                 # Network-related errors (connection refused, DNS failure, etc.)
                 self._release_tokens(token, yahoo_token)
+                if source_token is not None:
+                    source_limiter.release(source_token)
                 token = yahoo_token = None
+                source_token = None
                 logger.error(f"Network error on attempt {attempt + 1}/{retry_count} for {url}: {e!s}")
                 if attempt < retry_count - 1:
                     wait_time = 2 ** attempt + random.uniform(0, 1)
@@ -625,7 +745,10 @@ class DataCollector:
             except Exception as e:
                 # Unexpected errors (JSON parsing, etc.)
                 self._release_tokens(token, yahoo_token)
+                if source_token is not None:
+                    source_limiter.release(source_token)
                 token = yahoo_token = None
+                source_token = None
                 logger.error(f"Unexpected error on attempt {attempt + 1}/{retry_count} for {url}: {e!s}")
                 if attempt < retry_count - 1:
                     wait_time = 2 ** attempt + random.uniform(0, 1)
@@ -722,6 +845,7 @@ class DataCollector:
             df = df[['timestamp', 'open', 'high', 'low', 'close', 'volume']].copy()
             df.set_index('timestamp', inplace=True)
 
+            self.record_fetch(symbol, interval)
             logger.info(f"Successfully fetched {len(df)} klines for {symbol}")
             return df
 

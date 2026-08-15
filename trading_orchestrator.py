@@ -53,8 +53,8 @@ class TradingOrchestrator:
         try:
             if features.empty:
                 return 0.0
-            from feature_engineer import TechnicalIndicators
-            atr = TechnicalIndicators.atr(features["high"], features["low"], features["close"], window=period)
+            from finsight_ai.core import indicators
+            atr = indicators.calculate_atr(features["high"], features["low"], features["close"], period=period)
             return float(atr.iloc[-1]) if not atr.empty else 0.0
         except Exception:
             return 0.0

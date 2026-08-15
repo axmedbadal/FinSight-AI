@@ -13,6 +13,8 @@ Date: 2026-05-17
 
 import pandas as pd
 
+from finsight_ai.core.config import settings as _cfg
+
 from .base_agent import AgentSignal, AgentSignalType, TradingAgent
 
 
@@ -71,8 +73,8 @@ class TrendAgent(TradingAgent):
             rationale_parts.append("Death crossover with bearish MACD")
             
         # Boost confidence if it matches the regime
-        if (signal_type == AgentSignalType.BUY and market_regime == "TRENDING_UP") or \
-           (signal_type == AgentSignalType.SELL and market_regime == "TRENDING_DOWN"):
+        if (signal_type == AgentSignalType.BUY and market_regime == _cfg.REGIME_TRENDING_UP) or \
+           (signal_type == AgentSignalType.SELL and market_regime == _cfg.REGIME_TRENDING_DOWN):
             confidence = min(1.0, confidence + 0.15)
             rationale_parts.append(f"Aligned with {market_regime} regime")
             
@@ -86,6 +88,6 @@ class TrendAgent(TradingAgent):
                 'ema_fast': ema_fast,
                 'ema_slow': ema_slow,
                 'macd': macd,
-                'regime_alignment': market_regime in ["TRENDING_UP", "TRENDING_DOWN"]
+                'regime_alignment': market_regime in [_cfg.REGIME_TRENDING_UP, _cfg.REGIME_TRENDING_DOWN]
             }
         )

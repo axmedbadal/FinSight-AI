@@ -194,6 +194,12 @@ class FinSightConfig(BaseModel):
     default_timeframe: str = Field(default=DEFAULT_TIMEFRAME)
     mtf_alignment_required: bool = True
     mtf_min_agreement: int = Field(default=2, ge=1)
+    signal_timeframe: str = Field(default="5m")
+    min_confidence: float = Field(default=0.2, ge=0.0, le=1.0)
+    data_source_priority: list[str] = Field(
+        default_factory=lambda: ["binance", "yahoo", "alpha_vantage"],
+        description="Data source failover priority (spec 2.1.A.7)",
+    )
 
     # ── MTF alignment rules ──
     mtf_rules: MTFConfig = Field(default_factory=MTFConfig)

@@ -103,11 +103,8 @@ class AnalysisAgent(TradingAgent):
 
         rsi_period = 14
         if len(close_series) > rsi_period:
-            delta = close_series.diff()
-            gain = delta.where(delta > 0, 0).rolling(rsi_period).mean()
-            loss = (-delta.where(delta < 0, 0)).rolling(rsi_period).mean()
-            rs = gain / loss.replace(0, 1e-10)
-            rsi = 100 - (100 / (1 + rs))
+            from finsight_ai.core import indicators
+            rsi = indicators.calculate_rsi(close_series, period=rsi_period)
             current_rsi = float(rsi.iloc[-1])
         else:
             current_rsi = 50.0
@@ -130,9 +127,10 @@ class AnalysisAgent(TradingAgent):
             bearish_signals += 1
         total_signals += 1
 
-        if current_rsi < 35:
+        from finsight_ai.core.config import settings as _cfg
+        if current_rsi < _cfg.RSI_OVERSOLD_SOFT:
             bullish_signals += 1
-        elif current_rsi > 65:
+        elif current_rsi > _cfg.RSI_OVERBOUGHT_SOFT:
             bearish_signals += 1
         total_signals += 1
 

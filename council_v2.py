@@ -91,19 +91,20 @@ class CouncilSignal:
 
 
 def _rsi_signal(close: pd.Series) -> tuple[str, float]:
-    from feature_engineer import TechnicalIndicators
-    rsi = TechnicalIndicators.rsi(close, window=14)
+    from finsight_ai.core import indicators
+    from finsight_ai.core.config import settings as _cfg
+    rsi = indicators.calculate_rsi(close)
     val = float(rsi.iloc[-1]) if not rsi.empty else 50
-    if val < 30:
+    if val < _cfg.RSI_OVERSOLD:
         return "BUY", max(0.5, 1.0 - val / 100)
-    elif val > 70:
+    elif val > _cfg.RSI_OVERBOUGHT:
         return "SELL", max(0.5, val / 100)
     return "NEUTRAL", 0.0
 
 
 def _macd_signal(close: pd.Series) -> tuple[str, float]:
-    from feature_engineer import TechnicalIndicators
-    result = TechnicalIndicators.macd(close, fast=12, slow=26, signal=9)
+    from finsight_ai.core import indicators
+    result = indicators.calculate_macd(close)
     macd_line = result["macd"]
     signal_line = result["signal"]
     if len(macd_line) >= 2 and len(signal_line) >= 2:
@@ -115,8 +116,8 @@ def _macd_signal(close: pd.Series) -> tuple[str, float]:
 
 
 def _bb_signal(close: pd.Series, high: pd.Series, low: pd.Series) -> tuple[str, float]:
-    from feature_engineer import TechnicalIndicators
-    bands = TechnicalIndicators.bollinger_bands(close, window=20, num_std=2)
+    from finsight_ai.core import indicators
+    bands = indicators.calculate_bollinger_bands(close)
     price = float(close.iloc[-1]) if not close.empty else 0
     if price <= float(bands["bb_lower"].iloc[-1]):
         return "BUY", 0.7
@@ -126,8 +127,8 @@ def _bb_signal(close: pd.Series, high: pd.Series, low: pd.Series) -> tuple[str, 
 
 
 def _atr_volatility(high: pd.Series, low: pd.Series, close: pd.Series) -> float:
-    from feature_engineer import TechnicalIndicators
-    atr = TechnicalIndicators.atr(high, low, close, window=14)
+    from finsight_ai.core import indicators
+    atr = indicators.calculate_atr(high, low, close)
     return float(atr.iloc[-1]) if not atr.empty else 0.0
 
 
@@ -341,6 +342,15 @@ class CouncilOrchestrator:
     def _momentum_signal(self, close, high, low, volume, features, sentiment, regime) -> tuple[str, float]:
         dir_rsi, conf_rsi = _rsi_signal(close)
         dir_macd, conf_macd = _macd_signal(close)
+        # RSI divergence overrides when present: weakening momentum in the
+        # opposite direction is a higher-quality signal than plain RSI/MACD.
+        if len(close) >= 2 * 5:
+            from finsight_ai.core import indicators
+            div = indicators.detect_rsi_divergence(close, high, low)
+            if div['bullish'].iloc[-1]:
+                return "BUY", max(0.7, conf_rsi * 0.5)
+            if div['bearish'].iloc[-1]:
+                return "SELL", max(0.7, conf_rsi * 0.5)
         if dir_macd != "NEUTRAL":
             return dir_macd, max(conf_macd, conf_rsi * 0.5)
         return dir_rsi, conf_rsi * 0.5

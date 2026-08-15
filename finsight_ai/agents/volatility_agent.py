@@ -13,6 +13,8 @@ Date: 2026-05-17
 
 import pandas as pd
 
+from finsight_ai.core.config import settings as _cfg
+
 from .base_agent import AgentSignal, AgentSignalType, TradingAgent
 
 
@@ -78,7 +80,7 @@ class VolatilityAgent(TradingAgent):
             # Don't give a signal yet, just monitor
             
         # Boost confidence if regime is Volatile
-        if market_regime == "VOLATILE":
+        if market_regime == _cfg.REGIME_VOLATILE:
             confidence = min(1.0, confidence + 0.1)
             rationale_parts.append("Confirmed by high volatility environment")
             
@@ -91,6 +93,6 @@ class VolatilityAgent(TradingAgent):
             metadata={
                 'atr_ratio': atr / avg_atr if avg_atr != 0 else 1.0,
                 'volume_ratio': volume / avg_volume if avg_volume != 0 else 1.0,
-                'regime_alignment': market_regime == "VOLATILE"
+                'regime_alignment': market_regime == _cfg.REGIME_VOLATILE
             }
         )

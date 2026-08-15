@@ -1,0 +1,54 @@
+{
+  "monitoring": {
+    "enabled": true,
+    "api_port": 5000,
+    "dashboard_port": 5000,
+    "websocket_enabled": true,
+    "database_path": "C:\\Users\\Admin\\Desktop\\Python-Codes\\Ai-Agents\\FinSight AI\\data\\monitoring.db",
+    "log_level": "INFO",
+    "refresh_interval": 30
+  },
+  "alerts": {
+    "email_enabled": false,
+    "webhook_enabled": false,
+    "sms_enabled": false,
+    "escalation_levels": {
+      "warning": 1,
+      "critical": 3
+    },
+    "auto_acknowledge": false
+  },
+  "components": {
+    "data_collector": {
+      "enabled": true,
+      "interval": 60
+    },
+    "ml_trainer": {
+      "enabled": true,
+      "interval": 300
+    },
+    "risk_manager": {
+      "enabled": true,
+      "interval": 120
+    },
+    "signal_generator": {
+      "enabled": true,
+      "interval": 30
+    },
+    "news_analyzer": {
+      "enabled": true,
+      "interval": 300
+    }
+  },
+  "dashboard": {
+    "theme": "light",
+    "refresh_rate": 1000,
+    "chart_retention": 100,
+    "show_trends": true
+  },
+  "mobile_app": {
+    "enabled": true,
+    "generate_app": true,
+    "api_endpoint": "http://localhost:5000"
+  }
+}

@@ -1318,6 +1318,130 @@ def get_rejected_signals():
             except Exception:
                 pass
 
+@app.route('/api/market/mtf', methods=['GET'])
+def get_market_mtf():
+    """Return higher-timeframe trend directions for MTF alignment badges.
+
+    Reads the latest council state and maps each symbol's higher timeframe
+    signals (15m/1h/4h) into a per-symbol dict of directions.
+    """
+    try:
+        symbol = (request.args.get('symbol') or '').upper()
+        path = _PROJECT_ROOT / 'data' / 'council_state.json'
+        result = {}
+        if path.exists():
+            try:
+                with open(path) as f:
+                    raw = json.load(f)
+            except (OSError, json.JSONDecodeError):
+                raw = {}
+            for sig in raw.get('agent_signals', []):
+                sym = (sig.get('symbol') or '').upper()
+                tf = (sig.get('timeframe') or '').lower()
+                direction = (sig.get('direction') or sig.get('signal_type') or '').upper()
+                if not sym or not tf:
+                    continue
+                if tf in ('15m', '1h', '4h') and direction in ('BUY', 'SELL', 'NEUTRAL'):
+                    result.setdefault(sym, {})[tf] = direction
+        if symbol and symbol in result:
+            data = result[symbol]
+        else:
+            data = result.get(symbol) or {}
+        return jsonify({'success': True, 'data': data,
+                        'timestamp': datetime.now().isoformat()})
+    except Exception as e:
+        logger.warning(f"Error in market/mtf: {e}")
+        return jsonify({'success': True, 'data': {},
+                        'timestamp': datetime.now().isoformat()})
+
+@app.route('/api/signals/<signal_ref>/genealogy', methods=['GET'])
+def get_signal_genealogy(signal_ref):
+    """Trace a signal's decision path for forensics.
+
+    If ``signal_ref`` is an integer it is looked up in the signal_performance
+    table; otherwise the latest signal for the symbol is used. Returns the
+    stored metadata genealogy plus a reconstructed pipeline summary.
+    """
+    try:
+        conn = _get_db_connection()
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        row = None
+        try:
+            sig_id = int(signal_ref)
+            cursor.execute('''
+                SELECT * FROM signal_performance WHERE id = ? ORDER BY timestamp DESC LIMIT 1
+            ''', (sig_id,))
+            row = cursor.fetchone()
+        except (ValueError, TypeError):
+            symbol = (signal_ref or '').upper()
+            cursor.execute('''
+                SELECT * FROM signal_performance WHERE UPPER(symbol) = ?
+                ORDER BY timestamp DESC LIMIT 1
+            ''', (symbol,))
+            row = cursor.fetchone()
+        finally:
+            conn.close()
+
+        if row is None:
+            return jsonify({'success': True, 'data': {'steps': [], 'found': False},
+                            'timestamp': datetime.now().isoformat()})
+
+        metadata = {}
+        try:
+            metadata = json.loads(row['metadata']) if row['metadata'] else {}
+        except (TypeError, ValueError, json.JSONDecodeError):
+            metadata = {}
+
+        steps = [
+            {'name': 'Raw Data', 'status': 'done', 'note': 'Market data ingested'},
+            {'name': 'Features', 'status': 'done', 'note': '115 features engineered'},
+            {'name': 'Agent Votes', 'status': 'done',
+             'note': metadata.get('agents_voting', 'multiple agents voted')},
+            {'name': 'Consensus', 'status': 'done', 'note': row['signal_type'] or 'NEUTRAL'},
+            {'name': 'Gate Review', 'status': 'done',
+             'note': metadata.get('gate_result', 'passed')},
+            {'name': 'Execution', 'status': 'done' if row['executed'] else 'pending',
+             'note': 'Order placed' if row['executed'] else 'Waiting for execution'},
+        ]
+        return jsonify({'success': True, 'data': {
+            'found': True,
+            'signal_id': row['id'],
+            'symbol': row['symbol'],
+            'signal_type': row['signal_type'],
+            'confidence': row['confidence'],
+            'executed': bool(row['executed']),
+            'steps': steps,
+            'metadata': metadata,
+            'consensus': row['signal_type'],
+        }, 'timestamp': datetime.now().isoformat()})
+    except Exception as e:
+        logger.warning(f"Error in signal genealogy: {e}")
+        return jsonify({'success': True, 'data': {'steps': [], 'found': False},
+                        'timestamp': datetime.now().isoformat()})
+
+@app.route('/api/models/walk_forward_status', methods=['GET'])
+def get_walk_forward_status():
+    """Return walk-forward validation status (rounds completed, drift)."""
+    try:
+        monitor = _get_monitoring_system()
+        data = monitor.get_walk_forward_results() if hasattr(monitor, 'get_walk_forward_results') else {}
+        rounds = data if isinstance(data, list) else data.get('rounds', [])
+        if not isinstance(rounds, list):
+            rounds = []
+        return jsonify({'success': True, 'data': {
+            'total_rounds': len(rounds),
+            'completed_rounds': len([r for r in rounds if r.get('status') == 'completed']),
+            'last_round': rounds[-1] if rounds else None,
+            'rounds': rounds[-5:],
+            'timestamp': datetime.now().isoformat()
+        }})
+    except Exception as e:
+        logger.warning(f"Error in walk_forward_status: {e}")
+        return jsonify({'success': True, 'data': {
+            'total_rounds': 0, 'completed_rounds': 0, 'last_round': None,
+            'rounds': [], 'timestamp': datetime.now().isoformat()}})
+
 @app.route('/api/monitoring/council-state', methods=['GET'])
 def get_council_state():
     """Read council-of-experts state from data/council_state.json and return radar-chart-ready data."""

@@ -12,9 +12,27 @@ This module provides comprehensive logging setup with:
 import json
 import logging
 import logging.handlers
+import os
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
+
+
+def _log_env() -> str:
+    """Return 'test' when running under pytest, otherwise 'production'."""
+    if os.getenv("PYTEST_CURRENT_TEST") or os.getenv("FINIGHT_TEST_MODE") \
+            or os.getenv("FINSIGHT_TEST_MODE"):
+        return "test"
+    return "production"
+
+
+def _log_root(log_dir: str) -> Path:
+    """Logs are split between logs/production/ and logs/test/ (spec 2.5.A.4)."""
+    base = Path(log_dir)
+    env_dir = base / _log_env()
+    env_dir.mkdir(parents=True, exist_ok=True)
+    return env_dir
 
 
 class StructuredFormatter(logging.Formatter):
@@ -80,7 +98,7 @@ class ComponentLogger:
     """Container for loggers of different components"""
     
     def __init__(self, log_dir: str = "logs"):
-        self.log_dir = Path(log_dir)
+        self.log_dir = _log_root(log_dir)
         self.log_dir.mkdir(exist_ok=True)
         
         # Main loggers dictionary
@@ -337,6 +355,51 @@ def close_logging() -> None:
     if _logging_instance is not None:
         _logging_instance.close_all_handlers()
         _logging_instance = None
+
+
+def cleanup_old_logs(log_dir: str = "logs", max_age_days: int = 30) -> int:
+    """Delete .log files older than ``max_age_days`` (spec 2.5.A.3).
+
+    Returns the number of files deleted.
+    """
+    base = Path(log_dir)
+    if not base.exists():
+        return 0
+    cutoff = datetime.now() - timedelta(days=max_age_days)
+    removed = 0
+    for log_file in base.rglob("*.log"):
+        try:
+            mtime = datetime.fromtimestamp(log_file.stat().st_mtime)
+            if mtime < cutoff:
+                log_file.unlink()
+                removed += 1
+        except OSError:
+            continue
+    if removed:
+        _logger = logging.getLogger("main")
+        _logger.info(f"Log cleanup removed {removed} file(s) older than {max_age_days} days")
+    return removed
+
+
+def log_disk_usage(log_dir: str = "logs") -> dict[str, Any]:
+    """Return per-log-file size info for the System Health view (spec 2.5.A.5)."""
+    base = Path(log_dir)
+    usage: dict[str, Any] = {"total_bytes": 0, "files": []}
+    if not base.exists():
+        return usage
+    for log_file in sorted(base.rglob("*.log")):
+        try:
+            size = log_file.stat().st_size
+        except OSError:
+            continue
+        usage["files"].append({
+            "path": str(log_file),
+            "bytes": size,
+            "kb": round(size / 1024, 1),
+        })
+        usage["total_bytes"] += size
+    usage["total_kb"] = round(usage["total_bytes"] / 1024, 1)
+    return usage
 
 
 # Cleanup on exit

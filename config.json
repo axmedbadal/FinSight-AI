@@ -22,6 +22,7 @@
     "mtf_min_agreement": 2,
     "signal_timeframe": "5m",
     "min_confidence": 0.2,
+    "data_source_priority": ["binance", "yahoo", "alpha_vantage"],
 
     "win_definition": {
         "max_holding_candles": 24,

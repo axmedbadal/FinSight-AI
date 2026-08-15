@@ -248,6 +248,15 @@ class SystemOrchestrator:
                     max_workers=self.config.max_workers,
                     enable_yahoo_finance=self.config.enable_yahoo_finance
                 )
+                # Data source health check (spec 2.1.A.5): probe Binance once at
+                # startup and set the active data source flag (binance/yahoo).
+                try:
+                    source = await self.data_collector.check_data_source_health(timeout=5.0)
+                    self.logger.info(f"Active data source: {source}")
+                except Exception as e:  # pragma: no cover - defensive
+                    self.logger.warning(f"Data source health check failed ({e!s}); "
+                                        "assuming Yahoo fallback")
+                    self.data_collector.data_source = "yahoo"
             else:
                 self.logger.error("DataCollector is required but not available!")
                 raise ImportError("DataCollector module is required")

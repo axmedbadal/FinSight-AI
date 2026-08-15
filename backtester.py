@@ -123,8 +123,8 @@ class RSIStrategy(Strategy):
         if 'close' not in data.columns:
             raise ValueError("Data must contain 'close' column")
             
-        from feature_engineer import TechnicalIndicators
-        rsi = TechnicalIndicators.rsi(data['close'], window=self.parameters['rsi_period'])
+        from finsight_ai.core import indicators
+        rsi = indicators.calculate_rsi(data['close'], period=self.parameters['rsi_period'])
         
         signals = pd.Series(0, index=data.index)
         signals[rsi < self.parameters['oversold']] = 1   # Oversold - buy
@@ -184,8 +184,8 @@ class CustomStrategy(Strategy):
         if name == 'PRICE':
             return data['close']
         elif name == 'RSI':
-            from feature_engineer import TechnicalIndicators
-            return TechnicalIndicators.rsi(data['close'], window=14)
+            from finsight_ai.core import indicators
+            return indicators.calculate_rsi(data['close'], period=14)
         elif name.startswith('SMA_'):
             window = int(name.split('_')[1])
             return data['close'].rolling(window=window).mean()
@@ -211,8 +211,8 @@ class MACDStrategy(Strategy):
         if 'close' not in data.columns:
             raise ValueError("Data must contain 'close' column")
             
-        from feature_engineer import TechnicalIndicators
-        macd_result = TechnicalIndicators.macd(data['close'], fast=self.parameters['fast'], slow=self.parameters['slow'], signal=self.parameters['signal'])
+        from finsight_ai.core import indicators
+        macd_result = indicators.calculate_macd(data['close'], fast=self.parameters['fast'], slow=self.parameters['slow'], signal=self.parameters['signal'])
         macd_line = macd_result['macd']
         signal_line = macd_result['signal']
         histogram = macd_line - signal_line

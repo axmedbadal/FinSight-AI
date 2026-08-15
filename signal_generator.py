@@ -47,10 +47,11 @@ from logging_config import get_logger, setup_logging
 # Import local modules
 try:
     from correlation_manager import CorrelationManager
-    from feature_engineer import FeatureEngineer, TechnicalIndicators
+    from feature_engineer import FeatureEngineer
     from finsight_ai.agents.base_agent import AgentSignalType
     from finsight_ai.agents.consensus_manager import ConsensusManager
     from finsight_ai.agents.mean_reversion_agent import MeanReversionAgent
+    from finsight_ai.core.cache import FeatureCache
 
     # Phase 5: Council of Experts
     from finsight_ai.agents.trend_agent import TrendAgent
@@ -233,8 +234,10 @@ class SignalGenerator:
         """Initialize signal generation components."""
         try:
             # Initialize technical analysis components
-            self.technical_indicators = TechnicalIndicators()
             self.feature_engineer = FeatureEngineer()
+
+            # Phase 3.1: hybrid feature cache (in-memory + disk)
+            self.feature_cache = FeatureCache(cache_dir="data/cache/features")
             
             # Initialize sentiment: new provider abstraction layer (v5.1 Section 4)
             # LunarCrush + Santiment + CryptoPanic with automatic failover.
@@ -414,6 +417,12 @@ class SignalGenerator:
             DataFrame with technical features
         """
         try:
+            # Phase 3.1: prefer the hybrid in-memory/disk FeatureCache.
+            if self.feature_cache is not None:
+                cached = self.feature_cache.get(symbol, timeframe)
+                if cached is not None and not cached.empty:
+                    return cached
+
             # Look for feature files
             feature_files = list(self.data_dir.glob(f"processed/features/features_{symbol}_*.csv"))
             
@@ -426,6 +435,9 @@ class SignalGenerator:
                 if features_df is None:
                     self.logger.warning(f"No technical features found for {symbol}")
                     return None
+
+            if self.feature_cache is not None and features_df is not None:
+                self.feature_cache.set(symbol, timeframe, features_df)
             
             # Ensure datetime index
             if 'timestamp' in features_df.columns:
@@ -553,6 +565,59 @@ class SignalGenerator:
         except Exception as e:
             self.logger.error(f"Error calculating technical score: {e}")
             return 0.0, {}
+    
+    def _calculate_technical_score_vectorized(self, features_df: pd.DataFrame) -> pd.Series:
+        """
+        Fully vectorized technical score across the whole series (Phase 3.3).
+
+        Returns a pd.Series (indexed like ``features_df``) of overall technical
+        scores in [-1, 1] for every bar, avoiding per-bar scalar loops.
+        Semantically identical to calling ``_calculate_technical_score`` on each
+        row, so it is safe for signal generation across a full window.
+        """
+        if features_df is None or features_df.empty:
+            return pd.Series(dtype=float)
+
+        with np.errstate(invalid="ignore", divide="ignore"):
+            score_cols = {}
+
+            if 'rsi' in features_df.columns:
+                rsi = features_df['rsi']
+                score_cols['rsi'] = np.where(
+                    rsi < 30, 1.0,
+                    np.where(rsi > 70, -1.0, (50 - rsi) / 20.0),
+                )
+
+            if 'macd' in features_df.columns and 'macd_signal' in features_df.columns:
+                macd_diff = features_df['macd'] - features_df['macd_signal']
+                score_cols['macd'] = np.tanh(macd_diff * 10)
+
+            ma_columns = [col for col in features_df.columns if col.startswith('ma_')][-3:]
+            if ma_columns and 'close' in features_df.columns:
+                ma_values = features_df[ma_columns]
+                price = features_df['close']
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    ma_pct = ma_values.rdiv(price, axis=0) - 1.0
+                ma_mean = ma_pct.mean(axis=1)
+                score_cols['ma'] = np.tanh(ma_mean * 50)
+
+            if {'bb_upper', 'bb_lower', 'close'}.issubset(features_df.columns):
+                bb_range = features_df['bb_upper'] - features_df['bb_lower']
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    bb_position = (features_df['close'] - features_df['bb_lower']) / bb_range
+                score_cols['bollinger'] = np.tanh((bb_position - 0.5) * 4)
+
+            if {'volume', 'volume_sma'}.issubset(features_df.columns):
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    volume_ratio = features_df['volume'] / features_df['volume_sma']
+                score_cols['volume'] = np.tanh(volume_ratio - 1)
+
+        if not score_cols:
+            return pd.Series(0.0, index=features_df.index)
+
+        stacked = pd.DataFrame(score_cols, index=features_df.index)
+        overall = stacked.mean(axis=1).clip(-1, 1)
+        return overall.fillna(0.0)
     
     def _calculate_sentiment_score(self, sentiment_data: dict[str, float], symbol: str | None = None) -> float:
         """

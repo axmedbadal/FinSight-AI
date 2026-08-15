@@ -16,6 +16,9 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
+from feature_engineer import TechnicalIndicators
+from finsight_ai.core import indicators as _indicators
+
 logger = logging.getLogger(__name__)
 
 CRYPTO_FRESHNESS = {
@@ -143,17 +146,15 @@ class SignalPreprocessor:
         return df
 
     def _compute_technical_features(self, df: pd.DataFrame) -> pd.DataFrame:
-        from feature_engineer import TechnicalIndicators
-
         close = df["close"]
         high = df["high"]
         low = df["low"]
         volume = df["volume"]
 
-        rsi = TechnicalIndicators.rsi(close, 14)
-        macd_data = TechnicalIndicators.macd(close)
-        bb = TechnicalIndicators.bollinger_bands(close)
-        atr = TechnicalIndicators.atr(high, low, close, self.atr_period)
+        rsi = _indicators.calculate_rsi(close, period=14)
+        macd_data = _indicators.calculate_macd(close)
+        bb = _indicators.calculate_bollinger_bands(close)
+        atr = _indicators.calculate_atr(high, low, close, period=self.atr_period)
         vol_ind = TechnicalIndicators.volume_indicators(volume, close, self.volume_lookback)
 
         df["rsi"] = rsi

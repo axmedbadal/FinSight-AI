@@ -18,6 +18,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from finsight_ai.core import indicators as _canonical_indicators
+
 # Suppress warnings for cleaner output
 warnings.filterwarnings('ignore')
 
@@ -27,48 +29,27 @@ logger = logging.getLogger(__name__)
 
 
 class TechnicalIndicators:
-    """Calculate various technical indicators for financial data."""
+    """Calculate various technical indicators for financial data.
+    
+    Thin compatibility wrapper around ``finsight_ai.core.indicators``
+    (the canonical implementation per spec 2.3.A). Kept so existing callers
+    (backtester, signal_preprocessor, trading_orchestrator) continue to work.
+    """
     
     @staticmethod
     def rsi(prices: pd.Series, window: int = 14) -> pd.Series:
         """Calculate Relative Strength Index (RSI)."""
-        delta = prices.diff()
-        gain = (delta.where(delta > 0, 0)).rolling(window=window).mean()
-        loss = (-delta.where(delta < 0, 0)).rolling(window=window).mean()
-        rs = gain / loss
-        rsi = 100 - (100 / (1 + rs))
-        return rsi
+        return _canonical_indicators.calculate_rsi(prices, period=window)
     
     @staticmethod
     def macd(prices: pd.Series, fast: int = 12, slow: int = 26, signal: int = 9) -> dict[str, pd.Series]:
         """Calculate Moving Average Convergence Divergence (MACD)."""
-        ema_fast = prices.ewm(span=fast).mean()
-        ema_slow = prices.ewm(span=slow).mean()
-        macd_line = ema_fast - ema_slow
-        signal_line = macd_line.ewm(span=signal).mean()
-        histogram = macd_line - signal_line
-        return {
-            'macd': macd_line,
-            'signal': signal_line,
-            'histogram': histogram
-        }
+        return _canonical_indicators.calculate_macd(prices, fast=fast, slow=slow, signal=signal)
     
     @staticmethod
     def bollinger_bands(prices: pd.Series, window: int = 20, num_std: float = 2) -> dict[str, pd.Series]:
         """Calculate Bollinger Bands."""
-        sma = prices.rolling(window=window).mean()
-        std = prices.rolling(window=window).std()
-        upper_band = sma + (std * num_std)
-        lower_band = sma - (std * num_std)
-        bandwidth = (upper_band - lower_band) / sma
-        percent_b = (prices - lower_band) / (upper_band - lower_band)
-        return {
-            'bb_upper': upper_band,
-            'bb_middle': sma,
-            'bb_lower': lower_band,
-            'bb_width': bandwidth,
-            'bb_percent': percent_b
-        }
+        return _canonical_indicators.calculate_bollinger_bands(prices, period=window, std_dev=num_std)
     
     @staticmethod
     def moving_averages(prices: pd.Series, windows: list[int] | None = None) -> dict[str, pd.Series]:
@@ -104,11 +85,17 @@ class TechnicalIndicators:
     
     @staticmethod
     def cci(high: pd.Series, low: pd.Series, close: pd.Series, window: int = 20) -> pd.Series:
-        """Calculate Commodity Channel Index (CCI)."""
+        """Calculate Commodity Channel Index (CCI).
+
+        Uses ``raw=True`` in the rolling mean-deviation apply (Phase 3.4):
+        the cProfile hotspot was the per-window pandas Series boxing with
+        ``raw=False``. ``raw=True`` passes numpy arrays, preserving exact
+        values while cutting wall-clock time substantially.
+        """
         typical_price = (high + low + close) / 3
         sma_tp = typical_price.rolling(window=window).mean()
         mean_deviation = typical_price.rolling(window=window).apply(
-            lambda x: np.mean(np.abs(x - np.mean(x))), raw=False
+            lambda x: np.mean(np.abs(x - np.mean(x))), raw=True
         )
         cci = (typical_price - sma_tp) / (0.015 * mean_deviation)
         return cci
@@ -116,12 +103,7 @@ class TechnicalIndicators:
     @staticmethod
     def atr(high: pd.Series, low: pd.Series, close: pd.Series, window: int = 14) -> pd.Series:
         """Calculate Average True Range (ATR)."""
-        high_low = high - low
-        high_close = np.abs(high - close.shift())
-        low_close = np.abs(low - close.shift())
-        true_range = np.maximum(high_low, np.maximum(high_close, low_close))
-        atr = true_range.rolling(window=window).mean()
-        return atr
+        return _canonical_indicators.calculate_atr(high, low, close, period=window)
     
     @staticmethod
     def volume_indicators(volume: pd.Series, close: pd.Series, window: int = 20) -> dict[str, pd.Series]:
