@@ -959,7 +959,7 @@ function loadSignals() {
     html += '</div>';
     html += '<button class="pill" onclick="toggleShowAllSignals()" style="font-size:0.7rem;padding:2px 10px">' + (_showAllSignals ? 'Show All Signals' : 'High Confidence Only (≥75%)') + '</button>';
     html += '</div>';
-    html += '<table class="data-table"><thead><tr><th>Time</th><th>TF</th><th>Symbol</th><th>Dir</th><th>Conf</th><th>Meta</th><th></th></tr></thead><tbody>';
+    html += '<table class="data-table"><thead><tr><th>Time</th><th>TF</th><th>Symbol</th><th>Dir</th><th>Conf</th><th>Exp</th><th>Meta</th><th></th></tr></thead><tbody>';
     display.forEach(function(s){
       var dir = (s.type || '').toUpperCase();
       var cls = dir === 'BUY' ? 'sig-buy' : dir === 'SELL' ? 'sig-sell' : 'sig-neutral';
@@ -969,7 +969,8 @@ function loadSignals() {
       var extHtml = extCount > 0 ? ' <span class="ext-link" data-extkey="' + extKey + '" style="cursor:pointer;color:var(--blue);font-size:0.65rem">[+' + extCount + ' more]</span>' : '';
       var opacity = _showAllSignals && (s.confidence||0) < 0.75 ? ' style="opacity:0.4"' : '';
       var metaProb = s.meta_prob !== undefined ? s.meta_prob : (s.metadata && s.metadata.meta_labeler_prob);
-      html += '<tr' + opacity + '><td style="font-family:monospace;font-size:0.75rem">' + fmtTs(s.timestamp) + '</td><td style="font-size:0.65rem;color:var(--text3)">' + ((s.metadata&&s.metadata.timeframe)||'5m') + '</td><td>' + esc(s.symbol) + '</td><td class="' + cls + '">' + dir + '</td><td>' + ((s.confidence||0)*100).toFixed(0) + '%</td><td>' + renderMetaLabelConf(metaProb) + '</td><td style="font-size:0.65rem;white-space:nowrap">' + extHtml + ' <a href="#" onclick="event.preventDefault();showGenealogy(\'' + esc(s.symbol) + '\',\'' + esc(s.signal_id || s.id || '') + '\');return false;" style="color:var(--purple)">trace</a></td></tr>';
+      var expHtml = signalExpiryHtml(s);
+      html += '<tr' + opacity + '><td style="font-family:monospace;font-size:0.75rem">' + fmtTs(s.timestamp) + '</td><td style="font-size:0.65rem;color:var(--text3)">' + ((s.metadata&&s.metadata.timeframe)||'5m') + '</td><td>' + esc(s.symbol) + '</td><td class="' + cls + '">' + dir + '</td><td>' + ((s.confidence||0)*100).toFixed(0) + '%</td><td>' + expHtml + '</td><td>' + renderMetaLabelConf(metaProb) + '</td><td style="font-size:0.65rem;white-space:nowrap">' + extHtml + ' <a href="#" onclick="event.preventDefault();showGenealogy(\'' + esc(s.symbol) + '\',\'' + esc(s.signal_id || s.id || '') + '\');return false;" style="color:var(--purple)">trace</a></td></tr>';
       if (extCount > 0) {
         html += '<tr id="ext-' + extKey + '" style="display:none">';
         html += '<td colspan="5" style="padding:0;border-bottom:none"><div style="padding:2px 8px 6px;font-size:0.7rem;color:var(--text3)">';
@@ -1461,6 +1462,20 @@ function handleAlert(a) {
 
 var _lastSignalTs = null;
 
+function signalExpiryHtml(s) {
+  try {
+    var exp = s.metadata && s.metadata.expires_at;
+    if (!exp) return '<span style="color:var(--text3)">--</span>';
+    var expT = new Date(exp).getTime();
+    if (isNaN(expT)) return '<span style="color:var(--text3)">--</span>';
+    var secsLeft = (expT - Date.now()) / 1000;
+    if (secsLeft <= 0) return '<span style="color:var(--red);font-weight:700">EXPIRED</span>';
+    var txt = secsLeft < 60 ? Math.round(secsLeft) + 's' : Math.round(secsLeft / 60) + 'm';
+    var color = secsLeft < 60 ? 'var(--yellow)' : 'var(--text3)';
+    return '<span style="color:' + color + '">in ' + txt + '</span>';
+  } catch(e) { return '<span style="color:var(--text3)">--</span>'; }
+}
+
 function signalAgeStr(ts) {
   if (!ts) return '--';
   try {
@@ -1544,7 +1559,11 @@ function loadKPIs() {
   });
   api('/api/monitoring/metrics?type=performance&name=model_accuracy&hours=168&limit=1').then(function(data) {
     var metrics = data.data || [];
-    if (metrics.length) { var v = parseFloat(metrics[0].value) || 0; $('kpi-model').textContent = (v * 100).toFixed(0) + '%'; }
+    if (metrics.length) {
+      var v = parseFloat(metrics[0].value) || 0;
+      var src = (metrics[0].metadata && metrics[0].metadata.source) || '';
+      $('kpi-model').textContent = (v * 100).toFixed(0) + '%' + (src === 'measured' ? ' (real)' : '');
+    }
     else $('kpi-model').textContent = '--';
   });
   api('/api/trading/stats').then(function(data) {

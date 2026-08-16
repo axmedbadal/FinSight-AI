@@ -825,12 +825,32 @@ class ModelPerformanceMonitor(RealTimeMonitor):
         else:
             self.latest_accuracy = max(0.60, self.baseline_accuracy - 0.15)
 
+        # Prefer REAL measured accuracy from resolved paper trades when available.
+        # The freshness heuristic above is only a fallback while there is no
+        # outcome data yet (it never measures actual performance).
+        accuracy_source = "estimate"
+        try:
+            conn = _db_get_sync_connection(self.db_manager.db_path)
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT COUNT(*), SUM(CASE WHEN COALESCE(pnl, realized_pnl, 0) > 0 THEN 1 ELSE 0 END) "
+                "FROM paper_trades"
+            )
+            total, wins = cursor.fetchone()
+            conn.close()
+            if total:
+                self.latest_accuracy = float(wins) / float(total)
+                accuracy_source = "measured"
+        except Exception as e:
+            logger.debug(f"Could not read paper_trades for measured accuracy: {e}")
+
         self.log_metric(MonitoringMetric(
             name="model_accuracy",
             value=self.latest_accuracy,
             timestamp=datetime.now(),
             metric_type="performance",
-            severity="warning" if self.latest_accuracy < 0.75 else "critical" if self.latest_accuracy < 0.65 else "normal"
+            severity="warning" if self.latest_accuracy < 0.75 else "critical" if self.latest_accuracy < 0.65 else "normal",
+            metadata={'source': accuracy_source, 'baseline': self.baseline_accuracy}
         ))
 
         self.log_metric(MonitoringMetric(

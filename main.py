@@ -952,6 +952,24 @@ class SystemOrchestrator:
                 if symbol in held_symbols:
                     continue
 
+                # Signal freshness gate: refuse to trade signals past their expiry.
+                # A 5m signal generated this morning must not be actionable at night.
+                try:
+                    from datetime import datetime as _dt
+                    _stype = getattr(sig, 'signal_type', None)
+                    _stype_name = _stype.value if hasattr(_stype, 'value') else str(_stype)
+                    meta = dict(getattr(sig, 'metadata', {}) or {})
+                    expires_at = meta.get('expires_at')
+                    if expires_at:
+                        exp_dt = _dt.fromisoformat(str(expires_at))
+                        if _dt.now() > exp_dt:
+                            self.logger.info(
+                                f"Skipping {_stype_name} {symbol}: signal expired at {expires_at}"
+                            )
+                            continue
+                except Exception as e:
+                    self.logger.debug(f"Expiry check skipped for {symbol}: {e}")
+
                 price = 100.0
                 try:
                     data_dir = Path(self.config.data_dir) / 'raw'
