@@ -355,9 +355,9 @@ class MLTrainerIntegrator(ComponentIntegrator):
             logger.error(f"Error checking training performance: {e}")
     
     def check_model_drift(self):
-        """Check for model drift indicators"""
+        """Check for model drift using real prediction-vs-outcome divergence."""
         try:
-            drift_score = self.simulate_drift_detection()
+            drift_score = self.compute_real_drift_score()
 
             self.monitoring_system.monitors['model_performance'].log_metric(
                 self.monitoring_system.monitors['model_performance'].MonitoringMetric(
@@ -365,7 +365,8 @@ class MLTrainerIntegrator(ComponentIntegrator):
                     value=drift_score,
                     timestamp=datetime.now(),
                     metric_type="performance",
-                    severity="warning" if drift_score > 0.25 else "normal"
+                    severity="warning" if drift_score > 0.25 else "normal",
+                    metadata={'source': 'measured'}
                 )
             )
 
@@ -381,18 +382,58 @@ class MLTrainerIntegrator(ComponentIntegrator):
         except Exception as e:
             logger.error(f"Error checking model drift: {e}")
 
-    def simulate_drift_detection(self) -> float:
-        """Simulate drift detection (replace with actual implementation).
+    def compute_real_drift_score(self) -> float:
+        """Compute drift from REAL executed outcomes in the paper-trading ledger.
 
-        Uses a smoothed random walk so the score changes gradually and
-        realistically rather than jumping all over 0–1 every 30 s.
+        Drift = (baseline_accuracy - measured_accuracy) / baseline_accuracy,
+        i.e. how far the realized win rate has fallen below the model's
+        expected baseline. With no outcome data yet, returns 0 (no evidence of
+        drift) rather than inventing a random-walk score.
         """
-        import random
-        if not hasattr(self, '_drift_score'):
-            self._drift_score = 0.1
-        # Nudge by ±0.05 each cycle, clamped to [0, 0.4]
-        self._drift_score = max(0.0, min(0.4, self._drift_score + random.uniform(-0.05, 0.05)))
-        return self._drift_score
+        try:
+            db = self.monitoring_system.db_manager
+            conn = _db_get_sync_connection(db.db_path)
+            cursor = conn.cursor()
+
+            # Real resolved outcomes from the paper-trading ledger.
+            cursor.execute(
+                "SELECT COUNT(*), "
+                "SUM(CASE WHEN COALESCE(realized_pnl, pnl, 0) > 0 THEN 1 ELSE 0 END) "
+                "FROM paper_trades "
+                "WHERE COALESCE(realized_pnl, pnl, 0) != 0"
+            )
+            row = cursor.fetchone()
+            conn.close()
+
+            total = int(row[0]) if row else 0
+            wins = int(row[1]) if row else 0
+            if total < 10:
+                # Not enough outcome data to claim drift either way.
+                return 0.0
+
+            measured_accuracy = wins / total
+
+            # Expected baseline accuracy from config (win-rate thresholds).
+            baseline_accuracy = 0.75
+            try:
+                cfg_path = Path(__file__).resolve().parent.parent / 'config.json'
+                if cfg_path.exists():
+                    with open(cfg_path, 'r') as f:
+                        cfg = json.load(f)
+                    baseline_accuracy = float(
+                        cfg.get('agent_auto_disable', {}).get('min_wr_threshold', 0.68)
+                    )
+            except Exception:
+                pass
+
+            if baseline_accuracy <= 0:
+                return 0.0
+
+            # Normalized drift in [0, 1].
+            return max(0.0, min(1.0, (baseline_accuracy - measured_accuracy) / baseline_accuracy))
+        except Exception as e:
+            logger.debug(f"Could not compute real drift score: {e}")
+            return 0.0
 
 class RiskManagerIntegrator(ComponentIntegrator):
     """Integrates monitoring with risk manager component"""
@@ -413,110 +454,211 @@ class RiskManagerIntegrator(ComponentIntegrator):
             logger.error(f"Error collecting risk manager metrics: {e}")
     
     def calculate_portfolio_risk(self):
-        """Calculate current portfolio risk metrics"""
+        """Calculate current portfolio risk metrics from real paper-trading data."""
         try:
-            # This would integrate with actual risk manager
-            # For demo, simulate portfolio metrics
-            
-            import random
-            
-            # Simulate portfolio value changes
-            daily_return = random.uniform(-0.05, 0.05)  # ±5%
-            self.portfolio_value *= (1 + daily_return)
-            
-            # Calculate risk metrics
-            var_1d = self.portfolio_value * 0.02 * random.uniform(0.8, 1.2)  # 2% VaR
-            var_5d = self.portfolio_value * 0.05 * random.uniform(0.8, 1.2)  # 5% VaR
-            sharpe_ratio = random.uniform(0.5, 2.0)
-            max_drawdown = random.uniform(0.05, 0.15)  # 5-15% max drawdown
-            
-            # Log risk metrics
+            # Real data from the paper-trading ledger (works on SQLite and Postgres).
+            db = self.monitoring_system.db_manager
+            conn = _db_get_sync_connection(db.db_path)
+            cursor = conn.cursor()
+
+            # Initial capital from config (used as the equity baseline).
+            initial_capital = 100000.0
+            try:
+                cfg_path = Path(__file__).resolve().parent.parent / 'config.json'
+                if cfg_path.exists():
+                    with open(cfg_path, 'r') as f:
+                        initial_capital = float(json.load(f).get('initial_capital', 100000.0))
+            except Exception:
+                pass
+
+            # All realized PnL in chronological order.
+            cursor.execute(
+                "SELECT COALESCE(realized_pnl, pnl, 0), timestamp "
+                "FROM paper_trades WHERE COALESCE(realized_pnl, pnl, 0) != 0 "
+                "ORDER BY timestamp ASC"
+            )
+            pnl_rows = [(float(p), str(ts)) for p, ts in cursor.fetchall()]
+
+            # Open-position unrealized PnL (live mark-to-market).
+            cursor.execute(
+                "SELECT COALESCE(SUM(unrealized_pnl), 0) FROM paper_positions WHERE status = 'OPEN'"
+            )
+            unrealized_pnl = float(cursor.fetchone()[0] or 0)
+
+            # Open-position market value.
+            cursor.execute(
+                "SELECT COALESCE(SUM(quantity * current_price), 0) FROM paper_positions WHERE status = 'OPEN'"
+            )
+            open_value = float(cursor.fetchone()[0] or 0)
+
+            realized_pnl = sum(p for p, _ in pnl_rows)
+            self.portfolio_value = initial_capital + realized_pnl + unrealized_pnl
+
+            # Build an equity curve from realized PnL and derive daily returns.
+            equity = [initial_capital]
+            for p, _ in pnl_rows:
+                equity.append(equity[-1] + p)
+
+            daily_returns = []
+            if equity and len(equity) > 1:
+                daily_returns = [
+                    (equity[i] - equity[i - 1]) / equity[i - 1]
+                    for i in range(1, len(equity))
+                ]
+
+            # Historical VaR (95%) from the realized-return distribution.
+            var_1d = 0.0
+            var_5d = 0.0
+            if daily_returns:
+                sorted_rets = sorted(daily_returns)
+                idx_95 = max(0, int((1 - 0.95) * len(sorted_rets)) - 1)
+                var_1d = abs(sorted_rets[idx_95]) * self.portfolio_value
+                idx_99 = max(0, int((1 - 0.99) * len(sorted_rets)) - 1)
+                var_5d = abs(sorted_rets[idx_99]) * self.portfolio_value * (5 ** 0.5)
+
+            # Sharpe ratio (annualized, risk-free = 0).
+            sharpe_ratio = 0.0
+            if len(daily_returns) > 1:
+                mean_r = sum(daily_returns) / len(daily_returns)
+                variance = sum((r - mean_r) ** 2 for r in daily_returns) / (len(daily_returns) - 1)
+                std_r = variance ** 0.5
+                if std_r > 0:
+                    sharpe_ratio = (mean_r / std_r) * (252 ** 0.5)
+
+            # Max drawdown from the equity curve.
+            max_drawdown = 0.0
+            peak = equity[0]
+            for val in equity[1:]:
+                peak = max(peak, val)
+                if peak > 0:
+                    drawdown = (peak - val) / peak
+                    max_drawdown = max(max_drawdown, drawdown)
+
+            positions_summary = self._real_positions_summary(cursor)
+
             risk_metrics = {
                 'portfolio_value': self.portfolio_value,
-                'daily_return': daily_return,
+                'daily_return': (equity[-1] - equity[0]) / equity[0] if len(equity) > 1 else 0.0,
                 'var_1d': var_1d,
                 'var_5d': var_5d,
                 'sharpe_ratio': sharpe_ratio,
-                'max_drawdown': max_drawdown
+                'max_drawdown': max_drawdown,
+                'positions': positions_summary,
+                'metadata': {
+                    'source': 'measured',
+                    'realized_pnl': realized_pnl,
+                    'unrealized_pnl': unrealized_pnl,
+                    'open_value': open_value,
+                    'num_trades': len(pnl_rows)
+                }
             }
-            
+            conn.close()
+
             for metric_name, value in risk_metrics.items():
-                severity = "warning" if metric_name in ['var_1d', 'var_5d', 'max_drawdown'] and abs(value) > self.portfolio_value * 0.03 else "normal"
-                
+                if metric_name in ('positions', 'metadata'):
+                    continue
+                severity = ("warning" if metric_name in ('var_1d', 'var_5d', 'max_drawdown')
+                            and abs(value) > self.portfolio_value * 0.03 else "normal")
                 self.monitoring_system.monitors['risk'].log_metric(
                     self.monitoring_system.monitors['risk'].MonitoringMetric(
                         name=metric_name,
                         value=value,
                         timestamp=datetime.now(),
                         metric_type="risk",
-                        severity=severity
+                        severity=severity,
+                        metadata={'source': 'measured'}
                     )
                 )
-            
+
             # Store in risk metrics table
             self.monitoring_system.db_manager.insert_risk_metrics(risk_metrics)
-            
+
         except Exception as e:
             logger.error(f"Error calculating portfolio risk: {e}")
+
+    def _real_positions_summary(self, cursor) -> dict[str, Any]:
+        """Build per-symbol weight/notional summary from OPEN paper positions."""
+        positions = {}
+        try:
+            cursor.execute(
+                "SELECT symbol, SUM(quantity * current_price) FROM paper_positions "
+                "WHERE status = 'OPEN' GROUP BY symbol"
+            )
+            rows = cursor.fetchall()
+            total = sum(float(r[1] or 0) for r in rows)
+            for symbol, value in rows:
+                value = float(value or 0)
+                positions[symbol] = {
+                    'value': value,
+                    'weight': (value / total) if total > 0 else 0.0,
+                    'weight_of_portfolio': (value / self.portfolio_value) if self.portfolio_value > 0 else 0.0
+                }
+        except Exception:
+            pass
+        return positions
     
     def check_position_limits(self):
-        """Check if position limits are being violated"""
+        """Check if real position limits are being violated."""
         try:
-            # Simulate position checking
-            # In reality, this would check actual portfolio positions
-            
-            import random
-            
-            # Simulate some positions
-            symbols = ['ADAUSDT', 'DOTUSDT', 'SOLUSDT', 'SUIUSDT', 'XLMUSDT', 'XRPUSDT']
-            simulated_positions = {}
-            
-            total_value = 0
-            for symbol in symbols:
-                position_value = random.uniform(5000, 25000)  # Random position value
-                simulated_positions[symbol] = {
-                    'value': position_value,
-                    'weight': position_value / self.portfolio_value
-                }
-                total_value += position_value
-            
-            # Check for concentration risk
-            max_weight = max(pos['weight'] for pos in simulated_positions.values())
-            
-            if max_weight > 0.25:  # 25% max position limit
+            db = self.monitoring_system.db_manager
+            conn = _db_get_sync_connection(db.db_path)
+            cursor = conn.cursor()
+            positions = self._real_positions_summary(cursor)
+            conn.close()
+
+            if not positions:
+                return
+
+            # 25% max position limit
+            max_weight = max(pos['weight_of_portfolio'] for pos in positions.values())
+
+            if max_weight > 0.25:
                 self.create_alert_sync(
                     title="Position Concentration Risk",
                     description=f"Maximum position weight: {max_weight:.1%}",
                     severity="warning",
                     category="risk"
                 )
-            
+
             # Log position metrics
-            for symbol, position in simulated_positions.items():
+            for symbol, position in positions.items():
                 self.monitoring_system.monitors['risk'].log_metric(
                     self.monitoring_system.monitors['risk'].MonitoringMetric(
                         name=f"position_weight_{symbol}",
-                        value=position['weight'],
+                        value=position['weight_of_portfolio'],
                         timestamp=datetime.now(),
                         metric_type="risk",
-                        severity="warning" if position['weight'] > 0.20 else "normal"
+                        severity="warning" if position['weight_of_portfolio'] > 0.20 else "normal"
                     )
                 )
-                
+
         except Exception as e:
             logger.error(f"Error checking position limits: {e}")
     
     def monitor_var(self):
-        """Monitor Value at Risk and create alerts"""
+        """Monitor Value at Risk computed from real trade outcomes."""
         try:
-            # This would use actual VaR calculation
-            # For demo, use simulated values
-            
-            import random
-            
-            current_var_1d = abs(self.portfolio_value * 0.02 * random.uniform(0.8, 1.2))
+            # Read the latest real VaR written by calculate_portfolio_risk()
+            # (which runs first in collect_and_report_metrics).
+            db = self.monitoring_system.db_manager
+            conn = _db_get_sync_connection(db.db_path)
+            cursor = conn.cursor()
+            try:
+                cursor.execute(
+                    "SELECT var_1d, portfolio_value FROM risk_metrics ORDER BY timestamp DESC LIMIT 1"
+                )
+                row = cursor.fetchone()
+                current_var_1d = float(row[0] or 0) if row else 0.0
+                self.portfolio_value = float(row[1] or 0) if row else self.portfolio_value
+            except Exception:
+                current_var_1d = 0.0
+            conn.close()
+
+            if self.portfolio_value <= 0:
+                return
+
             var_threshold = self.portfolio_value * 0.025  # 2.5% VaR threshold
-            
+
             if current_var_1d > var_threshold:
                 self.create_alert_sync(
                     title="VaR Threshold Exceeded",
@@ -630,41 +772,64 @@ class SignalGeneratorIntegrator(ComponentIntegrator):
             logger.error(f"Error monitoring signal generation: {e}")
     
     def track_signal_performance(self):
-        """Track performance of generated signals"""
+        """Track performance of generated signals from REAL executed outcomes."""
         try:
-            if len(self.signal_history) > 10:
-                # Calculate signal accuracy (simplified)
-                # In reality, this would track actual vs predicted returns
-                
-                
-                # Simulate signal performance calculation
-                signals_with_returns = [s for s in self.signal_history if 'actual_return' in s]
-                if signals_with_returns:
-                    # For demo, calculate mock accuracy
-                    correct_predictions = sum(1 for s in signals_with_returns if 
-                                            (s['predicted_return'] > 0 and s.get('actual_return', 0) > 0) or
-                                            (s['predicted_return'] < 0 and s.get('actual_return', 0) < 0))
-                    
-                    accuracy = correct_predictions / len(signals_with_returns)
-                    
-                    self.monitoring_system.monitors['signals'].log_metric(
-                        self.monitoring_system.monitors['signals'].MonitoringMetric(
-                            name="signal_accuracy",
-                            value=accuracy,
-                            timestamp=datetime.now(),
-                            metric_type="signal",
-                            severity="warning" if accuracy < 0.6 else "normal"
-                        )
-                    )
-                    
-                    if accuracy < 0.5:
-                        self.create_alert_sync(
-                            title="Low Signal Accuracy",
-                            description=f"Signal accuracy: {accuracy:.1%}",
-                            severity="warning",
-                            category="signals"
-                        )
-                        
+            # Real win rate from the paper-trading ledger: resolved trades with
+            # positive PnL are correct signal calls, losses are misses.
+            db = self.monitoring_system.db_manager
+            conn = _db_get_sync_connection(db.db_path)
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT COUNT(*), "
+                "SUM(CASE WHEN COALESCE(realized_pnl, pnl, 0) > 0 THEN 1 ELSE 0 END) "
+                "FROM paper_trades "
+                "WHERE COALESCE(realized_pnl, pnl, 0) != 0"
+            )
+            row = cursor.fetchone()
+            # Recent-24h window for the accuracy signal.
+            cutoff = (datetime.now() - timedelta(days=1)).isoformat()
+            cursor.execute(
+                "SELECT COUNT(*), "
+                "SUM(CASE WHEN COALESCE(realized_pnl, pnl, 0) > 0 THEN 1 ELSE 0 END) "
+                "FROM paper_trades "
+                "WHERE COALESCE(realized_pnl, pnl, 0) != 0 "
+                "AND timestamp >= ?",
+                (cutoff,)
+            )
+            row_recent = cursor.fetchone()
+            conn.close()
+
+            total = int(row[0]) if row else 0
+            wins = int(row[1]) if row else 0
+            total_recent = int(row_recent[0]) if row_recent else 0
+            wins_recent = int(row_recent[1]) if row_recent else 0
+
+            if total_recent >= 5:
+                accuracy = wins_recent / total_recent
+            elif total >= 1:
+                accuracy = wins / total
+            else:
+                return
+
+            self.monitoring_system.monitors['signals'].log_metric(
+                self.monitoring_system.monitors['signals'].MonitoringMetric(
+                    name="signal_accuracy",
+                    value=accuracy,
+                    timestamp=datetime.now(),
+                    metric_type="signal",
+                    severity="warning" if accuracy < 0.6 else "normal",
+                    metadata={'source': 'measured', 'wins': wins, 'total': total}
+                )
+            )
+
+            if accuracy < 0.5:
+                self.create_alert_sync(
+                    title="Low Signal Accuracy",
+                    description=f"Signal accuracy: {accuracy:.1%}",
+                    severity="warning",
+                    category="signals"
+                )
+
         except Exception as e:
             logger.error(f"Error tracking signal performance: {e}")
     
@@ -812,8 +977,6 @@ class NewsAnalyzerIntegrator(ComponentIntegrator):
     def track_news_alerts(self):
         """Track news-based alerts and triggers"""
         try:
-            import random
-            
             real_news = None
             try:
                 import glob as _glob
@@ -885,35 +1048,24 @@ class NewsAnalyzerIntegrator(ComponentIntegrator):
             except Exception as e:
                 logger.debug(f"News DB scan failed: {e}")
 
-            if real_news is None and random.random() < 0.1:
-                sym = random.choice(['SOLUSDT', 'XRPUSDT', 'SUIUSDT', 'DOTUSDT', 'ADAUSDT', 'XLMUSDT', 'MARKET'])
-                templates = [
-                    ("Regulatory update affects {sym}",
-                     "Regulators in major jurisdictions announced new guidance impacting {sym} markets."),
-                    ("Macro data shift impacts {sym}",
-                     "Latest economic indicators show surprising move, traders reposition around {sym}."),
-                    ("Whale activity detected in {sym}",
-                     "On-chain analytics flagged large transfers that may affect {sym} near-term."),
-                    ("Earnings beat lifts {sym}",
-                     "Quarterly results exceeded consensus, driving renewed interest in {sym}."),
-                ]
-                t, d = random.choice(templates)
-                real_news = {
-                    'title': t.format(sym=sym),
-                    'summary': d.format(sym=sym),
-                    'symbol': sym,
-                    'sentiment': random.choice(['positive', 'negative', 'neutral']),
-                    'source': 'simulated_feed',
-                }
+            if real_news is None:
+                # No real news available in the local databases — do not invent
+                # fake items. Log nothing so the dashboard reflects reality.
+                return
 
-            if real_news is not None:
-                severity = 'critical' if real_news['sentiment'] in ('negative',) and random.random() < 0.5 else 'warning'
-                self.create_alert_sync(
-                    title=f"News: {real_news['title'][:80]}",
-                    description=f"[{real_news['symbol']} | {real_news['sentiment'].upper()}] {real_news['summary'][:200]} (source: {real_news['source']})",
-                    severity=severity,
-                    category="news_analysis"
-                )
+            # Severity derived from actual sentiment, not randomness.
+            if real_news['sentiment'] in ('negative', 'bearish', 'NEGATIVE'):
+                severity = 'warning'
+            elif real_news['sentiment'] in ('positive', 'bullish', 'POSITIVE'):
+                severity = 'info'
+            else:
+                severity = 'info'
+            self.create_alert_sync(
+                title=f"News: {real_news['title'][:80]}",
+                description=f"[{real_news['symbol']} | {real_news['sentiment'].upper()}] {real_news['summary'][:200]} (source: {real_news['source']})",
+                severity=severity,
+                category="news_analysis"
+            )
 
         except Exception as e:
             logger.error(f"Error tracking news alerts: {e}")
@@ -1045,7 +1197,10 @@ def extend_database_manager():
     
     # Add methods to DatabaseManager class
     try:
-        from monitoring_manager import DatabaseManager
+        try:
+            from monitoring_manager import DatabaseManager
+        except ImportError:
+            from monitoring_system.monitoring_manager import DatabaseManager
         DatabaseManager.insert_risk_metrics = insert_risk_metrics
         DatabaseManager.insert_signal_performance = insert_signal_performance
     except ImportError:
