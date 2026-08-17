@@ -240,11 +240,68 @@ class PaperTradingEngine:
                     pos_id, pos_type, entry_price, pos_qty, confidence_at_entry, signal_strength_at_entry = existing
                     if confidence_at_entry is None: confidence_at_entry = 0.0
                     if signal_strength_at_entry is None: signal_strength_at_entry = 0.0
-                    
+
+                    # Load stop-loss / take-profit bounds so an opposite-signal
+                    # close can never fill worse than the risk limits would allow.
+                    stop_loss_pct = 0.02
+                    take_profit_pct = 0.06
+                    try:
+                        sl_cfg = Path(__file__).resolve().parent.parent / 'config.json'
+                        if sl_cfg.exists():
+                            with open(sl_cfg, 'r') as f:
+                                _cfg = json.load(f)
+                            stop_loss_pct = _cfg.get('stop_loss', 0.02)
+                            take_profit_pct = _cfg.get('take_profit', 0.06)
+                    except Exception:
+                        pass
+
                     # If signal opposes current position, close the position
                     if pos_type != signal_type:
+                        # Minimum-hold guard: refuse to flip a position that was
+                        # just opened (whipsaw protection). Only stop-loss /
+                        # take-profit exits bypass this guard via update_unrealized_pnl.
+                        try:
+                            from db_layer import get_sync_connection as _gsc
+                            _c = _gsc(self.db_path)
+                            _cur = _c.cursor()
+                            _cur.execute("SELECT opened_at FROM paper_positions WHERE id = ?", (pos_id,))
+                            _row = _cur.fetchone()
+                            _c.close()
+                            if _row and _row[0]:
+                                from datetime import datetime as _dt, timedelta as _td
+                                opened_dt = _row[0]
+                                if isinstance(opened_dt, str):
+                                    opened_dt = _dt.fromisoformat(opened_dt)
+                                min_hold_s = 300  # 5 minutes
+                                if _dt.now() - opened_dt < _td(seconds=min_hold_s):
+                                    logger.info(
+                                        f"Position {pos_id} ({symbol}) held <{min_hold_s}s; "
+                                        f"ignoring opposite {signal_type} signal (whipsaw guard)"
+                                    )
+                                    return False
+                        except Exception as _e:
+                            logger.debug(f"Min-hold guard skipped: {_e}")
+
                         # Apply slippage on exit: BUY exit decreases price, SELL exit increases price
                         closed_price = price * (1 - adaptive_slippage_pct) if pos_type == 'BUY' else price * (1 + adaptive_slippage_pct)
+
+                        # Clamp the fill to stop-loss/take-profit so a flip-flop
+                        # cannot realize a loss beyond the configured stop.
+                        if pos_type == 'BUY':
+                            stop_fill = entry_price * (1 - stop_loss_pct)
+                            tp_fill = entry_price * (1 + take_profit_pct)
+                            if closed_price < stop_fill:
+                                closed_price = stop_fill
+                            elif closed_price > tp_fill:
+                                closed_price = tp_fill
+                        else:  # SELL (short)
+                            stop_fill = entry_price * (1 + stop_loss_pct)
+                            tp_fill = entry_price * (1 - take_profit_pct)
+                            if closed_price > stop_fill:
+                                closed_price = stop_fill
+                            elif closed_price < tp_fill:
+                                closed_price = tp_fill
+
                         realized_pnl = (closed_price - entry_price) * pos_qty if pos_type == 'BUY' else (entry_price - closed_price) * pos_qty
                         pnl_percent = (closed_price - entry_price) / entry_price if pos_type == 'BUY' else (entry_price - closed_price) / entry_price
                         

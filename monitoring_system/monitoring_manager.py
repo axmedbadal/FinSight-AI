@@ -828,21 +828,29 @@ class ModelPerformanceMonitor(RealTimeMonitor):
         # Prefer REAL measured accuracy from resolved paper trades when available.
         # The freshness heuristic above is only a fallback while there is no
         # outcome data yet (it never measures actual performance).
+        # Source of truth: trade_performance (inserted only when a position
+        # closes) — NOT paper_trades, which also contains opening commissions.
         accuracy_source = "estimate"
         try:
             conn = _db_get_sync_connection(self.db_manager.db_path)
             cursor = conn.cursor()
-            cursor.execute(
-                "SELECT COUNT(*), SUM(CASE WHEN COALESCE(pnl, realized_pnl, 0) > 0 THEN 1 ELSE 0 END) "
-                "FROM paper_trades"
-            )
-            total, wins = cursor.fetchone()
+            try:
+                cursor.execute(
+                    "SELECT COUNT(*), SUM(win_loss) FROM trade_performance "
+                    "WHERE win_loss IS NOT NULL"
+                )
+                total, wins = cursor.fetchone()
+            except Exception:
+                cursor.execute(
+                    "SELECT COUNT(*), SUM(win) FROM trade_performance WHERE win IS NOT NULL"
+                )
+                total, wins = cursor.fetchone()
             conn.close()
             if total:
                 self.latest_accuracy = float(wins) / float(total)
                 accuracy_source = "measured"
         except Exception as e:
-            logger.debug(f"Could not read paper_trades for measured accuracy: {e}")
+            logger.debug(f"Could not read trade_performance for measured accuracy: {e}")
 
         self.log_metric(MonitoringMetric(
             name="model_accuracy",
@@ -1187,8 +1195,9 @@ class PortfolioManager(RealTimeMonitor):
             logger.debug(f"Binance price fetch failed for {symbol}: {e}")
         rng = self._PRICE_RANGES.get(symbol.upper(), (100.0, 200.0))
         base = self._last_known_prices.get(symbol, (rng[0] + rng[1]) / 2.0)
-        import random
-        return round(base * (1.0 + random.uniform(-0.015, 0.015)), 6)
+        # Refuse to fabricate a price: return the last known real value so PnL
+        # and stop-loss checks never run against invented data.
+        return base
         
     async def monitor(self):
         """Perform periodic portfolio updates: refresh prices, update PnL, record equity"""

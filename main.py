@@ -946,6 +946,26 @@ class SystemOrchestrator:
             active_positions = engine.get_active_positions()
             held_symbols = {p['symbol'] for p in active_positions}
 
+            # Enforce stop-loss / take-profit on all open positions BEFORE
+            # evaluating any new signals. Previously the monitor loop opened
+            # positions but never marked them to market, so a long could run
+            # -7% past its 2% stop before an opposite signal closed it.
+            import requests as _requests
+            for pos_symbol in sorted(held_symbols):
+                try:
+                    ticker = _requests.get(
+                        f"https://api.binance.com/api/v3/ticker/price?symbol={pos_symbol.upper()}",
+                        timeout=5,
+                    ).json()
+                    live_price = float(ticker.get('price', 0))
+                    if live_price > 0:
+                        engine.update_unrealized_pnl(pos_symbol, live_price)
+                except Exception as e:
+                    self.logger.debug(f"Stop refresh failed for {pos_symbol}: {e}")
+
+            active_positions = engine.get_active_positions()
+            held_symbols = {p['symbol'] for p in active_positions}
+
             trades_logged = 0
             for sig in signals:
                 symbol = sig.symbol

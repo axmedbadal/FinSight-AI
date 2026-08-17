@@ -395,14 +395,19 @@ class MLTrainerIntegrator(ComponentIntegrator):
             conn = _db_get_sync_connection(db.db_path)
             cursor = conn.cursor()
 
-            # Real resolved outcomes from the paper-trading ledger.
-            cursor.execute(
-                "SELECT COUNT(*), "
-                "SUM(CASE WHEN COALESCE(realized_pnl, pnl, 0) > 0 THEN 1 ELSE 0 END) "
-                "FROM paper_trades "
-                "WHERE COALESCE(realized_pnl, pnl, 0) != 0"
-            )
-            row = cursor.fetchone()
+            # Real resolved outcomes: trade_performance rows are written only
+            # when a position closes (opening commissions are never counted).
+            try:
+                cursor.execute(
+                    "SELECT COUNT(*), SUM(win_loss) FROM trade_performance "
+                    "WHERE win_loss IS NOT NULL"
+                )
+                row = cursor.fetchone()
+            except Exception:
+                cursor.execute(
+                    "SELECT COUNT(*), SUM(win) FROM trade_performance WHERE win IS NOT NULL"
+                )
+                row = cursor.fetchone()
             conn.close()
 
             total = int(row[0]) if row else 0
@@ -740,6 +745,30 @@ class SignalGeneratorIntegrator(ComponentIntegrator):
                     price = prices.get(sig.symbol)
                     if price is None or price <= 0:
                         continue
+
+                    # Confidence gate: never auto-execute weak signals (this is
+                    # what allowed 22% confidence flips to open/close positions).
+                    min_conf = 0.4
+                    try:
+                        cfg_path = Path(__file__).resolve().parent.parent / 'config.json'
+                        if cfg_path.exists():
+                            with open(cfg_path, 'r') as f:
+                                min_conf = float(json.load(f).get('min_confidence', 0.4))
+                    except Exception:
+                        pass
+                    execute = float(sig.confidence) >= min_conf
+
+                    # Expiry gate: do not execute signals past their expiry.
+                    meta = dict(sig.metadata or {})
+                    expires_at = meta.get('expires_at')
+                    if expires_at and execute:
+                        try:
+                            from datetime import datetime as _dt
+                            if _dt.now() > _dt.fromisoformat(str(expires_at)):
+                                execute = False
+                        except Exception:
+                            pass
+
                     signal_dict = {
                         'timestamp': sig.timestamp,
                         'symbol': sig.symbol,
@@ -747,10 +776,10 @@ class SignalGeneratorIntegrator(ComponentIntegrator):
                         'confidence': sig.confidence,
                         'price': price,
                         'predicted_return': float(sig.signal_strength.value) if hasattr(sig.signal_strength, 'value') else 0.0,
-                        'execute': True,
+                        'execute': execute,
                         'quantity': sig.position_size or 0.02,
                         'signal_strength': float(sig.signal_strength.value) if hasattr(sig.signal_strength, 'value') else 0.0,
-                        'metadata': {'rationale': sig.rationale, 'timeframe': sig.timeframe},
+                        'metadata': {'rationale': sig.rationale, 'timeframe': sig.timeframe, 'gated': not execute},
                     }
                     self.monitoring_system.db_manager.insert_signal_performance(signal_dict)
                     self.signal_history.append(signal_dict)
@@ -774,35 +803,45 @@ class SignalGeneratorIntegrator(ComponentIntegrator):
     def track_signal_performance(self):
         """Track performance of generated signals from REAL executed outcomes."""
         try:
-            # Real win rate from the paper-trading ledger: resolved trades with
-            # positive PnL are correct signal calls, losses are misses.
+            # Real win rate from resolved closed trades only (trade_performance
+            # rows are written exclusively when a position closes, so opening
+            # commissions never distort the figure).
             db = self.monitoring_system.db_manager
             conn = _db_get_sync_connection(db.db_path)
             cursor = conn.cursor()
-            cursor.execute(
-                "SELECT COUNT(*), "
-                "SUM(CASE WHEN COALESCE(realized_pnl, pnl, 0) > 0 THEN 1 ELSE 0 END) "
-                "FROM paper_trades "
-                "WHERE COALESCE(realized_pnl, pnl, 0) != 0"
-            )
-            row = cursor.fetchone()
+            try:
+                cursor.execute(
+                    "SELECT COUNT(*), SUM(win_loss) FROM trade_performance "
+                    "WHERE win_loss IS NOT NULL"
+                )
+                total, wins = cursor.fetchone()
+            except Exception:
+                cursor.execute(
+                    "SELECT COUNT(*), SUM(win) FROM trade_performance WHERE win IS NOT NULL"
+                )
+                total, wins = cursor.fetchone()
             # Recent-24h window for the accuracy signal.
             cutoff = (datetime.now() - timedelta(days=1)).isoformat()
-            cursor.execute(
-                "SELECT COUNT(*), "
-                "SUM(CASE WHEN COALESCE(realized_pnl, pnl, 0) > 0 THEN 1 ELSE 0 END) "
-                "FROM paper_trades "
-                "WHERE COALESCE(realized_pnl, pnl, 0) != 0 "
-                "AND timestamp >= ?",
-                (cutoff,)
-            )
-            row_recent = cursor.fetchone()
+            try:
+                cursor.execute(
+                    "SELECT COUNT(*), SUM(win_loss) FROM trade_performance "
+                    "WHERE win_loss IS NOT NULL AND timestamp >= ?",
+                    (cutoff,)
+                )
+                total_recent, wins_recent = cursor.fetchone()
+            except Exception:
+                cursor.execute(
+                    "SELECT COUNT(*), SUM(win) FROM trade_performance "
+                    "WHERE win IS NOT NULL AND timestamp >= ?",
+                    (cutoff,)
+                )
+                total_recent, wins_recent = cursor.fetchone()
             conn.close()
 
-            total = int(row[0]) if row else 0
-            wins = int(row[1]) if row else 0
-            total_recent = int(row_recent[0]) if row_recent else 0
-            wins_recent = int(row_recent[1]) if row_recent else 0
+            total = int(total) if total else 0
+            wins = int(wins) if wins else 0
+            total_recent = int(total_recent) if total_recent else 0
+            wins_recent = int(wins_recent) if wins_recent else 0
 
             if total_recent >= 5:
                 accuracy = wins_recent / total_recent
