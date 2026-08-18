@@ -794,10 +794,13 @@ def get_trading_winrate():
         conn = _get_db_connection()
         cursor = conn.cursor()
         # PostgreSQL uses 'win', SQLite uses 'win_loss'
+        # Only count real resolved trades: JOIN paper_positions so migration/
+        # replay artifacts (trade_performance rows with no backing position)
+        # never inflate the win rate.
         try:
-            cursor.execute('SELECT win FROM trade_performance ORDER BY timestamp DESC LIMIT ?', (limit,))
+            cursor.execute('SELECT tp.win FROM trade_performance tp JOIN paper_positions p ON p.id = tp.position_id ORDER BY tp.timestamp DESC LIMIT ?', (limit,))
         except Exception:
-            cursor.execute('SELECT win_loss FROM trade_performance ORDER BY timestamp DESC LIMIT ?', (limit,))
+            cursor.execute('SELECT tp.win_loss FROM trade_performance tp JOIN paper_positions p ON p.id = tp.position_id ORDER BY tp.timestamp DESC LIMIT ?', (limit,))
         rows = cursor.fetchall()
         conn.close()
         
@@ -833,10 +836,11 @@ def get_trading_profit_factor():
         conn = _get_db_connection()
         cursor = conn.cursor()
         # PostgreSQL uses 'pnl', SQLite uses 'pnl_percent'
+        # JOIN paper_positions so fabricated/backfill rows are excluded.
         try:
-            cursor.execute('SELECT pnl FROM trade_performance ORDER BY timestamp DESC LIMIT ?', (limit,))
+            cursor.execute('SELECT tp.pnl FROM trade_performance tp JOIN paper_positions p ON p.id = tp.position_id ORDER BY tp.timestamp DESC LIMIT ?', (limit,))
         except Exception:
-            cursor.execute('SELECT pnl_percent FROM trade_performance ORDER BY timestamp DESC LIMIT ?', (limit,))
+            cursor.execute('SELECT tp.pnl_percent FROM trade_performance tp JOIN paper_positions p ON p.id = tp.position_id ORDER BY tp.timestamp DESC LIMIT ?', (limit,))
         rows = cursor.fetchall()
         conn.close()
         

@@ -834,15 +834,22 @@ class ModelPerformanceMonitor(RealTimeMonitor):
         try:
             conn = _db_get_sync_connection(self.db_manager.db_path)
             cursor = conn.cursor()
+            # Only count REAL resolved trades: rows whose position_id actually
+            # exists in paper_positions. Migration/replay artifacts that write
+            # trade_performance rows with no backing position (e.g. the old
+            # fabricated -0.8095/-0.8810 batch) must never distort the metric.
             try:
                 cursor.execute(
-                    "SELECT COUNT(*), SUM(win_loss) FROM trade_performance "
-                    "WHERE win_loss IS NOT NULL"
+                    "SELECT COUNT(*), SUM(tp.win_loss) FROM trade_performance tp "
+                    "JOIN paper_positions p ON p.id = tp.position_id "
+                    "WHERE tp.win_loss IS NOT NULL"
                 )
                 total, wins = cursor.fetchone()
             except Exception:
                 cursor.execute(
-                    "SELECT COUNT(*), SUM(win) FROM trade_performance WHERE win IS NOT NULL"
+                    "SELECT COUNT(*), SUM(tp.win) FROM trade_performance tp "
+                    "JOIN paper_positions p ON p.id = tp.position_id "
+                    "WHERE tp.win IS NOT NULL"
                 )
                 total, wins = cursor.fetchone()
             conn.close()

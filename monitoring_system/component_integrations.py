@@ -399,13 +399,16 @@ class MLTrainerIntegrator(ComponentIntegrator):
             # when a position closes (opening commissions are never counted).
             try:
                 cursor.execute(
-                    "SELECT COUNT(*), SUM(win_loss) FROM trade_performance "
-                    "WHERE win_loss IS NOT NULL"
+                    "SELECT COUNT(*), SUM(tp.win_loss) FROM trade_performance tp "
+                    "JOIN paper_positions p ON p.id = tp.position_id "
+                    "WHERE tp.win_loss IS NOT NULL"
                 )
                 row = cursor.fetchone()
             except Exception:
                 cursor.execute(
-                    "SELECT COUNT(*), SUM(win) FROM trade_performance WHERE win IS NOT NULL"
+                    "SELECT COUNT(*), SUM(tp.win) FROM trade_performance tp "
+                    "JOIN paper_positions p ON p.id = tp.position_id "
+                    "WHERE tp.win IS NOT NULL"
                 )
                 row = cursor.fetchone()
             conn.close()
@@ -811,28 +814,33 @@ class SignalGeneratorIntegrator(ComponentIntegrator):
             cursor = conn.cursor()
             try:
                 cursor.execute(
-                    "SELECT COUNT(*), SUM(win_loss) FROM trade_performance "
-                    "WHERE win_loss IS NOT NULL"
+                    "SELECT COUNT(*), SUM(tp.win_loss) FROM trade_performance tp "
+                    "JOIN paper_positions p ON p.id = tp.position_id "
+                    "WHERE tp.win_loss IS NOT NULL"
                 )
                 total, wins = cursor.fetchone()
             except Exception:
                 cursor.execute(
-                    "SELECT COUNT(*), SUM(win) FROM trade_performance WHERE win IS NOT NULL"
+                    "SELECT COUNT(*), SUM(tp.win) FROM trade_performance tp "
+                    "JOIN paper_positions p ON p.id = tp.position_id "
+                    "WHERE tp.win IS NOT NULL"
                 )
                 total, wins = cursor.fetchone()
             # Recent-24h window for the accuracy signal.
             cutoff = (datetime.now() - timedelta(days=1)).isoformat()
             try:
                 cursor.execute(
-                    "SELECT COUNT(*), SUM(win_loss) FROM trade_performance "
-                    "WHERE win_loss IS NOT NULL AND timestamp >= ?",
+                    "SELECT COUNT(*), SUM(tp.win_loss) FROM trade_performance tp "
+                    "JOIN paper_positions p ON p.id = tp.position_id "
+                    "WHERE tp.win_loss IS NOT NULL AND tp.timestamp >= ?",
                     (cutoff,)
                 )
                 total_recent, wins_recent = cursor.fetchone()
             except Exception:
                 cursor.execute(
-                    "SELECT COUNT(*), SUM(win) FROM trade_performance "
-                    "WHERE win IS NOT NULL AND timestamp >= ?",
+                    "SELECT COUNT(*), SUM(tp.win) FROM trade_performance tp "
+                    "JOIN paper_positions p ON p.id = tp.position_id "
+                    "WHERE tp.win IS NOT NULL AND tp.timestamp >= ?",
                     (cutoff,)
                 )
                 total_recent, wins_recent = cursor.fetchone()

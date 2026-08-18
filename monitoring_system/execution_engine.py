@@ -112,6 +112,7 @@ class PaperTradingEngine:
 
             _ensure_column('paper_positions', 'confidence', 'REAL DEFAULT 0.0')
             _ensure_column('paper_positions', 'signal_strength', 'REAL DEFAULT 0.0')
+            _ensure_column('paper_positions', 'peak_price', 'REAL DEFAULT NULL')
             _ensure_column('paper_trades', 'slippage_applied', 'REAL DEFAULT 0.0')
             _ensure_column('trade_performance', 'confidence_at_entry', 'REAL DEFAULT 0.0')
             _ensure_column('trade_performance', 'signal_strength', 'REAL DEFAULT 0.0')
@@ -244,14 +245,14 @@ class PaperTradingEngine:
                     # Load stop-loss / take-profit bounds so an opposite-signal
                     # close can never fill worse than the risk limits would allow.
                     stop_loss_pct = 0.02
-                    take_profit_pct = 0.06
+                    take_profit_pct = 0.03
                     try:
                         sl_cfg = Path(__file__).resolve().parent.parent / 'config.json'
                         if sl_cfg.exists():
                             with open(sl_cfg, 'r') as f:
                                 _cfg = json.load(f)
                             stop_loss_pct = _cfg.get('stop_loss', 0.02)
-                            take_profit_pct = _cfg.get('take_profit', 0.06)
+                            take_profit_pct = _cfg.get('take_profit', 0.03)
                     except Exception:
                         pass
 
@@ -337,9 +338,9 @@ class PaperTradingEngine:
                     
                     # Open a new position
                     cursor.execute("""
-                        INSERT INTO paper_positions (symbol, position_type, entry_price, quantity, current_price, opened_at, confidence, signal_strength)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """, (symbol, signal_type, executed_price, quantity, executed_price, datetime.now().isoformat(), confidence, signal_strength))
+                        INSERT INTO paper_positions (symbol, position_type, entry_price, quantity, current_price, opened_at, confidence, signal_strength, peak_price)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (symbol, signal_type, executed_price, quantity, executed_price, datetime.now().isoformat(), confidence, signal_strength, executed_price))
                     pos_id = cursor.lastrowid
                     
                     # Record the opening trade with telemetry
@@ -394,34 +395,51 @@ class PaperTradingEngine:
             cursor = conn.cursor()
             
             try:
-                # Load stop_loss and take_profit from config
+                # Load exit parameters from config
                 config_path = Path(__file__).resolve().parent.parent / 'config.json'
                 stop_loss_pct = 0.02
-                take_profit_pct = 0.06
+                take_profit_pct = 0.03
                 base_bps = 5.0
                 impact_factor = 10.0
+                trail_activation_pct = 0.004
+                trail_distance_pct = 0.007
+                max_hold_minutes = 120
                 if config_path.exists():
                     try:
                         with open(config_path, 'r') as f:
                             cfg = json.load(f)
                             stop_loss_pct = cfg.get('stop_loss', 0.02)
-                            take_profit_pct = cfg.get('take_profit', 0.06)
+                            take_profit_pct = cfg.get('take_profit', 0.03)
                             base_bps = cfg.get('base_bps', 5.0)
                             impact_factor = cfg.get('impact_factor_bps_per_percent', 10.0)
+                            trail_activation_pct = cfg.get('trail_activation_pct', 0.004)
+                            trail_distance_pct = cfg.get('trail_distance_pct', 0.007)
+                            max_hold_minutes = cfg.get('max_hold_minutes', 120)
                     except Exception as e:
                         logger.debug(f"Could not load stop-loss config: {e}")
 
-                cursor.execute("SELECT id, position_type, entry_price, quantity, confidence, signal_strength FROM paper_positions WHERE symbol = ? AND status = 'OPEN'", (symbol,))
+                cursor.execute("SELECT id, position_type, entry_price, quantity, confidence, signal_strength, peak_price, opened_at FROM paper_positions WHERE symbol = ? AND status = 'OPEN'", (symbol,))
                 open_positions = cursor.fetchall()
                 
                 for pos in open_positions:
-                    pos_id, pos_type, entry_price, quantity, confidence_at_entry, signal_strength_at_entry = pos
+                    pos_id, pos_type, entry_price, quantity, confidence_at_entry, signal_strength_at_entry, peak_price, opened_at = pos
                     if confidence_at_entry is None: confidence_at_entry = 0.0
                     if signal_strength_at_entry is None: signal_strength_at_entry = 0.0
 
+                    # Track the best price seen since entry (used by the trailing stop).
+                    if peak_price is None:
+                        peak_price = entry_price
+                    if pos_type == 'BUY':
+                        if current_price > peak_price:
+                            peak_price = current_price
+                    else:
+                        if current_price < peak_price:
+                            peak_price = current_price
+
                     unrealized = (current_price - entry_price) * quantity if pos_type == 'BUY' else (entry_price - current_price) * quantity
                     
-                    # Check for stop-loss or take-profit breach
+                    # Check for stop-loss or take-profit breach, trailing stop,
+                    # and max-holding-period expiry.
                     trigger_close = False
                     trigger_reason = None
                     
@@ -432,6 +450,9 @@ class PaperTradingEngine:
                         elif current_price >= entry_price * (1 + take_profit_pct):
                             trigger_close = True
                             trigger_reason = 'TAKE_PROFIT'
+                        elif peak_price >= entry_price * (1 + trail_activation_pct) and current_price <= peak_price * (1 - trail_distance_pct):
+                            trigger_close = True
+                            trigger_reason = 'TRAILING_STOP'
                     elif pos_type == 'SELL':
                         if current_price >= entry_price * (1 + stop_loss_pct):
                             trigger_close = True
@@ -439,6 +460,26 @@ class PaperTradingEngine:
                         elif current_price <= entry_price * (1 - take_profit_pct):
                             trigger_close = True
                             trigger_reason = 'TAKE_PROFIT'
+                        elif peak_price <= entry_price * (1 - trail_activation_pct) and current_price >= peak_price * (1 + trail_distance_pct):
+                            trigger_close = True
+                            trigger_reason = 'TRAILING_STOP'
+
+                    # Max-hold expiry: force-close positions held beyond the
+                    # configured window so stale trades never ride indefinitely.
+                    if not trigger_close and max_hold_minutes > 0:
+                        try:
+                            if isinstance(opened_at, str):
+                                from datetime import datetime as _dt
+                                opened_dt = _dt.fromisoformat(opened_at)
+                            else:
+                                opened_dt = opened_at
+                            if opened_dt is not None:
+                                held_minutes = (datetime.now() - opened_dt).total_seconds() / 60.0
+                                if held_minutes >= max_hold_minutes:
+                                    trigger_close = True
+                                    trigger_reason = 'MAX_HOLD'
+                        except Exception as _e:
+                            logger.debug(f"Max-hold check skipped for pos {pos_id}: {_e}")
 
                     if trigger_close:
                         approx_notional = quantity * current_price
@@ -446,6 +487,19 @@ class PaperTradingEngine:
                         exit_slippage_pct = (base_bps + (order_size_percent * impact_factor)) / 10000.0
                         
                         closed_price = current_price * (1 - exit_slippage_pct) if pos_type == 'BUY' else current_price * (1 + exit_slippage_pct)
+
+                        # A trailing stop / max-hold fill must never be worse
+                        # than the exit level that triggered it. Applying the
+                        # real slippage on top of an already-at-the-level price
+                        # would over-state the cost of the exit.
+                        if trigger_reason in ('TRAILING_STOP', 'MAX_HOLD'):
+                            if pos_type == 'BUY':
+                                exit_level = peak_price * (1 - trail_distance_pct) if trigger_reason == 'TRAILING_STOP' else current_price
+                                closed_price = max(closed_price, exit_level)
+                            else:
+                                exit_level = peak_price * (1 + trail_distance_pct) if trigger_reason == 'TRAILING_STOP' else current_price
+                                closed_price = min(closed_price, exit_level)
+
                         realized_pnl = (closed_price - entry_price) * quantity if pos_type == 'BUY' else (entry_price - closed_price) * quantity
                         pnl_percent = (closed_price - entry_price) / entry_price if pos_type == 'BUY' else (entry_price - closed_price) / entry_price
                         
@@ -469,8 +523,8 @@ class PaperTradingEngine:
                         
                         logger.info(f"Position {pos_id} ({pos_type} on {symbol}) closed via {trigger_reason} at {closed_price}. PnL: {realized_pnl:.2f} ({pnl_percent:.2%})")
                     else:
-                        cursor.execute("UPDATE paper_positions SET current_price = ?, unrealized_pnl = ? WHERE id = ?", 
-                                       (current_price, unrealized, pos_id))
+                        cursor.execute("UPDATE paper_positions SET current_price = ?, unrealized_pnl = ?, peak_price = ? WHERE id = ?", 
+                                       (current_price, unrealized, peak_price, pos_id))
                 
                 conn.commit()
             except Exception as e:
