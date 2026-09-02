@@ -203,37 +203,4 @@ class TestTokenUnlock:
         assert meta["unlock_adjustment"] < 0
 
 
-class TestCouncilIntegration:
-    def test_seasonality_signal_returns_tuple(self):
-        from council_v2 import CouncilOrchestrator
-        dates = pd.date_range(datetime.now(timezone.utc), periods=50, freq="15min")
-        np.random.seed(42)
-        base = 100.0 + np.cumsum(np.random.randn(50) * 0.5)
-        features = pd.DataFrame({
-            "close": base,
-            "high": base + 0.5,
-            "low": base - 0.5,
-            "volume": np.random.uniform(1000, 2000, 50),
-        }, index=dates)
-        council = CouncilOrchestrator(symbols=["BTCUSDT"], timeframes=["1h"])
-        direction, confidence = council._seasonality_signal(
-            features["close"], features["high"], features["low"],
-            features["volume"], features, 0.0, "TRENDING_UP",
-        )
-        assert direction in ("BUY", "SELL", "NEUTRAL")
-        assert 0.0 <= confidence <= 1.0
-
-    def test_seasonality_evaluate_does_not_crash(self):
-        from council_v2 import CouncilOrchestrator
-        dates = pd.date_range(datetime.now(timezone.utc), periods=100, freq="15min")
-        np.random.seed(42)
-        base = 100.0 + np.cumsum(np.random.randn(100) * 0.5)
-        features = pd.DataFrame({
-            "close": base,
-            "high": base + 0.5,
-            "low": base - 0.5,
-            "volume": np.random.uniform(1000, 2000, 100),
-        }, index=dates)
-        council = CouncilOrchestrator(symbols=["BTCUSDT"], timeframes=["1h"])
-        result = council.evaluate("BTCUSDT", "1h", features, "SIDEWAYS")
-        assert result.direction in ("BUY", "SELL", "NEUTRAL")
+# council_v2 removed — dead code deleted per Phase 4.1

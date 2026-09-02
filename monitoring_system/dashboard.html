@@ -154,9 +154,10 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
   <h1><i class="fas fa-chart-line"></i> FinSight AI</h1>
   <div class="header-controls">
     <div class="d-flex gap-1" id="watchlist">
+      <span class="pill active" data-sym="BTCUSDT" onclick="switchSymbol('BTCUSDT')">BTC</span>
       <span class="pill" data-sym="ADAUSDT" onclick="switchSymbol('ADAUSDT')">ADA</span>
       <span class="pill" data-sym="DOTUSDT" onclick="switchSymbol('DOTUSDT')">DOT</span>
-      <span class="pill active" data-sym="SOLUSDT" onclick="switchSymbol('SOLUSDT')">SOL</span>
+      <span class="pill" data-sym="SOLUSDT" onclick="switchSymbol('SOLUSDT')">SOL</span>
       <span class="pill" data-sym="SUIUSDT" onclick="switchSymbol('SUIUSDT')">SUI</span>
       <span class="pill" data-sym="XLMUSDT" onclick="switchSymbol('XLMUSDT')">XLM</span>
       <span class="pill" data-sym="XRPUSDT" onclick="switchSymbol('XRPUSDT')">XRP</span>
@@ -312,8 +313,9 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
           <form id="bt-form" onsubmit="runBacktest(event)">
             <label class="form-label">Symbol</label>
             <select class="form-select" id="bt-symbol">
+              <option value="BTCUSDT" selected>BTC/USDT</option>
               <option value="ADAUSDT">ADA/USDT</option><option value="DOTUSDT">DOT/USDT</option>
-              <option value="SOLUSDT" selected>SOL/USDT</option><option value="SUIUSDT">SUI/USDT</option>
+              <option value="SOLUSDT">SOL/USDT</option><option value="SUIUSDT">SUI/USDT</option>
               <option value="XLMUSDT">XLM/USDT</option><option value="XRPUSDT">XRP/USDT</option>
             </select><br>
             <label class="form-label">Timeframe</label>
@@ -456,9 +458,9 @@ body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-s
 
 <script>
 // ===== GLOBALS =====
-var SYMBOLS = ["ADAUSDT","DOTUSDT","SOLUSDT","SUIUSDT","XLMUSDT","XRPUSDT"];
+var SYMBOLS = ["BTCUSDT","ADAUSDT","DOTUSDT","SOLUSDT","SUIUSDT","XLMUSDT","XRPUSDT"];
 var TFS = ["5m","15m","1h","4h","1d"];
-var currentSym = "SOLUSDT";
+var currentSym = "BTCUSDT";
 var currentTF = "1h";
 var socket = null;
 var resourceChart = null;
@@ -841,7 +843,11 @@ function renderSHAPValues(sig) {
   var el = $('shap-display');
   if (!el) return;
   var sid = sig ? sig.signal_id || sig.id : null;
-  api('/api/signals/' + encodeURIComponent(sid || 'latest') + '/explain').then(function(data){
+  if (!sid) {
+    el.innerHTML = '<div class="card-title" style="margin-bottom:4px"><i class="fas fa-chart-bar"></i> SHAP Explainability</div><div class="empty-state" style="padding:6px">No SHAP data for this signal yet.</div>';
+    return;
+  }
+  api('/api/signals/' + encodeURIComponent(sid) + '/explain').then(function(data){
     if (data._error || !data.shap_values) {
       if (data._error) return;
       el.innerHTML = '<div class="card-title" style="margin-bottom:4px"><i class="fas fa-chart-bar"></i> SHAP Explainability</div><div class="empty-state" style="padding:6px">No SHAP values for this signal</div>';

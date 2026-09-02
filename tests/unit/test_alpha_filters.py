@@ -112,21 +112,4 @@ class TestApplyAlphaFilters:
         assert 0.0 <= conf <= 1.0
 
 
-class TestCouncilIntegration:
-    def test_council_apply_alpha_filters_on_evaluate(self):
-        from datetime import datetime, timezone
-
-        from council_v2 import CouncilOrchestrator
-        dates = pd.date_range(datetime.now(timezone.utc), periods=100, freq="15min")
-        np.random.seed(42)
-        base = 100.0 + np.cumsum(np.random.randn(100) * 0.5)
-        features = pd.DataFrame({
-            "close": base,
-            "high": base + 0.5,
-            "low": base - 0.5,
-            "volume": np.random.uniform(1000, 2000, 100),
-        }, index=dates)
-        council = CouncilOrchestrator(symbols=["SOLUSDT"], timeframes=["1h"])
-        result = council.evaluate("SOLUSDT", "1h", features, "SIDEWAYS")
-        assert result.direction in ("BUY", "SELL", "NEUTRAL")
-        assert 0 <= result.confidence <= 1.0
+# council_v2 removed — dead code deleted per Phase 4.1

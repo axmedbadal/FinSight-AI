@@ -59,28 +59,38 @@ class MeanReversionAgent(TradingAgent):
         confidence = 0.0
         rationale_parts = []
         
-        # Logic: Oversold (RSI < 30 and price < BB Lower)
-        if rsi < app_settings.RSI_OVERSOLD_SOFT or close < bb_lower:
-            # Suppress BUY in downtrend — mean reversion against a strong downtrend is dangerous
-            if market_regime == app_settings.REGIME_TRENDING_DOWN:
-                signal_type = AgentSignalType.NEUTRAL
-                confidence = 0.0
-                rationale_parts.append(f"Oversold (RSI: {rsi:.1f}) but suppressed in {market_regime}")
-            else:
-                signal_type = AgentSignalType.BUY
-                confidence = 0.6 + (0.1 if rsi < app_settings.RSI_OVERSOLD else 0)
-                rationale_parts.append(f"Oversold (RSI: {rsi:.1f})")
-        # Logic: Overbought (RSI > 70 and price > BB Upper)
-        elif rsi > app_settings.RSI_OVERBOUGHT_SOFT or close > bb_upper:
-            # Suppress SELL in uptrend
-            if market_regime == app_settings.REGIME_TRENDING_UP:
-                signal_type = AgentSignalType.NEUTRAL
-                confidence = 0.0
-                rationale_parts.append(f"Overbought (RSI: {rsi:.1f}) but suppressed in {market_regime}")
-            else:
-                signal_type = AgentSignalType.SELL
-                confidence = 0.6 + (0.1 if rsi > app_settings.RSI_OVERBOUGHT else 0)
-                rationale_parts.append(f"Overbought (RSI: {rsi:.1f})")
+        is_oversold = rsi < app_settings.RSI_OVERSOLD_SOFT
+        is_overbought = rsi > app_settings.RSI_OVERBOUGHT_SOFT
+        below_lower_bb = close < bb_lower
+        above_upper_bb = close > bb_upper
+
+        # BUY conditions (oversold)
+        if is_oversold and below_lower_bb:
+            signal_type = AgentSignalType.BUY
+            confidence = 0.7
+            rationale_parts.append(f"Oversold: RSI={rsi:.1f} + below lower BB")
+        elif is_oversold:
+            signal_type = AgentSignalType.BUY
+            confidence = 0.6
+            rationale_parts.append(f"Oversold: RSI={rsi:.1f}")
+        # SELL conditions (overbought) — checked before pure-BB buy to prevent
+        # RSI-overbought + price-below-BB from incorrectly firing BUY
+        elif is_overbought and above_upper_bb:
+            signal_type = AgentSignalType.SELL
+            confidence = 0.7
+            rationale_parts.append(f"Overbought: RSI={rsi:.1f} + above upper BB")
+        elif is_overbought:
+            signal_type = AgentSignalType.SELL
+            confidence = 0.6
+            rationale_parts.append(f"Overbought: RSI={rsi:.1f}")
+        elif below_lower_bb:
+            signal_type = AgentSignalType.BUY
+            confidence = 0.5
+            rationale_parts.append(f"Below lower Bollinger Band (RSI={rsi:.1f})")
+        elif above_upper_bb:
+            signal_type = AgentSignalType.SELL
+            confidence = 0.5
+            rationale_parts.append(f"Above upper Bollinger Band (RSI={rsi:.1f})")
             
         # Boost confidence if it's a sideways market
         if market_regime == app_settings.REGIME_SIDEWAYS:

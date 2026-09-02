@@ -215,9 +215,9 @@ class FeatureEngineer:
             features_df[f'volatility_{window}'] = df['close'].pct_change().rolling(window).std()
             features_df[f'price_range_{window}'] = (df['high'] - df['low']) / df['close']
             
-            # Realized volatility
+            # Realized volatility (annualized std dev)
             log_returns = np.log(df['close'] / df['close'].shift(1))
-            features_df[f'realized_vol_{window}'] = np.sqrt(log_returns.rolling(window).sum() * 252)
+            features_df[f'realized_vol_{window}'] = np.sqrt(log_returns.rolling(window).var() * 252)
             
             # GARCH-like features
             features_df[f'squared_returns_{window}'] = log_returns.pow(2).rolling(window).mean()
@@ -492,8 +492,11 @@ class FeatureEngineer:
         if target_column:
             features_df = self.feature_selection(features_df, target_column)
         
-        # 10. Normalize features
-        features_df = self.normalize_features(features_df)
+        # 10. Normalize features — DISABLED: agents compare raw thresholds
+        # (RSI < 30, close < bb_lower, etc.) against feature values.
+        # StandardScaler breaks these comparisons. ML model handles its
+        # own scaling internally via ml_trainer.py.
+        # features_df = self.normalize_features(features_df)
         
         # 11. Save features if requested
         if save_features:

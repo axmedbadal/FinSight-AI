@@ -303,56 +303,7 @@ class TestPairsTradingAgent:
         assert 0.0 <= signal.confidence <= 1.0
 
 
-class TestCouncilIntegration:
-    def test_pairs_trading_signal_in_council(self):
-        from council_v2 import CouncilOrchestrator
-        n = 100
-        dates = pd.date_range(datetime.now(timezone.utc), periods=n, freq="15min")
-        np.random.seed(42)
-        base = 100.0 + np.cumsum(np.random.randn(n) * 0.5)
-        features = pd.DataFrame({
-            "close": base + np.random.randn(n) * 0.1,
-            "high": base + 0.5,
-            "low": base - 0.5,
-            "volume": np.random.uniform(1000, 2000, n),
-        }, index=dates)
-        council = CouncilOrchestrator(symbols=["SOLUSDT"], timeframes=["1h"])
-        council._current_symbol = "SOLUSDT"
-        council._current_timeframe = "1h"
-        direction, confidence = council._pairs_trading_signal(
-            features["close"], features["high"], features["low"],
-            features["volume"], features, 0.0, "SIDEWAYS",
-        )
-        assert direction in ("BUY", "SELL", "NEUTRAL")
-        assert 0.0 <= confidence <= 1.0
-
-    def test_pairs_trading_stub_non_sideways(self):
-        from council_v2 import CouncilOrchestrator
-        dates = pd.date_range(datetime.now(timezone.utc), periods=10, freq="15min")
-        features = pd.DataFrame({"close": range(10), "high": range(10), "low": range(10), "volume": [1000]*10}, index=dates)
-        council = CouncilOrchestrator(symbols=["SOLUSDT"], timeframes=["1h"])
-        direction, confidence = council._pairs_trading_signal(
-            features["close"], features["high"], features["low"],
-            features["volume"], features, 0.0, "TRENDING_UP",
-        )
-        assert direction == "NEUTRAL"
-        assert confidence == 0.0
-
-    def test_pairs_trading_evaluate_does_not_crash(self):
-        from council_v2 import CouncilOrchestrator
-        n = 100
-        dates = pd.date_range(datetime.now(timezone.utc), periods=n, freq="15min")
-        np.random.seed(42)
-        base = 100.0 + np.cumsum(np.random.randn(n) * 0.5)
-        features = pd.DataFrame({
-            "close": base,
-            "high": base + 0.5,
-            "low": base - 0.5,
-            "volume": np.random.uniform(1000, 2000, n),
-        }, index=dates)
-        c = CouncilOrchestrator(symbols=["SOLUSDT"], timeframes=["1h"])
-        result = c.evaluate("SOLUSDT", "1h", features, "SIDEWAYS")
-        assert result.direction in ("BUY", "SELL", "NEUTRAL")
+# council_v2 removed — dead code deleted per Phase 4.1
 
 
 class TestCointegrationDisablement:

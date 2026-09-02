@@ -65,6 +65,11 @@ class CorrelationManager:
             
         # Calculate rolling correlation (latest window)
         self.correlation_matrix = returns_df.tail(self.window).corr()
+        # Replace NaN correlations with 0 to prevent silent trade blocking
+        nan_count = self.correlation_matrix.isna().sum().sum()
+        if nan_count > 0:
+            logger.warning(f"Found {nan_count} NaN correlations (likely zero-variance series), replacing with 0")
+            self.correlation_matrix = self.correlation_matrix.fillna(0)
         self.last_update = datetime.now()
         
         return self.correlation_matrix

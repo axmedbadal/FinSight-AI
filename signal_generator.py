@@ -272,8 +272,12 @@ class SignalGenerator:
                 TrendAgent(config=self.config),
                 MeanReversionAgent(config=self.config),
                 VolatilityAgent(config=self.config),
-                SeasonalityAgent(config=self.config),
-                PairsTradingAgent(config=self.config),
+                # SeasonalityAgent removed: fires BUY/SELL unconditionally based on day-of-week
+                # regardless of price action (100% BUY on Saturdays, 100% SELL on Wednesdays)
+                # SeasonalityAgent(config=self.config),
+                # PairsTradingAgent removed: never fires for BTCUSDT (no configured pairs),
+                # and requires CSV file access + SIDEWAYS regime to activate
+                # PairsTradingAgent(config=self.config),
                 PredictionAgent(config=self.config),
                 RecommendationAgent(config=self.config),
                 AnalysisAgent(config=self.config),

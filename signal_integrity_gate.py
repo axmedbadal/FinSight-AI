@@ -224,18 +224,12 @@ class ConfidenceCalibrationCheck:
 class MetaLabelerCheck:
     """Reject if meta-labeler probability of success is too low."""
 
-    def __init__(self, min_prob: float = 0.75, bypass_on_none: bool = True):
+    def __init__(self, min_prob: float = 0.75, bypass_on_none: bool = False):
         self.min_prob = min_prob
         self.bypass_on_none = bypass_on_none
 
     def check(self, meta_prob_success: float | None) -> CheckResult:
         if meta_prob_success is None:
-            if self.bypass_on_none:
-                return CheckResult(
-                    "meta_labeler",
-                    True,
-                    "Meta-labeler not available — gate bypassed",
-                )
             return CheckResult(
                 "meta_labeler",
                 False,

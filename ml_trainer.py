@@ -338,8 +338,18 @@ class DataPreprocessor:
         
     def prepare_sequences(self, data: np.ndarray, 
                          target_col: str = 'close',
-                         feature_cols: list[str] | None = None) -> tuple[np.ndarray, np.ndarray]:
-        """Create sequences for time series prediction."""
+                         feature_cols: list[str] | None = None,
+                         split_idx: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """Create sequences for time series prediction.
+        
+        Args:
+            split_idx: Row index at which to split train/test for scaler fitting.
+                If provided, feature_scaler and target_scaler are fit ONLY on
+                data[:split_idx] (train) and transformed on data[split_idx:]
+                (test).  This eliminates look-ahead bias from the scaling step.
+                If None, fit_transform is applied to the entire dataset (legacy
+                behaviour — introduces look-ahead bias).
+        """
         
         # Handle feature columns
         if feature_cols is None:
@@ -351,9 +361,16 @@ class DataPreprocessor:
         features = data[feature_cols].values
         target = data[target_col].values
         
-        # Scale features and target
-        features_scaled = self.feature_scaler.fit_transform(features)
-        target_scaled = self.target_scaler.fit_transform(target.reshape(-1, 1)).flatten()
+        # Scale features and target — fit ONLY on training portion to avoid
+        # look-ahead bias when a split_idx is provided.
+        if split_idx is not None and split_idx > 0:
+            self.feature_scaler.fit(features[:split_idx])
+            self.target_scaler.fit(target[:split_idx].reshape(-1, 1))
+            features_scaled = self.feature_scaler.transform(features)
+            target_scaled = self.target_scaler.transform(target.reshape(-1, 1)).flatten()
+        else:
+            features_scaled = self.feature_scaler.fit_transform(features)
+            target_scaled = self.target_scaler.fit_transform(target.reshape(-1, 1)).flatten()
         
         # Create sequences
         X, y = [], []
@@ -504,8 +521,14 @@ class ModelTrainer:
         
         logger.info("Preparing data for training...")
         
-        # Create sequences
-        X, y = self.preprocessor.prepare_sequences(data, target_col, feature_cols)
+        # Determine scaler split point BEFORE creating sequences so scalers
+        # are fit only on the training portion (no look-ahead bias).
+        train_row_count = int(len(data) * (1 - self.config.validation_split))
+        
+        # Create sequences — pass split_idx so scaler is fit on train data only
+        X, y = self.preprocessor.prepare_sequences(
+            data, target_col, feature_cols, split_idx=train_row_count
+        )
         
         # Split into train/validation
         split_idx = int(len(X) * (1 - self.config.validation_split))

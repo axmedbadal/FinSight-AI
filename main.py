@@ -184,10 +184,10 @@ class SystemConfig:
     
     def __post_init__(self):
         if self.symbols is None:
-            self.symbols = ["SOLUSDT", "XRPUSDT", "SUIUSDT", "DOTUSDT", "ADAUSDT", "XLMUSDT"]
+            self.symbols = ["BTCUSDT", "SOLUSDT", "XRPUSDT", "SUIUSDT", "DOTUSDT", "ADAUSDT", "XLMUSDT"]
         
         if self.crypto_spot_universe is None:
-            self.crypto_spot_universe = ["SOLUSDT", "XRPUSDT", "SUIUSDT", "DOTUSDT", "ADAUSDT", "XLMUSDT"]
+            self.crypto_spot_universe = ["BTCUSDT", "SOLUSDT", "XRPUSDT", "SUIUSDT", "DOTUSDT", "ADAUSDT", "XLMUSDT"]
         
         if self.timeframes is None:
             self.timeframes = ["5m", "15m", "1h", "4h", "1d"]
@@ -730,17 +730,24 @@ class SystemOrchestrator:
                 # Auto-refresh stale sentiment data if news_analyzer is available
                 if cycle_count % 3 == 0 and self.news_analyzer is not None:
                     try:
-                        data_dir = Path(self.config.data_dir)
-                        sentiment_files = list(data_dir.glob("processed/sentiment_scores_*.json"))
-                        needs_refresh = True
-                        if sentiment_files:
-                            latest = max(sentiment_files, key=lambda p: p.stat().st_mtime)
-                            age = time.time() - latest.stat().st_mtime
-                            needs_refresh = age > 3600  # 60 minutes
-                        if needs_refresh:
-                            self.logger.info("Sentiment data is stale, triggering auto-refresh...")
-                            await self.news_analyzer.run_analysis(save_to_file=True)
-                            self.logger.info("Sentiment refresh completed")
+                        # Cooldown: don't retry more than once every 10 minutes
+                        now = time.time()
+                        last_attempt = getattr(self, '_last_sentiment_refresh', 0)
+                        if now - last_attempt < 600:
+                            pass  # skip — too soon since last attempt
+                        else:
+                            data_dir = Path(self.config.data_dir)
+                            sentiment_files = list(data_dir.glob("processed/sentiment_scores_*.json"))
+                            needs_refresh = True
+                            if sentiment_files:
+                                latest = max(sentiment_files, key=lambda p: p.stat().st_mtime)
+                                age = now - latest.stat().st_mtime
+                                needs_refresh = age > 3600  # 60 minutes
+                            if needs_refresh:
+                                self._last_sentiment_refresh = now
+                                self.logger.info("Sentiment data is stale, triggering auto-refresh...")
+                                await self.news_analyzer.run_analysis(save_to_file=True)
+                                self.logger.info("Sentiment refresh completed")
                     except Exception as e:
                         self.logger.warning(f"Sentiment refresh failed (continuing): {e}")
                 
@@ -847,19 +854,31 @@ class SystemOrchestrator:
             signal = signals[0]
             signal_type = signal.signal_type.value if hasattr(signal.signal_type, 'value') else str(signal.signal_type)
             
-            # Get current price from latest data
+            # Get current price — prefer live Binance API, fall back to CSV
             price = 100.0  # fallback
             try:
-                import pandas as pd
-                data_dir = Path(self.config.data_dir) / 'raw'
-                raw_files = list(data_dir.glob(f"*{symbol}_*.csv"))
-                if raw_files:
-                    latest = max(raw_files, key=lambda p: p.stat().st_mtime)
-                    df = pd.read_csv(latest)
-                    if 'close' in df.columns and len(df) > 0:
-                        price = float(df['close'].iloc[-1])
+                import requests as _req
+                ticker = _req.get(
+                    f"https://api.binance.com/api/v3/ticker/price?symbol={symbol.upper()}",
+                    timeout=5,
+                ).json()
+                live = float(ticker.get('price', 0))
+                if live > 0:
+                    price = live
             except Exception:
                 pass
+            if price <= 0 or price == 100.0:
+                try:
+                    import pandas as pd
+                    data_dir = Path(self.config.data_dir) / 'raw'
+                    raw_files = list(data_dir.glob(f"*{symbol}_*.csv"))
+                    if raw_files:
+                        latest = max(raw_files, key=lambda p: p.stat().st_mtime)
+                        df = pd.read_csv(latest)
+                        if 'close' in df.columns and len(df) > 0:
+                            price = float(df['close'].iloc[-1])
+                except Exception:
+                    pass
             
             quantity = risk_check.recommended_size / max(price, 0.01)
             
@@ -991,17 +1010,30 @@ class SystemOrchestrator:
                     self.logger.debug(f"Expiry check skipped for {symbol}: {e}")
 
                 price = 100.0
+                # Prefer live Binance price; fall back to stale CSV only if API fails
                 try:
-                    data_dir = Path(self.config.data_dir) / 'raw'
-                    raw_files = list(data_dir.glob(f"*{symbol}_*.csv"))
-                    if raw_files:
-                        import pandas as pd
-                        latest = max(raw_files, key=lambda p: p.stat().st_mtime)
-                        df = pd.read_csv(latest)
-                        if 'close' in df.columns and len(df) > 0:
-                            price = float(df['close'].iloc[-1])
+                    import requests as _req
+                    ticker = _req.get(
+                        f"https://api.binance.com/api/v3/ticker/price?symbol={symbol.upper()}",
+                        timeout=5,
+                    ).json()
+                    live = float(ticker.get('price', 0))
+                    if live > 0:
+                        price = live
                 except Exception:
                     pass
+                if price <= 0 or price == 100.0:
+                    try:
+                        data_dir = Path(self.config.data_dir) / 'raw'
+                        raw_files = list(data_dir.glob(f"*{symbol}_*.csv"))
+                        if raw_files:
+                            import pandas as pd
+                            latest = max(raw_files, key=lambda p: p.stat().st_mtime)
+                            df = pd.read_csv(latest)
+                            if 'close' in df.columns and len(df) > 0:
+                                price = float(df['close'].iloc[-1])
+                    except Exception:
+                        pass
 
                 if price <= 0:
                     continue
@@ -1494,6 +1526,26 @@ def setup_signal_handlers(orchestrator: SystemOrchestrator):
     """Setup signal handlers for graceful shutdown"""
     def signal_handler(signum, frame):
         print(f"\nReceived signal {signum}, shutting down gracefully...")
+        # Flush state before shutdown
+        try:
+            if hasattr(orchestrator, 'monitor') and orchestrator.monitor:
+                from monitoring_system.execution_engine import PaperTradingEngine
+                engine = PaperTradingEngine()
+                # Final PnL update for all open positions
+                positions = engine.get_active_positions()
+                for pos in positions:
+                    try:
+                        engine.update_unrealized_pnl(pos['symbol'], pos['current_price'])
+                    except Exception:
+                        pass
+                # Final equity snapshot
+                engine.record_equity_snapshot()
+                # Write shutdown metric
+                from monitoring_system.monitoring_manager import MonitoringManager
+                mm = MonitoringManager()
+                mm.record_metric('system_shutdown', '1', 'system', 'info')
+        except Exception as e:
+            print(f"Shutdown flush error: {e}")
         orchestrator.running = False
     
     signal.signal(signal.SIGINT, signal_handler)

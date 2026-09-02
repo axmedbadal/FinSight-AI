@@ -155,7 +155,7 @@ class TestMetaLabelerCheck:
     def test_none_prob_bypasses(self):
         check = MetaLabelerCheck(min_prob=0.75)
         result = check.check(None)
-        assert result.passed is True  # bypass when unavailable
+        assert result.passed is False  # reject when meta-labeler unavailable
 
 
 class TestIndependentConfirmationCheck:

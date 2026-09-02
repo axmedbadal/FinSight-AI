@@ -5,6 +5,7 @@ import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
+from queue import Queue, Empty
 
 from filelock import FileLock as PyFileLock
 
@@ -19,10 +20,15 @@ from db_layer import pg_compatible_ddl as _pg_ddl
 _HERE = Path(__file__).resolve().parent
 _DEFAULT_DB = str(_HERE.parent / 'data' / 'monitoring.db')
 
+# Module-level queue for trade events — monitoring_api.py polls this to push
+# real-time trade_executed events to the dashboard.
+trade_event_queue: Queue = Queue()
+
 class PaperTradingEngine:
     def __init__(self, db_path=None, portfolio_value: float = 100000.0):
         self.db_path = db_path or _DEFAULT_DB
         self.portfolio_value = float(portfolio_value) if portfolio_value else 100000.0
+        self.on_trade_callback = None
         self._ensure_schema()
 
     def _ensure_schema(self):
@@ -177,6 +183,21 @@ class PaperTradingEngine:
         """Connect to configured DB backend (SQLite or TimescaleDB via db_layer)."""
         return _db_get_sync_connection(self.db_path)
 
+    def get_available_cash(self):
+        """Calculate available cash = total equity - sum of open position notionals"""
+        conn = self._get_db_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute("SELECT SUM(entry_price * quantity) FROM paper_positions WHERE status = 'OPEN'")
+            open_notional = cursor.fetchone()[0] or 0.0
+            # Get total equity from last equity snapshot or use portfolio_value
+            cursor.execute("SELECT total_equity FROM paper_equity_history ORDER BY id DESC LIMIT 1")
+            row = cursor.fetchone()
+            total_equity = row[0] if row else self.portfolio_value
+            return total_equity - open_notional
+        finally:
+            conn.close()
+
     def execute_signal(self, symbol, signal_type, price, quantity=0.1, slippage_pct=0.0005, commission_pct=0.001, confidence=0.0, signal_strength=0.0, quantity_unit='fraction'):
         """Simulate order execution based on a signal with slippage and commission.
 
@@ -236,6 +257,13 @@ class PaperTradingEngine:
                 order_size_percent = (approx_notional / max(self.portfolio_value, 1.0)) * 100.0
                 adaptive_slippage_bps = base_bps + (order_size_percent * impact_factor)
                 adaptive_slippage_pct = adaptive_slippage_bps / 10000.0
+
+                # Reject trades with excessive slippage
+                MAX_SLIPPAGE_PCT = 0.01  # 1% maximum
+                if adaptive_slippage_pct > MAX_SLIPPAGE_PCT:
+                    logger.warning(f"Slippage {adaptive_slippage_pct:.4%} exceeds {MAX_SLIPPAGE_PCT:.2%} max. Rejecting {signal_type} on {symbol}")
+                    conn.commit()
+                    return False
 
                 if existing:
                     pos_id, pos_type, entry_price, pos_qty, confidence_at_entry, signal_strength_at_entry = existing
@@ -304,6 +332,9 @@ class PaperTradingEngine:
                                 closed_price = tp_fill
 
                         realized_pnl = (closed_price - entry_price) * pos_qty if pos_type == 'BUY' else (entry_price - closed_price) * pos_qty
+                        # Deduct exit commission from realized PnL
+                        exit_commission = closed_price * pos_qty * commission_pct
+                        realized_pnl -= exit_commission
                         pnl_percent = (closed_price - entry_price) / entry_price if pos_type == 'BUY' else (entry_price - closed_price) / entry_price
                         
                         # Close position
@@ -313,11 +344,11 @@ class PaperTradingEngine:
                             WHERE id = ?
                         """, (closed_price, realized_pnl, pos_id))
                         
-                        # Record the closing trade
+                        # Record the closing trade (negative PnL = commission cost)
                         cursor.execute("""
                             INSERT INTO paper_trades (symbol, trade_type, price, quantity, realized_pnl, timestamp, position_id, slippage_applied)
                             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        """, (symbol, signal_type, closed_price, pos_qty, realized_pnl, datetime.now().isoformat(), pos_id, adaptive_slippage_pct))
+                        """, (symbol, signal_type, closed_price, pos_qty, -exit_commission, datetime.now().isoformat(), pos_id, adaptive_slippage_pct))
                         
                         # Insert record into trade_performance
                         cursor.execute("""
@@ -327,6 +358,17 @@ class PaperTradingEngine:
                         
                         conn.commit()
                         logger.info(f"Closed {pos_type} position on {symbol} at {closed_price}. PnL: {realized_pnl} ({pnl_percent:.2%})")
+                        _trade_info = {
+                            'symbol': symbol, 'trade_type': 'SELL' if signal_type == 'BUY' else 'BUY',
+                            'price': closed_price, 'quantity': pos_qty,
+                            'realized_pnl': realized_pnl, 'timestamp': datetime.now().isoformat()
+                        }
+                        trade_event_queue.put(_trade_info)
+                        if self.on_trade_callback:
+                            try:
+                                self.on_trade_callback(_trade_info)
+                            except Exception:
+                                pass
                     else:
                         # Same direction signal, ignoring to avoid scaling in paper trading for now
                         logger.info(f"Signal {signal_type} ignored for {symbol}. Already in position.")
@@ -335,6 +377,14 @@ class PaperTradingEngine:
                     # BUY: slippage increases price, SELL: slippage decreases price
                     executed_price = price * (1 + adaptive_slippage_pct) if signal_type == 'BUY' else price * (1 - adaptive_slippage_pct)
                     commission = executed_price * quantity * commission_pct
+
+                    # Check available cash before opening
+                    available_cash = self.get_available_cash()
+                    position_cost = executed_price * quantity + commission
+                    if position_cost > available_cash:
+                        logger.warning(f"Insufficient cash: need ${position_cost:.2f}, have ${available_cash:.2f}. Rejecting {signal_type} on {symbol}")
+                        conn.commit()
+                        return False
                     
                     # Open a new position
                     cursor.execute("""
@@ -351,6 +401,17 @@ class PaperTradingEngine:
                     
                     conn.commit()
                     logger.info(f"Opened {signal_type} position on {symbol} at {executed_price} (Slip: {adaptive_slippage_pct:.4f}, Comm: {commission:.2f})")
+                    _trade_info = {
+                        'symbol': symbol, 'trade_type': signal_type,
+                        'price': executed_price, 'quantity': quantity,
+                        'realized_pnl': -commission, 'timestamp': datetime.now().isoformat()
+                    }
+                    trade_event_queue.put(_trade_info)
+                    if self.on_trade_callback:
+                        try:
+                            self.on_trade_callback(_trade_info)
+                        except Exception:
+                            pass
 
                 return True
 
@@ -404,6 +465,7 @@ class PaperTradingEngine:
                 trail_activation_pct = 0.004
                 trail_distance_pct = 0.007
                 max_hold_minutes = 120
+                commission_pct = 0.001
                 if config_path.exists():
                     try:
                         with open(config_path, 'r') as f:
@@ -415,6 +477,7 @@ class PaperTradingEngine:
                             trail_activation_pct = cfg.get('trail_activation_pct', 0.004)
                             trail_distance_pct = cfg.get('trail_distance_pct', 0.007)
                             max_hold_minutes = cfg.get('max_hold_minutes', 120)
+                            commission_pct = cfg.get('commission_pct', 0.001)
                     except Exception as e:
                         logger.debug(f"Could not load stop-loss config: {e}")
 
@@ -501,6 +564,9 @@ class PaperTradingEngine:
                                 closed_price = min(closed_price, exit_level)
 
                         realized_pnl = (closed_price - entry_price) * quantity if pos_type == 'BUY' else (entry_price - closed_price) * quantity
+                        # Deduct exit commission from realized PnL
+                        exit_commission = closed_price * quantity * commission_pct
+                        realized_pnl -= exit_commission
                         pnl_percent = (closed_price - entry_price) / entry_price if pos_type == 'BUY' else (entry_price - closed_price) / entry_price
                         
                         cursor.execute("""
@@ -509,11 +575,11 @@ class PaperTradingEngine:
                             WHERE id = ?
                         """, (closed_price, realized_pnl, pos_id))
                         
-                        # Record the closing trade
+                        # Record the closing trade (negative PnL = commission cost)
                         cursor.execute("""
                             INSERT INTO paper_trades (symbol, trade_type, price, quantity, realized_pnl, timestamp, position_id, slippage_applied)
                             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        """, (symbol, 'SELL' if pos_type == 'BUY' else 'BUY', closed_price, quantity, realized_pnl, datetime.now().isoformat(), pos_id, exit_slippage_pct))
+                        """, (symbol, 'SELL' if pos_type == 'BUY' else 'BUY', closed_price, quantity, -exit_commission, datetime.now().isoformat(), pos_id, exit_slippage_pct))
                         
                         # Insert record into trade_performance
                         cursor.execute("""
@@ -522,6 +588,17 @@ class PaperTradingEngine:
                         """, (pos_id, int(realized_pnl > 0), pnl_percent, confidence_at_entry, signal_strength_at_entry, datetime.now().isoformat()))
                         
                         logger.info(f"Position {pos_id} ({pos_type} on {symbol}) closed via {trigger_reason} at {closed_price}. PnL: {realized_pnl:.2f} ({pnl_percent:.2%})")
+                        _trade_info = {
+                            'symbol': symbol, 'trade_type': 'SELL' if pos_type == 'BUY' else 'BUY',
+                            'price': closed_price, 'quantity': quantity,
+                            'realized_pnl': realized_pnl, 'timestamp': datetime.now().isoformat()
+                        }
+                        trade_event_queue.put(_trade_info)
+                        if self.on_trade_callback:
+                            try:
+                                self.on_trade_callback(_trade_info)
+                            except Exception:
+                                pass
                     else:
                         cursor.execute("UPDATE paper_positions SET current_price = ?, unrealized_pnl = ?, peak_price = ? WHERE id = ?", 
                                        (current_price, unrealized, peak_price, pos_id))

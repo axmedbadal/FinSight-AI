@@ -33,7 +33,7 @@ class ConsensusManager:
         self.regime_boosts = {
             "TRENDING_UP": {"Trend": 1.5, "MeanReversion": 0.7, "Prediction": 1.3, "Analysis": 1.2},
             "TRENDING_DOWN": {"Trend": 1.5, "MeanReversion": 0.7, "Prediction": 1.3, "Analysis": 1.2},
-            "SIDEWAYS": {"MeanReversion": 1.5, "Trend": 0.7, "PairsTrading": 1.5, "Analysis": 1.2, "Recommendation": 1.2},
+            "SIDEWAYS": {"MeanReversion": 1.5, "Trend": 0.7, "Analysis": 1.2, "Recommendation": 1.2},
             "VOLATILE": {"Volatility": 1.5, "Recommendation": 1.3},
         }
         if config and "council_of_experts" in config:

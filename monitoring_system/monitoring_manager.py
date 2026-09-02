@@ -791,8 +791,8 @@ class ModelPerformanceMonitor(RealTimeMonitor):
         self.model_predictions = {}
         self.model_actual = {}
         self.retraining_trigger = None  # Callback for triggering retraining
-        self.baseline_accuracy = 0.85
-        self.latest_accuracy = 0.85
+        self.baseline_accuracy = 0.52
+        self.latest_accuracy = 0.52
         self.accuracy_history = deque(maxlen=20)
     
     async def monitor(self):

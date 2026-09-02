@@ -132,7 +132,7 @@ class PositionSizer:
         Returns:
             Optimal position size as fraction of portfolio
         """
-        if avg_loss == 0 or win_probability <= 0 or win_probability >= 1:
+        if avg_loss == 0 or avg_win == 0 or win_probability <= 0 or win_probability >= 1:
             return 0.0
             
         # Kelly fraction = (bp - q) / b

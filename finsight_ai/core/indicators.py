@@ -34,7 +34,7 @@ ATR_PERIOD = 14
 
 
 def calculate_rsi(close: pd.Series, period: int = RSI_PERIOD) -> pd.Series:
-    """Relative Strength Index (Wilder-style simple rolling mean)."""
+    """Relative Strength Index (SMA-based / Cutler's method)."""
     delta = close.diff()
     gain = delta.where(delta > 0, 0).rolling(window=period).mean()
     loss = (-delta.where(delta < 0, 0)).rolling(window=period).mean()
@@ -96,7 +96,7 @@ def calculate_atr(
     close: pd.Series,
     period: int = ATR_PERIOD,
 ) -> pd.Series:
-    """Average True Range."""
+    """Average True Range (Simple Moving Average of True Range)."""
     high_low = high - low
     high_close = np.abs(high - close.shift())
     low_close = np.abs(low - close.shift())

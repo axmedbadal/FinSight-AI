@@ -35,7 +35,7 @@ class BacktestConfig:
     """Configuration class for backtesting parameters"""
     initial_capital: float = 100000.0
     commission: float = 0.001  # 0.1%
-    slippage: float = 0.0005   # 0.05%
+    slippage: float = 0.0005   # 0.05% (legacy fixed — overridden by adaptive model)
     spread: float = 0.0002     # 0.02%
     risk_free_rate: float = 0.02  # 2% annual risk-free rate
     benchmark: str = '^GSPC'  # S&P 500 as default benchmark
@@ -44,6 +44,8 @@ class BacktestConfig:
     rebalance_frequency: str = 'D'  # Daily rebalancing
     transaction_cost_model: str = 'linear'  # linear, quadratic, fixed
     periods_per_year: int = 252  # Auto-detected from data frequency when not provided
+    base_bps: float = 5.0       # Adaptive slippage base (basis points)
+    impact_factor: float = 10.0  # Adaptive slippage impact (bps per 1% of portfolio)
 
 @dataclass
 class PerformanceMetrics:
@@ -318,13 +320,28 @@ class Backtester:
         return data
     
     def calculate_transaction_costs(self, trades: pd.DataFrame, price: float) -> float:
-        """Calculate transaction costs based on the configured model"""
-        if self.config.transaction_cost_model == 'linear':
-            return abs(trades['shares']) * price * (self.config.commission + self.config.slippage)
-        elif self.config.transaction_cost_model == 'quadratic':
-            return abs(trades['shares']) * price * (self.config.commission + self.config.slippage) * (1 + abs(trades['shares']) * 0.001)
-        else:  # fixed
-            return self.config.commission * abs(trades['shares']) * price
+        """Calculate transaction costs using adaptive slippage.
+
+        Adaptive model mirrors execution_engine.py:
+            slippage_bps = base_bps + (order_pct * impact_factor)
+            where order_pct = (shares * price / portfolio_value) * 100
+        Total cost = shares * price * (commission + slippage) applied on BOTH
+        entry and exit legs, matching paper-trading behaviour.
+        """
+        shares = abs(trades['shares'])
+        notional = shares * price
+        initial_capital = getattr(self.config, 'initial_capital', 100000.0)
+        base_bps = getattr(self.config, 'base_bps', 5.0)
+        impact_factor = getattr(self.config, 'impact_factor', 10.0)
+
+        order_pct = (notional / max(initial_capital, 1.0)) * 100.0
+        adaptive_slippage_bps = base_bps + (order_pct * impact_factor)
+        adaptive_slippage = adaptive_slippage_bps / 10000.0
+
+        if self.config.transaction_cost_model == 'quadratic':
+            return notional * (self.config.commission + adaptive_slippage) * (1 + shares * 0.001)
+        else:  # linear, fixed, or adaptive — use adaptive slippage for all
+            return notional * (self.config.commission + adaptive_slippage)
     
     def validate_walk_forward_stability(self) -> dict[str, Any]:
         """Mandatory pre-trade validation: run 30-round walk-forward stability test.
@@ -410,6 +427,8 @@ class Backtester:
         current_position = 0.0
         cash = self.config.initial_capital
         entry_price = 0.0
+        stop_loss_price = 0.0
+        take_profit_price = 0.0
         
         # Generate signals and positions
         signals = strategy.generate_signals(data)
@@ -435,8 +454,12 @@ class Backtester:
 
                 if shares > 0:
                     cash -= target_position_value + transaction_cost
+                    stop_loss_price = current_price * 0.98   # 2% stop-loss
+                    take_profit_price = current_price * 1.03  # 3% take-profit
                 else:
                     cash += abs(target_position_value) - transaction_cost
+                    stop_loss_price = current_price * 1.02   # 2% stop-loss (short)
+                    take_profit_price = current_price * 0.97  # 3% take-profit (short)
                 current_position = shares
                 entry_price = current_price
 
@@ -450,33 +473,57 @@ class Backtester:
                     'signal': signal
                 })
 
-            elif signal == 0 and current_position != 0:
-                # Close position
-                position_value = current_position * current_price
-                transaction_cost = self.calculate_transaction_costs(
-                    pd.Series({'shares': current_position}), current_price
-                )
+            elif current_position != 0:
+                # Stop-loss / take-profit check against intra-bar high/low.
+                # Uses high/low instead of close to avoid look-ahead bias and
+                # fill at the stop/TP price when breached intra-bar.
+                triggered = False
+                if current_position > 0:  # BUY
+                    if row['low'] <= stop_loss_price:
+                        exit_price = stop_loss_price
+                        triggered = True
+                    elif row['high'] >= take_profit_price:
+                        exit_price = take_profit_price
+                        triggered = True
+                else:  # SELL (short)
+                    if row['high'] >= stop_loss_price:
+                        exit_price = stop_loss_price
+                        triggered = True
+                    elif row['low'] <= take_profit_price:
+                        exit_price = take_profit_price
+                        triggered = True
 
-                if current_position > 0:
-                    cash += position_value - transaction_cost
-                    pnl = (current_price - entry_price) * current_position - transaction_cost
-                else:
-                    cash -= abs(position_value) + transaction_cost
-                    pnl = (entry_price - current_price) * abs(current_position) - transaction_cost
+                if not triggered and signal == 0:
+                    # Signal-based exit (no stop/TP breach)
+                    exit_price = current_price
+                    triggered = True
 
-                trades_list.append({
-                    'timestamp': timestamp,
-                    'type': 'SELL' if current_position > 0 else 'BUY_TO_COVER',
-                    'shares': abs(current_position),
-                    'price': current_price,
-                    'value': abs(position_value),
-                    'transaction_cost': transaction_cost,
-                    'pnl': pnl,
-                    'signal': signal
-                })
+                if triggered:
+                    position_value = current_position * exit_price
+                    transaction_cost = self.calculate_transaction_costs(
+                        pd.Series({'shares': current_position}), exit_price
+                    )
 
-                current_position = 0.0
-                entry_price = 0.0
+                    if current_position > 0:
+                        cash += position_value - transaction_cost
+                        pnl = (exit_price - entry_price) * current_position - transaction_cost
+                    else:
+                        cash -= abs(position_value) + transaction_cost
+                        pnl = (entry_price - exit_price) * abs(current_position) - transaction_cost
+
+                    trades_list.append({
+                        'timestamp': timestamp,
+                        'type': 'SELL' if current_position > 0 else 'BUY_TO_COVER',
+                        'shares': abs(current_position),
+                        'price': exit_price,
+                        'value': abs(position_value),
+                        'transaction_cost': transaction_cost,
+                        'pnl': pnl,
+                        'signal': signal
+                    })
+
+                    current_position = 0.0
+                    entry_price = 0.0
 
             # Calculate current portfolio value
             if current_position >= 0:

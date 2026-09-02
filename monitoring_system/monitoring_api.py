@@ -6,6 +6,8 @@ Provides REST API for external access to monitoring data
 import json
 import logging
 import os
+import secrets
+import shutil
 import sqlite3
 import sys
 from datetime import datetime, timedelta
@@ -77,6 +79,7 @@ app = Flask(__name__,
             static_url_path='/static')
 app.config['SECRET_KEY'] = os.getenv('FINSIGHT_SECRET_KEY') or os.getenv('SECRET_KEY') or os.urandom(24).hex()
 CORS(app, origins=["http://localhost:5000", "http://127.0.0.1:5000"])
+app.config['MAX_CONTENT_LENGTH'] = 1 * 1024 * 1024  # 1MB limit
 
 # Enable gzip compression for all responses (reduces transfer size ~70%)
 try:
@@ -92,7 +95,29 @@ def add_cache_headers(response):
         response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
     return response
 
-socketio = SocketIO(app, cors_allowed_origins="*", async_mode='threading')
+socketio = SocketIO(app, cors_allowed_origins=["http://localhost:5000", "http://127.0.0.1:5000"], async_mode='threading')
+
+# Generate or load API token
+API_TOKEN = os.environ.get('FINAPI_TOKEN') or secrets.token_urlsafe(32)
+logger.info(f"API token: {API_TOKEN[:8]}...")  # Log first 8 chars only
+
+@app.before_request
+def require_auth():
+    """Require bearer token on all /api/ routes"""
+    # Skip auth for static files, dashboard, and socket.io
+    if not request.path.startswith('/api/'):
+        return None
+    # Skip auth for same-origin requests (dashboard served from same server)
+    origin = request.headers.get('Origin', '') or request.headers.get('Referer', '')
+    if 'localhost' in origin or '127.0.0.1' in origin:
+        return None
+    auth_header = request.headers.get('Authorization', '')
+    if not auth_header.startswith('Bearer '):
+        return jsonify({'error': 'Missing authorization'}), 401
+    token = auth_header[7:]  # Remove 'Bearer '
+    if not secrets.compare_digest(token, API_TOKEN):
+        return jsonify({'error': 'Invalid token'}), 401
+    return None
 
 # Global monitoring system instance
 monitoring_system = None
@@ -187,6 +212,29 @@ def _inject_socketio_callbacks():
     alert_cb = _make_alert_push_callback()
     if not any(isinstance(c, type(alert_cb)) for c in monitoring_system.alert_manager.callbacks):
         monitoring_system.alert_manager.callbacks.append(alert_cb)
+
+
+def _start_trade_event_listener():
+    """Background thread that polls execution_engine.trade_event_queue and
+    emits trade_executed events to the dashboard in real-time."""
+    import threading
+    def _listener():
+        try:
+            from execution_engine import trade_event_queue
+        except ImportError:
+            return
+        while True:
+            try:
+                trade_info = trade_event_queue.get(timeout=2)
+                socketio.emit('trade_executed', {
+                    'type': 'trade',
+                    'data': trade_info,
+                    'timestamp': trade_info.get('timestamp', datetime.now().isoformat())
+                })
+            except Exception:
+                pass
+    t = threading.Thread(target=_listener, daemon=True)
+    t.start()
 
 
 @app.route('/api/monitoring/summary', methods=['GET'])
@@ -1249,16 +1297,50 @@ def handle_settings():
                     'risk_management', 'circuit_breakers', 'meta_labeler',
                 }
                 sanitized = {k: v for k, v in new_config.items() if k in ALLOWED_KEYS}
+
+                # Validate nested dicts
+                if 'risk_management' in sanitized:
+                    rm = sanitized['risk_management']
+                    if isinstance(rm, dict):
+                        # Validate risk_management fields
+                        if 'stop_loss' in rm:
+                            v = rm['stop_loss']
+                            if not isinstance(v, (int, float)) or v <= 0 or v > 0.5:
+                                return jsonify({'success': False, 'error': 'stop_loss must be a positive float <= 0.5'}), 400
+                        if 'take_profit' in rm:
+                            v = rm['take_profit']
+                            if not isinstance(v, (int, float)) or v <= 0 or v > 1.0:
+                                return jsonify({'success': False, 'error': 'take_profit must be a positive float <= 1.0'}), 400
+                        if 'stop_loss' in rm and 'take_profit' in rm:
+                            if rm['stop_loss'] >= rm['take_profit']:
+                                return jsonify({'success': False, 'error': 'stop_loss must be less than take_profit'}), 400
+                        # Block database_url modification
+                        if 'database_url' in rm:
+                            return jsonify({'success': False, 'error': 'Cannot modify database_url'}), 400
+                        # Only allow known keys
+                        ALLOWED_RM_KEYS = {'stop_loss', 'take_profit', 'max_position_size', 'risk_per_trade', 'max_drawdown'}
+                        for k in rm:
+                            if k not in ALLOWED_RM_KEYS:
+                                return jsonify({'success': False, 'error': f'Unknown risk_management key: {k}'}), 400
+
                 config.update(sanitized)
                 
-                with open(config_path, 'w') as f:
+                # Backup then atomic write
+                shutil.copy2(config_path, config_path + '.bak')
+                tmp_path = config_path + '.tmp'
+                with open(tmp_path, 'w') as f:
                     json.dump(config, f, indent=4)
+                os.replace(tmp_path, config_path)
                     
                 # Optionally reload backend system components here
                 if hasattr(app, 'monitoring_system') and app.monitoring_system:
                     app.monitoring_system.reload_config(config)
                 
-                return jsonify({'success': True, 'data': config})
+                return jsonify({
+                    'success': True,
+                    'data': config,
+                    'warning': 'Configuration saved to disk. System restart required for changes to take effect.'
+                })
             else:
                 return jsonify({'success': False, 'error': 'Config not found'}), 404
                 
@@ -2437,8 +2519,7 @@ def get_drift_summary():
         if not validator:
             return jsonify({'success': True, 'data': {'alerts': [], 'overall_status': 'OK'}})
         data = validator.get_drift_summary()
-        if data.get('overall_status') == 'DEGRADED':
-            socketio.emit('divergence_alert', data)
+        # TODO: re-add when divergence/slippage dashboard UI is built
         return jsonify({'success': True, 'data': data})
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
@@ -2483,7 +2564,7 @@ def update_slippage_model():
         if 'multipliers' in body:
             model._multipliers.update(body['multipliers'])
             model._save_multipliers_to_config()
-            socketio.emit('slippage_update', {'status': 'updated'})
+            # TODO: re-add when divergence/slippage dashboard UI is built
         return jsonify({'success': True})
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
@@ -2497,8 +2578,7 @@ def retrain_slippage_model():
         if not model:
             return jsonify({'success': False, 'error': 'SlippageModel not available'}), 500
         result = model.retrain()
-        if result.get('success'):
-            socketio.emit('slippage_update', result)
+        # TODO: re-add when divergence/slippage dashboard UI is built
         return jsonify(result)
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
@@ -2524,6 +2604,7 @@ def start_dashboard_only():
     """
     _get_monitoring_system()           # lazy-init CMS if not already present
     _inject_socketio_callbacks()
+    _start_trade_event_listener()
     logger.info("Dashboard server starting on http://localhost:5000/dashboard")
     socketio.run(app, host='0.0.0.0', port=5000, debug=False, allow_unsafe_werkzeug=True)
 
@@ -2543,6 +2624,7 @@ def start_monitoring_system():
     global monitoring_system
     _get_monitoring_system()           # lazy-init; no-op if already set
     _inject_socketio_callbacks()
+    _start_trade_event_listener()
 
     # Quick startup prune if this is the first init
     try:

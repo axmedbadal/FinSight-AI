@@ -379,6 +379,25 @@ async def main():
     # Handle shutdown gracefully
     def signal_handler(sig, frame):
         print("\\nShutting down monitoring system...")
+        # Flush state before shutdown
+        try:
+            from monitoring_system.execution_engine import PaperTradingEngine
+            engine = PaperTradingEngine()
+            # Final PnL update for all open positions
+            positions = engine.get_active_positions()
+            for pos in positions:
+                try:
+                    engine.update_unrealized_pnl(pos['symbol'], pos['current_price'])
+                except Exception:
+                    pass
+            # Final equity snapshot
+            engine.record_equity_snapshot()
+            # Write shutdown metric
+            from monitoring_system.monitoring_manager import MonitoringManager
+            mm = MonitoringManager()
+            mm.record_metric('system_shutdown', '1', 'system', 'info')
+        except Exception as e:
+            print(f"Shutdown flush error: {e}")
         asyncio.create_task(launcher.stop_monitoring_system())
         sys.exit(0)
     

@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 # ──────────────────────────────────────────────
 
 APPROVED_CRYPTO_PAIRS: list[str] = [
-    "SOLUSDT", "XRPUSDT", "SUIUSDT", "DOTUSDT", "ADAUSDT", "XLMUSDT",
+    "BTCUSDT", "SOLUSDT", "XRPUSDT", "SUIUSDT", "DOTUSDT", "ADAUSDT", "XLMUSDT",
 ]
 
 APPROVED_TIMEFRAMES: list[str] = ["5m", "15m", "1h", "4h", "1d"]
@@ -185,7 +185,7 @@ class FinSightConfig(BaseModel):
     # ── Approved universe ──
     crypto_spot_universe: list[str] = Field(
         default=APPROVED_CRYPTO_PAIRS,
-        description="6 approved crypto spot pairs only",
+        description="7 approved crypto spot pairs only",
     )
     timeframes: list[str] = Field(
         default=APPROVED_TIMEFRAMES,
