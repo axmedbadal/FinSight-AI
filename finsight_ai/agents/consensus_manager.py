@@ -28,6 +28,30 @@ class ConsensusManager:
         self._load_regime_boosts(config)
         self._load_pair_boosts(config)
         
+    @staticmethod
+    def _alias_agent_keyword(keyword: str) -> str:
+        """Normalize config agent names to the actual *Expert agent names.
+
+        config.json historically used names like `TrendAgent` /
+        `MeanReversionAgent` / `VolatilityAgent` / `MomentumAgent`, which never
+        substring-matched the live agents (`TrendExpert`, `MeanReversionExpert`,
+        ...). Without aliasing, every configured regime/pair boost was dead.
+        """
+        k = (keyword or '').strip()
+        aliases = {
+            'TrendAgent': 'Trend',
+            'MeanReversionAgent': 'MeanReversion',
+            'VolatilityAgent': 'Volatility',
+            'PredictionAgent': 'Prediction',
+            'RecommendationAgent': 'Recommendation',
+            'AnalysisAgent': 'Analysis',
+            'SeasonalityAgent': 'Seasonality',
+            'PairsTradingAgent': 'PairsTrading',
+            'MomentumAgent': 'Trend',   # closest live proxy for momentum
+            'VolBreakoutAgent': 'Volatility',
+        }
+        return aliases.get(k, k)
+
     def _load_regime_boosts(self, config: dict | None = None):
         """Load regime-specific agent boosts from config, with hardcoded fallback."""
         self.regime_boosts = {
@@ -40,10 +64,11 @@ class ConsensusManager:
             cfg_boosts = config["council_of_experts"].get("regime_boosts", {})
             if cfg_boosts:
                 for regime, agent_boosts in cfg_boosts.items():
+                    aliased = {self._alias_agent_keyword(a): m for a, m in agent_boosts.items()}
                     if regime in self.regime_boosts:
-                        self.regime_boosts[regime].update(agent_boosts)
+                        self.regime_boosts[regime].update(aliased)
                     else:
-                        self.regime_boosts[regime] = dict(agent_boosts)
+                        self.regime_boosts[regime] = dict(aliased)
                 self.logger.debug(f"Loaded regime boosts from config: {self.regime_boosts}")
 
     def _load_pair_boosts(self, config: dict | None = None):
@@ -60,10 +85,10 @@ class ConsensusManager:
                 clean: dict[str, float] = {}
                 for agent_name, value in boosts.items():
                     if isinstance(value, (int, float)):
-                        clean[agent_name] = float(value)
+                        clean[self._alias_agent_keyword(agent_name)] = float(value)
                     elif isinstance(value, dict):
                         # PairsTradingAgent entry — enabled/disabled
-                        clean[agent_name] = 1.0 if value.get("enabled", True) else 0.0
+                        clean[self._alias_agent_keyword(agent_name)] = 1.0 if value.get("enabled", True) else 0.0
                 self.pair_boosts[symbol] = clean
             self.logger.debug(f"Loaded pair boosts: {self.pair_boosts}")
         

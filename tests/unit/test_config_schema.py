@@ -25,7 +25,7 @@ class TestFinSightConfig:
     """Validates the top-level config schema."""
 
     VALID_CONFIG = {
-        "crypto_spot_universe": ["SOLUSDT", "XRPUSDT", "SUIUSDT", "DOTUSDT", "ADAUSDT", "XLMUSDT"],
+        "crypto_spot_universe": ["BTCUSDT", "SOLUSDT", "XRPUSDT", "SUIUSDT", "DOTUSDT", "ADAUSDT", "XLMUSDT"],
         "timeframes": ["5m", "15m", "1h", "4h", "1d"],
         "default_timeframe": "15m",
     }
@@ -38,9 +38,10 @@ class TestFinSightConfig:
         assert config.default_timeframe == "15m"
 
     def test_invalid_pair_rejected(self):
-        """Any unauthorized pair must raise."""
+        """Any unauthorized pair must raise. (BTCUSDT was approved in the
+        7-pair universe — PEPEUSDT is not.)"""
         with pytest.raises(ValidationError, match="Unauthorized pair"):
-            FinSightConfig(crypto_spot_universe=["BTCUSDT"])
+            FinSightConfig(crypto_spot_universe=["PEPEUSDT"])
 
     def test_invalid_timeframe_rejected(self):
         """Any unauthorized timeframe must raise."""
@@ -57,7 +58,7 @@ class TestFinSightConfig:
         with pytest.raises(ValidationError, match="not in approved universe"):
             FinSightConfig(
                 **self.VALID_CONFIG,
-                pair_strategy_boosts={"BTCUSDT": {"MomentumAgent": 1.0}},
+                pair_strategy_boosts={"PEPEUSDT": {"MomentumAgent": 1.0}},
             )
 
     def test_full_valid_config_loads(self):
@@ -128,7 +129,7 @@ class TestLoadAndValidate:
 
     def test_load_invalid_file_content(self):
         with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-            f.write('{"crypto_spot_universe": ["BTCUSDT"]}')
+            f.write('{"crypto_spot_universe": ["PEPEUSDT"]}')
             name = f.name
             f.flush()
             f.close()

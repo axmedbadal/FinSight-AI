@@ -24,6 +24,8 @@ from component_integrations import ComprehensiveIntegrator
 from mobile_app_interface import create_mobile_app
 from monitoring_manager import ComprehensiveMonitoringSystem, DatabaseManager
 
+DB_PATH = str(Path(_HERE.parent) / 'data' / 'monitoring.db')
+
 from db_layer import get_sync_connection as _db_get_sync_connection
 
 # Ensure logs directory exists before setting up logging
@@ -381,21 +383,17 @@ async def main():
         print("\\nShutting down monitoring system...")
         # Flush state before shutdown
         try:
-            from monitoring_system.execution_engine import PaperTradingEngine
-            engine = PaperTradingEngine()
+            from execution_engine import PaperTradingEngine
+            engine = PaperTradingEngine(DB_PATH)
             # Final PnL update for all open positions
             positions = engine.get_active_positions()
             for pos in positions:
                 try:
-                    engine.update_unrealized_pnl(pos['symbol'], pos['current_price'])
+                    engine.update_unrealized_pnl(pos['symbol'], pos.get('current_price') or pos.get('entry_price') or 0)
                 except Exception:
                     pass
             # Final equity snapshot
             engine.record_equity_snapshot()
-            # Write shutdown metric
-            from monitoring_system.monitoring_manager import MonitoringManager
-            mm = MonitoringManager()
-            mm.record_metric('system_shutdown', '1', 'system', 'info')
         except Exception as e:
             print(f"Shutdown flush error: {e}")
         asyncio.create_task(launcher.stop_monitoring_system())

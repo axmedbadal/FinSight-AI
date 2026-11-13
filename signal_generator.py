@@ -512,15 +512,28 @@ class SignalGenerator:
                         scores['rsi'] = (50 - rsi) / 20  # Normalized score
             
             # MACD Score
-            if 'macd' in features_df.columns and 'macd_signal' in features_df.columns:
+            # NOTE: finsight_ai/core/indicators.py computes MACD columns named
+            # `macd` and `signal` (NOT `macd_signal`). The old lookup for
+            # `macd_signal` never matched, so the MACD component was silently
+            # absent from every technical score. Accept both spellings.
+            macd_sig_col = next((c for c in ('macd_signal', 'signal', 'macd_sig')
+                                 if c in features_df.columns), None)
+            if 'macd' in features_df.columns and macd_sig_col:
                 macd = features_df['macd'].iloc[-1]
-                macd_signal = features_df['macd_signal'].iloc[-1]
+                macd_signal = features_df[macd_sig_col].iloc[-1]
                 if pd.notna(macd) and pd.notna(macd_signal):
-                    macd_diff = macd - macd_signal
+                    # Scale by price so tanh(10*diff) is meaningful for both
+                    # BTC-scale and penny-scale assets.
+                    ref = max(abs(float(features_df['close'].iloc[-1])), 1e-9)
+                    macd_diff = (macd - macd_signal) / ref
                     scores['macd'] = np.tanh(macd_diff * 10)  # Normalize and bound
             
             # Moving Average Score
-            ma_columns = [col for col in features_df.columns if col.startswith('ma_')]
+            # NOTE: feature_engineer produces `sma_20` / `ema_50` style columns,
+            # NOT `ma_*`. The old filter matched nothing, so 2 of 5 technical
+            # components were dead. Accept both prefixes.
+            ma_columns = [col for col in features_df.columns
+                          if col.startswith(('ma_', 'sma_', 'ema_'))]
             if ma_columns:
                 # Compare price with moving averages
                 price_col = features_df['close'].iloc[-1] if 'close' in features_df.columns else None
@@ -592,11 +605,15 @@ class SignalGenerator:
                     np.where(rsi > 70, -1.0, (50 - rsi) / 20.0),
                 )
 
-            if 'macd' in features_df.columns and 'macd_signal' in features_df.columns:
-                macd_diff = features_df['macd'] - features_df['macd_signal']
+            macd_sig_col = next((c for c in ('macd_signal', 'signal', 'macd_sig')
+                                 if c in features_df.columns), None)
+            if 'macd' in features_df.columns and macd_sig_col:
+                ref = features_df['close'].abs().clip(lower=1e-9) if 'close' in features_df.columns else 1.0
+                macd_diff = (features_df['macd'] - features_df[macd_sig_col]) / ref
                 score_cols['macd'] = np.tanh(macd_diff * 10)
 
-            ma_columns = [col for col in features_df.columns if col.startswith('ma_')][-3:]
+            ma_columns = [col for col in features_df.columns
+                          if col.startswith(('ma_', 'sma_', 'ema_'))][-3:]
             if ma_columns and 'close' in features_df.columns:
                 ma_values = features_df[ma_columns]
                 price = features_df['close']
@@ -1206,8 +1223,11 @@ class SignalGenerator:
             # Save council state for dashboard on every cycle, regardless of consensus outcome
             self._save_council_state(symbol, agent_signals, sentiment_score, ml_score, regime_val)
             
-            # 4. Aggregate via ConsensusManager
-            consensus_results = self.consensus_manager.aggregate_signals(agent_signals, regime_val)
+            # 4. Aggregate via ConsensusManager.
+            # NOTE: `symbol` must be passed so per-pair strategy boosts
+            # (config.json pair_strategy_boosts) can actually apply — the old
+            # call omitted it, making all pair boosts dead code.
+            consensus_results = self.consensus_manager.aggregate_signals(agent_signals, regime_val, symbol)
             
             consensus_type = consensus_results['consensus']
             confidence = consensus_results['confidence']
@@ -1479,10 +1499,22 @@ class SignalGenerator:
             try:
                 from db_layer import get_sync_connection
                 db_path = Path(__file__).resolve().parent / 'data' / 'monitoring.db'
-                if not db_path.exists():
-                    raise FileNotFoundError(f"DB not found at {db_path}")
+                # Previously: skipped with a debug log when the DB file was
+                # absent — signals silently never reached the dashboard.
+                # Now we ensure the directory + table exist so writes always land.
+                db_path.parent.mkdir(parents=True, exist_ok=True)
                 conn = get_sync_connection(str(db_path))
                 cursor = conn.cursor()
+                cursor.execute('''CREATE TABLE IF NOT EXISTS signal_performance (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT NOT NULL,
+                    symbol TEXT,
+                    signal_type TEXT,
+                    confidence REAL,
+                    signal_value REAL,
+                    actual_return REAL,
+                    executed INTEGER DEFAULT 0,
+                    metadata TEXT)''')
                 from datetime import timedelta as _td
                 # Purge stale signals older than 24 hours
                 stale_cutoff = (datetime.now() - _td(hours=24)).isoformat()
@@ -1513,7 +1545,8 @@ class SignalGenerator:
                 conn.commit()
                 conn.close()
             except Exception as e:
-                self.logger.debug(f"Could not write signal_performance to DB: {e}")
+                # Escalate to warning: silent signal loss hides pipeline breakage.
+                self.logger.warning(f"Could not write signal_performance to DB: {e}")
             
             # Save to JSON (latest signals)
             json_path = self.data_dir / "processed" / "latest_signals.json"

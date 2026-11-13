@@ -324,7 +324,11 @@ class FeatureEngineer:
         elif method == 'minmax':
             features_df[numeric_columns] = (df[numeric_columns] - df[numeric_columns].min()) / (df[numeric_columns].max() - df[numeric_columns].min())
         elif method == 'robust':
-            features_df[numeric_columns] = (df[numeric_columns] - df[numeric_columns].median()) / df[numeric_columns].mad()
+            # NOTE: DataFrame.mad() was REMOVED in pandas 2.0 — computing the
+            # mean absolute deviation manually keeps this path alive.
+            median = df[numeric_columns].median()
+            mad = (df[numeric_columns] - median).abs().mean()
+            features_df[numeric_columns] = (df[numeric_columns] - median) / mad.replace(0, np.nan)
         
         return features_df
     
@@ -335,9 +339,9 @@ class FeatureEngineer:
         features_df = df.copy()
         
         if method == 'forward_fill':
-            features_df = features_df.fillna(method='ffill')
+            features_df = features_df.ffill()   # fillna(method=...) deprecated in pandas 2.x
         elif method == 'backward_fill':
-            features_df = features_df.fillna(method='bfill')
+            features_df = features_df.bfill()
         elif method == 'interpolate':
             features_df = features_df.interpolate(method='linear')
         elif method == 'drop':
@@ -434,7 +438,10 @@ class FeatureEngineer:
         validation_results = {
             'total_rows': len(df),
             'missing_values': df.isnull().sum().to_dict(),
-            'zero_volume_count': (df.get('volume', pd.Series([0]) * len(df)) == 0).sum(),
+            # NOTE: the old fallback `pd.Series([0]) * len(df)` produced a
+            # length-1 series (scalar multiplication, not repetition), breaking
+            # the zero-volume check whenever `volume` was missing.
+            'zero_volume_count': (df['volume'] == 0).sum() if 'volume' in df.columns else 0,
             'negative_prices': (df[['open', 'high', 'low', 'close']] < 0).any(axis=1).sum(),
             'price_anomalies': 0,
             'extreme_returns': 0

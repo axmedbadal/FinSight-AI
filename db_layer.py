@@ -413,7 +413,8 @@ if not _DB_BACKEND:
     _DB_BACKEND = "sqlite"
 
 # Module-level sync connection cache and fallback flag
-_sync_conn: _sqlite3.Connection | None = None
+_sync_conn: _sqlite3.Connection | None = None  # legacy single-slot cache (kept for tests)
+_sync_conn_map: dict[str, _sqlite3.Connection] = {}  # per-path connection cache
 _pg_fellback: bool = False
 
 
@@ -531,10 +532,34 @@ class _Psycopg2Wrapper:
 
     @staticmethod
     def _convert_sql(sql: str) -> str:
-        """Convert SQLite-style ? placeholders to psycopg2 %s placeholders."""
-        if '?' in sql:
-            sql = sql.replace('?', '%s')
-        return sql
+        """Convert SQLite-style ? placeholders to psycopg2 %s placeholders.
+
+        Only replaces ? OUTSIDE single-quoted string literals — a '?' inside a
+        quoted string (e.g. a JSON rationale containing '?') used to be
+        corrupted into '%s', producing malformed SQL / wrong data.
+        """
+        if '?' not in sql:
+            return sql
+        out = []
+        in_str = False
+        i = 0
+        n = len(sql)
+        while i < n:
+            ch = sql[i]
+            if ch == "'":
+                # Handle escaped quote ('') inside a string literal
+                if in_str and i + 1 < n and sql[i + 1] == "'":
+                    out.append("''")
+                    i += 2
+                    continue
+                in_str = not in_str
+                out.append(ch)
+            elif ch == '?' and not in_str:
+                out.append('%s')
+            else:
+                out.append(ch)
+            i += 1
+        return ''.join(out)
 
     def _make_cursor(self):
         return _Psycopg2CursorWrapper(self._pg.cursor(), self.row_factory)
@@ -596,19 +621,27 @@ def get_sync_connection(db_path: str = "") -> _sqlite3.Connection:
 
     All connections route through this function, making the backend switch
     a single config change (DB_BACKEND env var or config.json).
+
+    NOTE: the SQLite connection cache is keyed per database path. The old
+    single-slot cache returned ONE cached connection for ANY requested path,
+    silently merging different databases (e.g. data/monitoring.db and a
+    CWD-relative copy) and causing `with get_sync_connection(...)` blocks to
+    close the shared connection out from under other users.
     """
-    global _sync_conn, _pg_fellback
+    global _sync_conn_map, _pg_fellback
 
     path = db_path or _DB_PATH
+    path_key = os.path.abspath(path) if path else ''
 
     # If we already fell back to SQLite, reuse the cached SQLite connection
     if _pg_fellback:
-        if _sync_conn is not None:
+        cached = _sync_conn_map.get(path_key)
+        if cached is not None:
             try:
-                _sync_conn.execute("SELECT 1")
-                return _sync_conn
+                cached.execute("SELECT 1")
+                return cached
             except Exception:
-                _sync_conn = None
+                _sync_conn_map.pop(path_key, None)
         conn = _sqlite3.connect(path, timeout=30.0)
         try:
             conn.execute("PRAGMA journal_mode=WAL")
@@ -616,7 +649,7 @@ def get_sync_connection(db_path: str = "") -> _sqlite3.Connection:
             conn.execute("PRAGMA busy_timeout=5000")
         except Exception:
             pass
-        _sync_conn = conn
+        _sync_conn_map[path_key] = conn
         return conn
 
     if _DB_BACKEND == "timescaledb" and _DATABASE_URL:
@@ -635,12 +668,13 @@ def get_sync_connection(db_path: str = "") -> _sqlite3.Connection:
             _pg_fellback = True
 
     # SQLite fallback (default)
-    if _sync_conn is not None:
+    cached = _sync_conn_map.get(path_key)
+    if cached is not None:
         try:
-            _sync_conn.execute("SELECT 1")
-            return _sync_conn
+            cached.execute("SELECT 1")
+            return cached
         except Exception:
-            _sync_conn = None
+            _sync_conn_map.pop(path_key, None)
     conn = _sqlite3.connect(path, timeout=30.0)
     try:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -648,7 +682,7 @@ def get_sync_connection(db_path: str = "") -> _sqlite3.Connection:
         conn.execute("PRAGMA busy_timeout=5000")
     except Exception:
         pass
-    _sync_conn = conn
+    _sync_conn_map[path_key] = conn
     return conn
 
 

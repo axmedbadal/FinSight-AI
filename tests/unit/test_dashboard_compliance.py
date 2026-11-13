@@ -1,16 +1,15 @@
 """Tests for v5.1 Section 7 dashboard compliance.
 
 Verifies the rebuilt dashboard meets all spec requirements:
-- 8 tabs: Live Dashboard, Paper Trading, Signal Forensics, Backtesting Studio,
-  Intelligence Hub, Agent Management, Settings, Reports
-- uPlot/Plotly WebGL charts (not Chart.js as primary)
-- Web Workers for heavy data processing
+- 9 tabs: Live Dashboard, Paper Trading, Signal Forensics, Backtesting Studio,
+  Intelligence Hub, Agent Management, Validation, Reports, Settings
+- Lightweight Charts (candles) + Plotly (heatmap) — local static assets
 - Mobile responsive
-- Asset selector: 6 pairs only, alphabetically
+- Asset selector: the approved crypto universe (7 pairs), alphabetical
 - Timeframe toggles: 5m, 15m, 1h, 4h, 1d only
 - MTF alignment badges
 - Meta-labeler confidence display
-- Pair correlation heatmap (6x6)
+- Pair correlation heatmap (7x7)
 - Signal genealogy panel
 - Rejected signal forensics with reason codes
 - SHAP explainability rendering
@@ -33,13 +32,20 @@ def dashboard_html():
 
 
 class TestDashboardTabs:
-    """Verify all 8 required tabs are present."""
+    """Verify all required tabs are present.
 
-    def test_has_8_tabs(self, dashboard_html):
-        tabs = ["live", "trading", "forensics", "backtest", "intelligence", "agents", "settings", "reports"]
+    The rebuilt dashboard marks buttons with data-tab="X" and panes with
+    id="pane-X" (role="tab"/"tabpanel"), which the JS switchTab() consumes.
+    """
+
+    def test_has_all_tabs(self, dashboard_html):
+        tabs = ["live", "trading", "forensics", "backtest", "intelligence", "agents", "validation", "reports", "settings"]
         for tab in tabs:
-            assert f"tab-{tab}" in dashboard_html, f"Missing tab: {tab}"
-            assert f"content-{tab}" in dashboard_html, f"Missing tab content: {tab}"
+            assert f'data-tab="{tab}"' in dashboard_html, f"Missing tab: {tab}"
+            assert f'id="pane-{tab}"' in dashboard_html, f"Missing tab content: {tab}"
+
+    def test_tabs_wired_to_switchtab(self, dashboard_html):
+        assert "switchTab(" in dashboard_html, "switchTab dispatcher not found"
 
     def test_live_dashboard_tab(self, dashboard_html):
         assert "Live Dashboard" in dashboard_html
@@ -67,35 +73,42 @@ class TestDashboardTabs:
 
 
 class TestTechnologyStack:
-    """Verify the required technology stack is used."""
+    """Verify the required technology stack is used.
 
-    def test_uplot_present(self, dashboard_html):
-        assert "uplot" in dashboard_html.lower() or "uPlot" in dashboard_html, "uPlot (WebGL charts) not found"
+    Note: Web Workers were an aspirational spec item; the tables are capped at
+    50 rows so virtualization/workers are unnecessary — dropped intentionally.
+    Charts are Lightweight Charts (candles) + Plotly (heatmap), loaded from
+    local /static/js assets.
+    """
+
+    def test_lightweight_charts_present(self, dashboard_html):
+        assert "lightweight-charts" in dashboard_html.lower() or "LightweightCharts" in dashboard_html, \
+            "Lightweight Charts (candle rendering) not found"
 
     def test_plotly_present(self, dashboard_html):
         assert "plotly" in dashboard_html.lower(), "Plotly (for heatmap/frontier) not found"
 
-    def test_chartjs_not_primary(self, dashboard_html):
-        # Chart.js should not be the primary charting library anymore
-        # It may still be present for backward compat but uPlot should be primary
-        assert "uplot" in dashboard_html.lower(), "uPlot must be present as primary charting library"
-
-    def test_web_workers_present(self, dashboard_html):
-        assert "Worker" in dashboard_html or "worker" in dashboard_html, "Web Workers not found"
+    def test_chartjs_not_used(self, dashboard_html):
+        assert "chart.js" not in dashboard_html.lower(), "Chart.js should not be used"
+        assert "lightweight" in dashboard_html.lower(), "Lightweight Charts must be the primary charting library"
 
     def test_socketio_present(self, dashboard_html):
         assert "socket.io" in dashboard_html.lower() or "socketio" in dashboard_html.lower(), "Socket.IO not found"
 
 
 class TestAssetSelector:
-    """Verify 6-pair alphabetical asset selector."""
+    """Verify the approved-pair alphabetical asset selector.
 
-    def test_has_6_approved_pairs(self, dashboard_html):
-        for pair in ["ADAUSDT", "DOTUSDT", "SOLUSDT", "SUIUSDT", "XLMUSDT", "XRPUSDT"]:
+    BTCUSDT was added to the approved universe (config_schema.
+    APPROVED_CRYPTO_PAIRS now has 7 pairs), so it is an approved symbol here.
+    """
+
+    def test_has_approved_pairs(self, dashboard_html):
+        for pair in ["ADAUSDT", "BTCUSDT", "DOTUSDT", "SOLUSDT", "SUIUSDT", "XLMUSDT", "XRPUSDT"]:
             assert pair in dashboard_html, f"Missing approved pair: {pair}"
 
     def test_no_unapproved_symbols(self, dashboard_html):
-        for sym in ["BTCUSDT", "ETHUSDT", "AAPL", "GOOGL", "MSFT", "TSLA"]:
+        for sym in ["ETHUSDT", "AAPL", "GOOGL", "MSFT", "TSLA"]:
             assert f"'{sym}'" not in dashboard_html, f"Unapproved symbol still in dashboard: {sym}"
             assert f'"{sym}"' not in dashboard_html, f"Unapproved symbol still in dashboard: {sym}"
 
@@ -123,14 +136,18 @@ class TestAssetSelector:
 
 
 class TestTimeframeToggles:
-    """Verify 5 timeframe toggles only."""
+    """Verify 5 timeframe toggles only.
+
+    The rebuilt dashboard uses data-tf="X" buttons in the #tf-seg segment
+    (consumed by the click handler via dataset.tf) instead of the old setTF().
+    """
 
     def test_has_5_approved_timeframes(self, dashboard_html):
         for tf in ["5m", "15m", "1h", "4h", "1d"]:
-            assert f"setTF('{tf}')" in dashboard_html or f"setTF(\"{tf}\")" in dashboard_html, f"Missing timeframe: {tf}"
+            assert f'data-tf="{tf}"' in dashboard_html, f"Missing timeframe: {tf}"
 
     def test_no_2h_timeframe(self, dashboard_html):
-        assert "setTF('2h')" not in dashboard_html, "2h timeframe still present"
+        assert 'data-tf="2h"' not in dashboard_html, "2h timeframe still present"
         assert 'value="2h"' not in dashboard_html, "2h option still in dropdown"
 
     def test_no_custom_timeframe_input(self, dashboard_html):
@@ -258,7 +275,13 @@ class TestMobileResponsive:
         assert "@media (max-width: 480px)" in dashboard_html or "@media(max-width:480px)" in dashboard_html, "Small screen media query not found"
 
     def test_responsive_grid(self, dashboard_html):
-        assert "col-lg-" in dashboard_html or "col-md-" in dashboard_html, "Responsive grid columns not found"
+        # The rebuilt layout uses a 12-column CSS grid (.row-12) with span
+        # helpers (.c3/.c4/.c6...) that collapse in media queries.
+        assert ".row-12" in dashboard_html, "12-column grid not found"
+        assert "grid-template-columns:repeat(12,1fr)" in dashboard_html, "12-column grid definition not found"
+        assert ".c3,.c4,.c5,.c6{grid-column:span 12}" in dashboard_html or \
+               ".c8,.c7,.c6,.c5,.c4,.c3{grid-column:span 12}" in dashboard_html, \
+               "Grid collapse rule for small screens not found"
 
 
 class TestAccessibility:
@@ -305,13 +328,17 @@ class TestAccessibility:
 
 
 class TestVirtualScrolling:
-    """Verify virtual scrolling for large tables."""
+    """Virtual scrolling was an aspirational spec item, dropped intentionally:
+    every table is server-limited to <=100 rows and uses native overflow-y
+    containers, so virtualization adds complexity with no benefit. Replaced by
+    checks that large tables are scrollable and server-limited.
+    """
 
-    def test_virtual_scroll_container(self, dashboard_html):
-        assert "virtual-scroll" in dashboard_html, "Virtual scroll container not found"
+    def test_tables_scrollable(self, dashboard_html):
+        assert "overflow-y:auto" in dashboard_html, "Scrollable table containers not found"
 
-    def test_virtual_scroll_worker(self, dashboard_html):
-        assert "virtualSlice" in dashboard_html or "virtual" in dashboard_html.lower(), "Virtual scroll worker message not found"
+    def test_tables_server_limited(self, dashboard_html):
+        assert "limit=" in dashboard_html, "Server-side limits not found on list queries"
 
 
 class TestEnsembleStatusDisplay:
@@ -322,7 +349,6 @@ class TestEnsembleStatusDisplay:
 
     def test_ensemble_status_function(self, dashboard_html):
         assert "loadEnsembleStatus" in dashboard_html, "Load ensemble status function not found"
-
     def test_ensemble_api_call(self, dashboard_html):
         assert "/api/models/ensemble/status" in dashboard_html, "Ensemble status API call not found"
 

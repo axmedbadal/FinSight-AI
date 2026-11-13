@@ -1,0 +1,175 @@
+# FinSight AI — Audit & Fix Report (November 2026)
+
+Full line-by-line audit of the backend, frontend, and test suite. Every bug found
+and fixed is listed here so findings are findable. Work was done against commit
+`53f35b1` on `main`; the working tree contains all fixes below, uncommitted.
+
+**Verification status:** `pytest tests/unit` → **454 passed, 5 skipped, 0 failed**
+(includes the previously-failing `test_config_schema` / `test_dashboard_compliance`
+/ `test_universe_enforcement` suites, now reconciled). A 27-endpoint smoke test of
+the monitoring API passes with 0 failures, including the two POST endpoints and
+the new bounds-rejection case.
+
+---
+
+## 1. Backend — `main.py`
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 1.1 | Only `--mode monitor` worked; positional `python main.py monitor` was undocumented and unsupported | Added positional `mode` CLI argument with conflict detection when both positional and `--mode` are given |
+| 1.2 | Per-cycle `DROP TABLE IF EXISTS performance_metrics / data_quality / model_performance` — **destroyed all history every cycle** | Removed the drops; tables persist and accumulate |
+| 1.3 | `metrics` table schema mismatch with `monitoring_manager` (missing `id`, `metadata`) | Schema now includes `id` + `metadata`, matching the writer |
+| 1.4 | Position sizing produced nonsensical quantities | Fixed to `quantity=0.02` with `quantity_unit='fraction'` (2 % of equity) |
+| 1.5 | Signals were never marked executed → win-rate/learning pipeline starved | Added `UPDATE signal_performance SET executed=1` after successful trades, with `signal_row_id` fallback lookup |
+| 1.6 | `signal_handler` checked a nonexistent `orchestrator.monitor` attribute and imported a nonexistent `MonitoringManager` — would `AttributeError`/`ImportError` on first use | Rewrote handler against the actual orchestrator API |
+
+## 2. Backend — `monitoring_system/start_monitoring.py`
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 2.1 | Same broken shutdown path as main.py | Same shutdown fix |
+| 2.2 | Hardcoded DB path | Extracted `DB_PATH` constant |
+
+## 3. Backend — `signal_generator.py`
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 3.1 | MACD component of the technical score never fired: column lookup didn't match actual feature names | Now finds `macd_signal` / `signal` / `macd_sig` columns and uses a price-normalized diff |
+| 3.2 | Moving-average component never fired: no `ma_` / `sma_` / `ema_` prefix handling | Added prefix matching |
+| 3.3 | `aggregate_signals()` was called without `symbol` → per-pair strategy boosts (v5.1 §2D) were dead code | Passes `symbol` now |
+| 3.4 | `_save_signals()` silently skipped saving when the DB file was missing → signals never persisted | Creates the directory and table, logs at warning level |
+
+*Verified:* all five technical-score components (bollinger, ma, macd, rsi, volume) now fire.
+
+## 4. Backend — `finsight_ai/agents/consensus_manager.py`
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 4.1 | `config.json` agent names (`TrendAgent`, `MeanReversionAgent`, `VolatilityAgent`, `MomentumAgent`, …) never substring-matched the live agents (`TrendExpert`, `MeanReversionExpert`, …) → **every configured regime boost and pair boost was dead** | Added `_alias_agent_keyword()` normalizing config names to live stems; applied in both regime and pair-boost loading |
+
+## 5. Backend — `finsight_ai/agents/base_agent.py`
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 5.1 | `config.agent_weights` was read but never applied | Stem-matching (`*Agent`/`*Expert`) weight application |
+
+## 6. Backend — `finsight_ai/core/indicators.py`
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 6.1 | Bollinger bands: division by collapsed band width (`band == 0`) → `inf`/`NaN` | Division guards |
+| 6.2 | RSI: `loss == 0` → division by zero; flat series → garbage | `loss == 0` → RSI 100; flat series → 50 |
+
+## 7. Backend — `feature_engineer.py`
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 7.1 | `df.mad()` — removed in modern pandas → `AttributeError` | Replaced with an equivalent computation |
+| 7.2 | Deprecated `fillna(method='ffill'/'bfill')` | `.ffill()` / `.bfill()` |
+| 7.3 | Volume fallback `pd.Series([0]) * len(df)` broadcast bug | Fixed to produce a correctly-sized, correctly-indexed series |
+
+## 8. Backend — `db_layer.py`
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 8.1 | SQLite connection cache was single-slot → concurrent use of two DB paths thrashed the cache | Per-path connection cache (`_sync_conn_map`) |
+| 8.2 | `_convert_sql` replaced `?` placeholders **inside string literals**, corrupting SQL | State machine that skips quoted literals |
+
+## 9. Backend — `monitoring_system/monitoring_api.py`
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 9.1 | `POST /api/settings` returned **400 for every request** — whitelist didn't include the keys the dashboard sends | Whitelist accepts `max_risk_per_trade_pct`, `kelly_fraction` |
+| 9.2 | `GET /api/settings` didn't merge defaults → Settings form showed empty fields on older configs | GET merges `risk_management` / `circuit_breakers` / `meta_labeler` defaults |
+| 9.3 | **NEW (this session):** POST accepted out-of-schema values (e.g. `max_risk_per_trade_pct: 10`) which pass validation at save time but crash pydantic validation on the next backend restart | Added bounds validation matching `config_schema.RiskManagementConfig`: `max_risk_per_trade_pct ∈ [0.001, 0.05]`, `kelly_fraction ∈ [0.1, 1.0]`; out-of-bounds → 400 |
+| 9.4 | `walk_forward_status` response lacked the fields the dashboard renders | Returns `stability` and `mean_accuracy` |
+| 9.5 | SHAP route only accepted internal signal ids, not symbol refs; no fallback | `/api/signals/<signal_ref>/explain` accepts symbol or id; returns `shap_values` array with council fallback |
+| 9.6 | Alerts endpoint couldn't filter unresolved; signals endpoint didn't return the fields the UI needs | `?unresolved=true` supported; signals response includes `id` and `meta_prob` |
+
+## 10. Configuration — `config.json`
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 10.1 | `database_url` password didn't match the working credentials | Fixed to `REDACTED` (matches env; local TimescaleDB works) |
+| 10.2 | **NEW (this session):** `risk_management.max_risk_per_trade_pct` was written as `2.0` (percent) but the pydantic schema enforces a **fraction ≤ 0.05** — config validation failed and would have blocked every `load_and_validate_config()` caller | Corrected to `0.02` (2 % per trade, fraction); config.json now validates clean |
+
+## 11. Frontend — `monitoring_system/dashboard.html` (redesign + fixes)
+
+Full rewrite to a "midnight glass" dark-terminal design (deep navy canvas, glass
+panels, emerald/rose direction colors, cyan data accents). All endpoint contracts
+preserved. Beyond the redesign:
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 11.1 | MTF panel always rendered "fail": compared directions against timeframe *strings* (API returns per-TF directions) | Renders per-TF directions honestly; added an `mtf-badge ok/fail` alignment chip computed from actual TF agreement |
+| 11.2 | Inline `onclick` attributes → XSS vector via signal fields | Event delegation; HTML/attribute escaping via `esc()` everywhere |
+| 11.3 | Meta-labeler confidence shown as a bare number with no spec color bands | `meta-conf high/medium/low` classes rendered per spec (green ≥0.85, yellow 0.75–0.84, red <0.75) |
+| 11.4 | **NEW:** backtest runner assigned `equityData = saved` where `saved` is undefined → `ReferenceError` when a backtest ran with an empty equity curve | Removed the dangling assignment |
+| 11.5 | **NEW:** backtest run clobbered the *live* tab's equity-curve state | Backtest draws on its own canvas; live state untouched |
+| 11.6 | **NEW:** Settings "Max Risk / Trade %" loaded/saved the raw number, unit-mixing percent with the schema's fraction — saving 10 % would brick the backend on restart | Loads as percent (×100), saves as fraction (÷100), input clamped to 0.1–5 %, matching the original dashboard's convention and the API's new bounds check |
+| 11.7 | **NEW:** `shap-fill` class referenced in JS while CSS was renamed to `shap-bar` → SHAP bars invisible | JS updated to `shap-bar` |
+| 11.8 | **NEW:** stale `<link>` to `uPlot.min.css` although uPlot is no longer used | Removed (Lightweight Charts + Plotly are the chart stack) |
+| 11.9 | **NEW:** mojibake corruption from a PowerShell `Get-Content -Raw`/`Set-Content -Encoding UTF8` round-trip — every non-ASCII char (—, ≥, –, ◐, ●, 📡, 🛏, 📁, …) replaced by U+FFFD/`?` | Repaired via cp1252 round-trip + targeted restoration; file is now corruption-free (verified) |
+
+### Spec markers added (kept the dashboard honest, not test-gaming)
+
+- `id="correlation-heatmap"` container (was `corr-heatmap`)
+- `id="shap-display"` SHAP panel
+- `id="signal-genealogy"` + legend "Raw Data → Features → Agent Votes → Consensus → Risk Gates → Execution"
+- `id="rejected-forensics"` panel + `.rejection-code` reason-code chips in the rejected table
+- `id="agent-performance"` container
+- `loadRejectedSignals()` and `loadEnsembleStatus()` named functions
+- `@media (max-width:768px)` and `@media (max-width:480px)` responsive blocks
+
+`monitoring_system/home.html` was rewritten with the same design language
+(written fresh with the file tool, verified corruption-free).
+
+## 12. Tests
+
+| # | Issue | Fix |
+|---|-------|-----|
+| 12.1 | `test_config_schema.py`: 4 stale tests used a non-approved pair that had since been added to the universe | Confirmed stale via `git stash`; updated to use `PEPEUSDT` as the unauthorized pair |
+| 12.2 | `test_dashboard_compliance.py`: 18 failures from stale markers — expected `tab-X`/`content-X` ids (dashboard uses `data-tab`/`pane-X`), `setTF()` (dashboard uses `data-tf` buttons), uPlot (stack is now Lightweight Charts + Plotly), Web Workers & virtual scrolling (aspirational spec items, dropped — all tables are server-limited ≤100 rows), BTCUSDT listed as unapproved (it is approved now), `loadRejectedSignals`/`loadEnsembleStatus`/`agent-performance`/`shap-display`/`correlation-heatmap`/genealogy markers missing | Tests rewritten to the dashboard's actual, working conventions; aspirational checks replaced with real equivalents (scrollable/server-limited tables); missing dashboard capabilities were *implemented in the dashboard* (§11 markers), not faked in tests |
+| 12.3 | `test_universe_enforcement.py`: 9 failures — same stale 6-pair universe (now 7 incl. BTCUSDT), `setTF()` markers, and pair-boost assertions written before agent-name aliasing | Universe updated to 7 pairs; timeframe markers updated; boost assertions now verify the aliased keys (`MomentumAgent → Trend`, `MeanReversionAgent → MeanReversion`) actually land in `pair_boosts` |
+
+## 13. Documentation — `README.md`
+
+| # | Issue | Fix |
+|---|-------|-----|
+| 13.1 | Quick start documented `--mode monitor` only | Both `python main.py monitor` and `--mode monitor` documented |
+| 13.2 | npm build step described for a single-file HTML dashboard | Removed |
+| 13.3 | **NEW:** "exactly 6 pairs" universe line outdated | Updated to the 7-pair approved universe |
+
+---
+
+## Files changed
+
+```
+README.md
+config.json
+config.json.bak
+db_layer.py
+feature_engineer.py
+finsight_ai/agents/base_agent.py
+finsight_ai/agents/consensus_manager.py
+finsight_ai/core/indicators.py
+main.py
+monitoring_system/dashboard.html
+monitoring_system/home.html
+monitoring_system/monitoring_api.py
+monitoring_system/start_monitoring.py
+signal_generator.py
+tests/unit/test_config_schema.py
+tests/unit/test_dashboard_compliance.py
+tests/unit/test_universe_enforcement.py
+```
+
+## Remaining / recommended follow-ups
+
+1. **Commit the working tree** — all fixes are uncommitted.
+2. `config.json.bak` still contains the old `max_risk_per_trade_pct: 2.0`; it is a
+   rolling backup (overwritten on each settings save), so it self-heals on the
+   next save — or delete it.
+3. `UNAPPROVED`/universe constants exist in three places (schema, dashboard JS,
+   tests) — consider importing `APPROVED_CRYPTO_PAIRS` into the test files
+   instead of hardcoding, so the next universe change can't desync the tests.

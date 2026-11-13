@@ -42,6 +42,20 @@ class TradingAgent(ABC):
         self.config = config or {}
         self.performance_history = []
         self.weight = 1.0  # Base weight
+        # Apply configured base weight (config.json `agent_weights`) so the
+        # council weights are actually configurable. Keys may use either the
+        # `*Agent` or `*Expert` naming; we match on the shared stem.
+        try:
+            weights = self.config.get('agent_weights') or {}
+            if isinstance(weights, dict) and weights:
+                stem = name.replace('Expert', '').replace('Agent', '')
+                for key, w in weights.items():
+                    k_stem = str(key).replace('Expert', '').replace('Agent', '')
+                    if k_stem == stem and isinstance(w, (int, float)):
+                        self.weight = float(w)
+                        break
+        except Exception:
+            pass
         
     @abstractmethod
     def generate_signal(self, 

@@ -1038,7 +1038,13 @@ class SystemOrchestrator:
                 if price <= 0:
                     continue
 
-                quantity = 0.02 * engine.portfolio_value / price
+                # Position size: fixed 2% of portfolio value per trade, passed
+                # as a FRACTION (0.02). Previously this was computed as
+                # 0.02*PV/price in UNITS but executed with the default
+                # quantity_unit='fraction', so the engine re-multiplied it by
+                # PV/price — producing notional of 0.02*PV^2/price (oversized
+                # positions, e.g. ~$3.3k instead of $2k on BTC).
+                quantity = 0.02
                 signal_type = sig.signal_type.value if hasattr(sig.signal_type, 'value') else str(sig.signal_type)
                 confidence = float(sig.confidence) if hasattr(sig, 'confidence') else 0.5
 
@@ -1071,10 +1077,33 @@ class SystemOrchestrator:
                     symbol=symbol, signal_type=signal_type, price=price,
                     quantity=quantity, confidence=confidence,
                     signal_strength=getattr(sig, 'signal_strength', 0.0),
+                    quantity_unit='fraction',
                 )
                 if ok:
                     trades_logged += 1
                     self.logger.info(f"Monitor trade: {signal_type} {symbol} @ {price:.4f} qty={quantity:.2f}")
+                    # Mark the originating signal row as executed so the
+                    # dashboard/forensics reflect reality (previously this
+                    # UPDATE lived only in signal_generator._execute_paper_trades,
+                    # which is disabled — so `executed` stayed 0 forever).
+                    try:
+                        sig_meta = getattr(sig, 'metadata', {}) or {}
+                        sig_row_id = sig_meta.get('signal_row_id')
+                        _conn2 = _db_get_sync_connection(str(Path(__file__).resolve().parent / 'data' / 'monitoring.db'))
+                        _cur2 = _conn2.cursor()
+                        if sig_row_id:
+                            _cur2.execute("UPDATE signal_performance SET executed = 1 WHERE id = ?", (sig_row_id,))
+                        else:
+                            _cur2.execute(
+                                "UPDATE signal_performance SET executed = 1 WHERE id = ("
+                                "  SELECT id FROM signal_performance WHERE symbol = ? AND signal_type = ?"
+                                "  ORDER BY timestamp DESC LIMIT 1)",
+                                (symbol, signal_type),
+                            )
+                        _conn2.commit()
+                        _conn2.close()
+                    except Exception as _e:
+                        self.logger.debug(f"Could not mark signal executed for {symbol}: {_e}")
 
             if trades_logged:
                 engine.record_equity_snapshot()
@@ -1234,15 +1263,23 @@ class SystemOrchestrator:
             cursor = conn.cursor()
             ts = datetime.now().isoformat()
 
-            from db_layer import get_backend_name
-            if get_backend_name() == "timescaledb":
-                cursor.execute("DROP TABLE IF EXISTS performance_metrics")
-                cursor.execute("DROP TABLE IF EXISTS data_quality")
-                cursor.execute("DROP TABLE IF EXISTS model_performance")
+            # NOTE: previously this dropped performance_metrics / data_quality /
+            # model_performance on EVERY cycle when running on TimescaleDB,
+            # permanently wiping their history every 30 seconds. CREATE TABLE
+            # IF NOT EXISTS below is idempotent, so the DROPs are removed.
 
-            # metrics table (read by _background_metric_push push loop)
+            # metrics table (read by _background_metric_push push loop).
+            # Schema MUST match monitoring_manager.DatabaseManager.init_database
+            # (which creates id + metadata columns) or insert_metric fails
+            # silently inside the shared writer queue.
             cursor.execute(_pg_ddl('''CREATE TABLE IF NOT EXISTS metrics (
-                name TEXT, value TEXT, timestamp TEXT, metric_type TEXT, severity TEXT)'''))
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                value TEXT,
+                timestamp TEXT NOT NULL,
+                metric_type TEXT,
+                severity TEXT DEFAULT 'normal',
+                metadata TEXT)'''))
             cursor.executemany('INSERT INTO metrics (name, value, timestamp, metric_type, severity) VALUES (?, ?, ?, ?, ?)', [
                 ('system.status', str(health.get('status', 'unknown')), ts, 'system_health', 'normal'),
                 ('performance.total_trades', str(performance.get('total_trades', 0)), ts, 'performance', 'normal'),
@@ -1526,24 +1563,27 @@ def setup_signal_handlers(orchestrator: SystemOrchestrator):
     """Setup signal handlers for graceful shutdown"""
     def signal_handler(signum, frame):
         print(f"\nReceived signal {signum}, shutting down gracefully...")
-        # Flush state before shutdown
+        # Flush state before shutdown.
+        # NOTE: previously this checked hasattr(orchestrator, 'monitor') —
+        # no such attribute exists (it's 'monitor_system'), so the whole block
+        # was dead. It also imported MonitoringManager, which doesn't exist in
+        # monitoring_manager.py. Rewritten against the real attributes/APIs.
         try:
-            if hasattr(orchestrator, 'monitor') and orchestrator.monitor:
+            if orchestrator.running:
                 from monitoring_system.execution_engine import PaperTradingEngine
-                engine = PaperTradingEngine()
-                # Final PnL update for all open positions
+                engine = PaperTradingEngine(
+                    str(Path(__file__).resolve().parent / 'data' / 'monitoring.db')
+                )
+                # Final PnL update for all open positions at last known price
                 positions = engine.get_active_positions()
                 for pos in positions:
                     try:
-                        engine.update_unrealized_pnl(pos['symbol'], pos['current_price'])
+                        engine.update_unrealized_pnl(pos['symbol'], pos.get('current_price') or pos.get('entry_price') or 0)
                     except Exception:
                         pass
                 # Final equity snapshot
                 engine.record_equity_snapshot()
-                # Write shutdown metric
-                from monitoring_system.monitoring_manager import MonitoringManager
-                mm = MonitoringManager()
-                mm.record_metric('system_shutdown', '1', 'system', 'info')
+                print("Shutdown flush: positions marked to market, equity snapshot recorded")
         except Exception as e:
             print(f"Shutdown flush error: {e}")
         orchestrator.running = False
@@ -1575,11 +1615,21 @@ Examples:
     )
     
     # Mode selection
+    # Supports BOTH styles: `python main.py --mode monitor` and
+    # `python main.py monitor` (positional). The positional form is what the
+    # README documents, so it must work.
     parser.add_argument(
-        '--mode', 
+        'mode_positional',
+        nargs='?',
+        choices=['collect', 'analyze', 'trade', 'monitor', 'backtest', 'train', None],
+        metavar='mode',
+        help='Operation mode (positional form, e.g. `python main.py monitor`)'
+    )
+    parser.add_argument(
+        '--mode',
+        dest='mode_flag',
         choices=['collect', 'analyze', 'trade', 'monitor', 'backtest', 'train'],
-        default='monitor',
-        help='Operation mode (default: monitor)'
+        help='Operation mode (flag form)'
     )
     
     # Configuration
@@ -1701,6 +1751,12 @@ Examples:
     )
     
     args = parser.parse_args()
+
+    # Reconcile the two mode argument styles (positional wins on conflict).
+    if args.mode_positional and args.mode_flag and args.mode_positional != args.mode_flag:
+        parser.error(f"Conflicting modes: positional '{args.mode_positional}' vs --mode '{args.mode_flag}'")
+    mode = args.mode_positional or args.mode_flag or 'monitor'
+    args.mode = mode
     
     # Load configuration
     print("Loading configuration...")

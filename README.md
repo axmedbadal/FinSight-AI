@@ -13,14 +13,17 @@ pip install -r requirements.txt -r requirements-dev.txt
 # 2. Configure (single source of truth)
 #    Edit config.json — universe, timeframes, thresholds, DB settings.
 
-# 3. Run (default mode: monitor)
+# 3. Run (default mode: monitor). Both forms work:
 python main.py monitor --symbols SOLUSDT,XRPUSDT,SUIUSDT,DOTUSDT,ADAUSDT,XLMUSDT
+python main.py --mode monitor
 
-# 4. Dashboard (React SPA served by Flask)
-cd monitoring_system/dashboard && npm install && npm run build
+# 4. Dashboard (single-file SPA served by Flask — no npm build needed)
 python monitoring_system/monitoring_api.py
-# Open http://localhost:5000
+# Open http://localhost:5000/dashboard   (landing page at /)
 ```
+
+The dashboard, its charts and its fonts are served entirely from
+`monitoring_system/static/` — no CDN access is required.
 
 ## Modes
 
@@ -55,4 +58,4 @@ on every push to `main`. See `.github/workflows/ci.yml`.
 - **Database:** TimescaleDB (production). SQLite is dev-only.
 - **Config:** `config.json` is the single source of truth.
 - **Logging:** `logs/production/` (prod) and `logs/test/` (under pytest), rotating.
-- **Universe:** exactly 6 pairs — SOLUSDT, XRPUSDT, SUIUSDT, DOTUSDT, ADAUSDT, XLMUSDT.
+- **Universe:** exactly 7 pairs — BTCUSDT, SOLUSDT, XRPUSDT, SUIUSDT, DOTUSDT, ADAUSDT, XLMUSDT.

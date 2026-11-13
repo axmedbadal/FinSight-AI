@@ -38,8 +38,12 @@ def calculate_rsi(close: pd.Series, period: int = RSI_PERIOD) -> pd.Series:
     delta = close.diff()
     gain = delta.where(delta > 0, 0).rolling(window=period).mean()
     loss = (-delta.where(delta < 0, 0)).rolling(window=period).mean()
-    rs = gain / loss
+    # Guard: when loss == 0 (all-gain window) RS -> inf; treat as RSI 100.
+    # When the window is completely flat (gain == loss == 0), RSI is neutral 50.
+    rs = gain / loss.replace(0, np.nan)
     rsi = 100 - (100 / (1 + rs))
+    rsi = rsi.mask((loss == 0) & (gain > 0), 100.0)
+    rsi = rsi.mask((loss == 0) & (gain == 0), 50.0)
     return rsi
 
 
@@ -79,8 +83,13 @@ def calculate_bollinger_bands(
     std = close.rolling(window=period).std()
     upper_band = sma + (std * std_dev)
     lower_band = sma - (std * std_dev)
-    bandwidth = (upper_band - lower_band) / sma
-    percent_b = (close - lower_band) / (upper_band - lower_band)
+    # Guard divisions: bands collapse to zero-width whenever the rolling std
+    # is 0 (flat prices) or NaN during the warm-up window. Without the guard
+    # both bandwidth and %B produce inf/NaN that later poison agent inputs.
+    band_range = (upper_band - lower_band).replace(0, np.nan)
+    sma_safe = sma.replace(0, np.nan)
+    bandwidth = (upper_band - lower_band) / sma_safe
+    percent_b = (close - lower_band) / band_range
     return {
         'bb_upper': upper_band,
         'bb_middle': sma,

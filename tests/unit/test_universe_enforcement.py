@@ -1,9 +1,10 @@
-"""Tests for v5.1 spec compliance: 6-pair / 5-TF enforcement throughout the system.
+"""Tests for v5.1 spec compliance: 7-pair / 5-TF enforcement throughout the system.
 
 Verifies:
-- Approved universe: ADAUSDT, DOTUSDT, SOLUSDT, SUIUSDT, XLMUSDT, XRPUSDT (6 pairs)
+- Approved universe: BTCUSDT, ADAUSDT, DOTUSDT, SOLUSDT, SUIUSDT, XLMUSDT, XRPUSDT (7 pairs;
+  BTCUSDT was added to the approved universe by config_schema.APPROVED_CRYPTO_PAIRS)
 - Approved timeframes: 5m, 15m, 1h, 4h, 1d (5 TFs)
-- No unapproved symbols (BTCUSDT, ETHUSDT, AAPL, GOOGL, etc.) in defaults
+- No unapproved symbols (ETHUSDT, AAPL, GOOGL, etc.) in defaults
 - Pair strategy boosts are wired into consensus and only reference approved pairs
 - Dashboard HTML contains only approved symbols and timeframes
 """
@@ -21,7 +22,7 @@ from config_schema import (
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-UNAPPROVED = {"BTCUSDT", "ETHUSDT", "AAPL", "GOOGL", "MSFT", "TSLA", "AMZN", "NVDA", "META", "NFLX"}
+UNAPPROVED = {"ETHUSDT", "AAPL", "GOOGL", "MSFT", "TSLA", "AMZN", "NVDA", "META", "NFLX"}
 
 
 # ---------------------------------------------------------------------------
@@ -29,11 +30,11 @@ UNAPPROVED = {"BTCUSDT", "ETHUSDT", "AAPL", "GOOGL", "MSFT", "TSLA", "AMZN", "NV
 # ---------------------------------------------------------------------------
 
 class TestConfigUniverse:
-    def test_approved_pairs_are_6(self):
-        assert len(APPROVED_CRYPTO_PAIRS) == 6
+    def test_approved_pairs_are_7(self):
+        assert len(APPROVED_CRYPTO_PAIRS) == 7
 
     def test_approved_pairs_exact_set(self):
-        assert set(APPROVED_CRYPTO_PAIRS) == {"ADAUSDT", "DOTUSDT", "SOLUSDT", "SUIUSDT", "XLMUSDT", "XRPUSDT"}
+        assert set(APPROVED_CRYPTO_PAIRS) == {"BTCUSDT", "ADAUSDT", "DOTUSDT", "SOLUSDT", "SUIUSDT", "XLMUSDT", "XRPUSDT"}
 
     def test_approved_timeframes_are_5(self):
         assert len(APPROVED_TIMEFRAMES) == 5
@@ -113,7 +114,11 @@ class TestConsensusPairBoosts:
         agents = [MockAgent(name="MomentumAgent"), MockAgent(name="MeanReversionAgent")]
         cm = ConsensusManager(agents, config=config)
         assert "SOLUSDT" in cm.pair_boosts
-        assert cm.pair_boosts["SOLUSDT"]["MomentumAgent"] == 1.3
+        # Config agent names are aliased to the live *Expert stems
+        # (MomentumAgent -> Trend, MeanReversionAgent -> MeanReversion) so the
+        # substring match in aggregate_signals actually fires.
+        assert cm.pair_boosts["SOLUSDT"]["Trend"] == 1.3
+        assert cm.pair_boosts["XRPUSDT"]["MeanReversion"] == 1.4
 
     def test_aggregate_signals_accepts_symbol_param(self):
         from finsight_ai.agents.base_agent import (
@@ -173,8 +178,9 @@ class TestConsensusPairBoosts:
         cm_without.aggregate_signals([signal], symbol="SOLUSDT")
         # With a 2.0 boost on the only agent, weighted_score is the same (normalized)
         # but confidence (= abs(normalized_score)) is same too. So test that it doesn't crash
-        # and the boost is actually applied internally:
-        assert cm_with_boost.pair_boosts.get("SOLUSDT", {}).get("MomentumAgent") == 2.0
+        # ...and the boost is actually applied internally (under its aliased
+        # key — MomentumAgent maps to the Trend stem):
+        assert cm_with_boost.pair_boosts.get("SOLUSDT", {}).get("Trend") == 2.0
 
 
 # ---------------------------------------------------------------------------
@@ -232,7 +238,7 @@ class TestDashboardHTML:
 
     def test_no_unapproved_symbols_in_watchlist(self, dashboard_html):
         """Dashboard watchlist pills and selectors must not contain unapproved symbols."""
-        for sym in ["BTCUSDT", "ETHUSDT", "AAPL", "GOOGL", "MSFT", "TSLA"]:
+        for sym in ["ETHUSDT", "AAPL", "GOOGL", "MSFT", "TSLA"]:
             # Check for the symbol as a value in HTML attributes or JS calls
             assert f"'{sym}'" not in dashboard_html, f"Dashboard still references {sym}"
             assert f'"{sym}"' not in dashboard_html, f"Dashboard still references {sym}"
@@ -244,8 +250,8 @@ class TestDashboardHTML:
         assert 'value="2h"' not in dashboard_html, "Dashboard still has 2h in dropdown"
 
     def test_has_15m_timeframe(self, dashboard_html):
-        """15m must be present in the timeframe toggles."""
-        assert "setTF('15m')" in dashboard_html or "setTF('15m')" in dashboard_html, "Dashboard missing 15m toggle"
+        """15m must be present in the timeframe toggles (data-tf buttons)."""
+        assert 'data-tf="15m"' in dashboard_html, "Dashboard missing 15m toggle"
 
     def test_has_all_6_approved_symbols(self, dashboard_html):
         """All 6 approved symbols must be present in the dashboard."""

@@ -327,7 +327,11 @@ def get_alerts():
     """Get alerts with filtering options"""
     try:
         severity = request.args.get('severity')
-        resolved = request.args.get('resolved', 'false').lower() == 'true'
+        resolved = request.args.get('resolved', '').lower()
+        # Support `unresolved=true` shorthand used by the dashboard.
+        if request.args.get('unresolved', '').lower() == 'true':
+            resolved = 'false'
+        resolved_is_set = resolved in ('true', 'false', '1', '0', 'yes', 'no')
         try:
             limit = int(request.args.get('limit', 50))
         except (ValueError, TypeError):
@@ -342,10 +346,15 @@ def get_alerts():
                        acknowledged, acknowledged_by, acknowledged_at, 
                        escalation_level, resolved, metadata
                 FROM alerts
-                WHERE resolved = ?
+                WHERE 1=1
             '''
             
-            params = [_bool_param(resolved)]
+            params = []
+            
+            if resolved_is_set:
+                truthy = resolved in ('true', '1', 'yes')
+                query += ' AND resolved = ?'
+                params.append(_bool_param(truthy))
             
             if severity:
                 query += ' AND severity = ?'
@@ -485,7 +494,7 @@ def get_signals():
         if since > 0:
             cutoff = (datetime.now() - timedelta(seconds=since)).isoformat()
             cursor.execute('''
-                SELECT symbol, signal_type, confidence, actual_return, timestamp, executed, metadata
+                SELECT id, symbol, signal_type, confidence, actual_return, timestamp, executed, metadata
                 FROM signal_performance
                 WHERE timestamp >= ?
                 ORDER BY timestamp DESC
@@ -493,7 +502,7 @@ def get_signals():
             ''', (cutoff, limit))
         else:
             cursor.execute('''
-                SELECT symbol, signal_type, confidence, actual_return, timestamp, executed, metadata
+                SELECT id, symbol, signal_type, confidence, actual_return, timestamp, executed, metadata
                 FROM signal_performance
                 ORDER BY timestamp DESC
                 LIMIT ?
@@ -506,23 +515,26 @@ def get_signals():
         # Filter expired signals and keep only latest per symbol
         latest_per_symbol = {}
         for row in results:
-            meta = json.loads(row[6]) if row[6] else {}
+            row_id = row[0]
+            meta = json.loads(row[7]) if row[7] else {}
             expires_at = meta.get('expires_at')
             if expires_at and expires_at < now.isoformat():
                 continue
-            sym = row[0]
-            ts = row[4]
+            sym = row[1]
+            ts = row[5]
             if sym not in latest_per_symbol or ts > latest_per_symbol[sym]['timestamp']:
                 latest_per_symbol[sym] = {
+                    'id': row_id,
                     'symbol': sym,
-                    'type': row[1],
-                    'confidence': row[2],
-                    'return': row[3],
+                    'type': row[2],
+                    'confidence': row[3],
+                    'return': row[4],
                     'timestamp': ts,
-                    'executed': bool(row[5]),
+                    'executed': bool(row[6]),
                     'metadata': meta,
                     'mtf_alignment': meta.get('mtf_alignment', {}),
                     'meta_prob_success': meta.get('meta_prob_success', meta.get('meta_label_prob')),
+                    'meta_prob': meta.get('meta_prob_success', meta.get('meta_label_prob')),
                 }
             
         signals = sorted(latest_per_symbol.values(), key=lambda s: s['timestamp'], reverse=True)[:limit]
@@ -1278,6 +1290,20 @@ def handle_settings():
             if os.path.exists(config_path):
                 with open(config_path, 'r') as f:
                     config = json.load(f)
+                # Merge defaults for keys the dashboard Settings form reads,
+                # so the form shows real values even when config.json predates
+                # those keys.
+                config.setdefault('risk_management', {})
+                for k, v in {'stop_loss': 0.03, 'take_profit': 0.06,
+                             'max_risk_per_trade_pct': 0.005, 'kelly_fraction': 0.5}.items():
+                    config['risk_management'].setdefault(k, v)
+                config.setdefault('circuit_breakers', {})
+                for k, v in {'daily_loss_halt_pct': 0.03,
+                             'consecutive_losses_halt': 5}.items():
+                    config['circuit_breakers'].setdefault(k, v)
+                config.setdefault('meta_labeler', {})
+                for k, v in {'walk_forward_rounds': 30}.items():
+                    config['meta_labeler'].setdefault(k, v)
                 return jsonify({'success': True, 'data': config})
             else:
                 return jsonify({'success': False, 'error': 'Config not found'}), 404
@@ -1317,11 +1343,26 @@ def handle_settings():
                         # Block database_url modification
                         if 'database_url' in rm:
                             return jsonify({'success': False, 'error': 'Cannot modify database_url'}), 400
-                        # Only allow known keys
-                        ALLOWED_RM_KEYS = {'stop_loss', 'take_profit', 'max_position_size', 'risk_per_trade', 'max_drawdown'}
+                        # Only allow known keys, with the same bounds as
+                        # config_schema.RiskManagementConfig (a persisted value
+                        # outside those bounds would crash the backend on the
+                        # next restart's pydantic validation).
+                        # NOTE: max_risk_per_trade_pct / kelly_fraction were
+                        # added because the dashboard Settings form sends them;
+                        # without them every POST /api/settings returned 400.
+                        ALLOWED_RM_KEYS = {'stop_loss', 'take_profit', 'max_position_size', 'risk_per_trade', 'max_drawdown',
+                                           'max_risk_per_trade_pct', 'kelly_fraction'}
                         for k in rm:
                             if k not in ALLOWED_RM_KEYS:
                                 return jsonify({'success': False, 'error': f'Unknown risk_management key: {k}'}), 400
+                        if 'max_risk_per_trade_pct' in rm:
+                            v = rm['max_risk_per_trade_pct']
+                            if not isinstance(v, (int, float)) or not (0.001 <= v <= 0.05):
+                                return jsonify({'success': False, 'error': 'max_risk_per_trade_pct must be a fraction between 0.001 and 0.05 (0.1% – 5%)'}), 400
+                        if 'kelly_fraction' in rm:
+                            v = rm['kelly_fraction']
+                            if not isinstance(v, (int, float)) or not (0.1 <= v <= 1.0):
+                                return jsonify({'success': False, 'error': 'kelly_fraction must be between 0.1 and 1.0'}), 400
 
                 config.update(sanitized)
                 
@@ -1543,6 +1584,24 @@ def get_signal_genealogy(signal_ref):
 @app.route('/api/models/walk_forward_status', methods=['GET'])
 def get_walk_forward_status():
     """Return walk-forward validation status (rounds completed, drift)."""
+    def _wf_stability(rounds):
+        """Std-dev of per-round accuracies (lower = more stable)."""
+        import statistics
+        try:
+            accs = [float(r.get('accuracy')) for r in rounds
+                    if r.get('accuracy') is not None]
+            return round(statistics.pstdev(accs), 4) if len(accs) >= 2 else None
+        except Exception:
+            return None
+
+    def _wf_mean_accuracy(rounds):
+        try:
+            accs = [float(r.get('accuracy')) for r in rounds
+                    if r.get('accuracy') is not None]
+            return round(sum(accs) / len(accs), 4) if accs else None
+        except Exception:
+            return None
+
     try:
         monitor = _get_monitoring_system()
         data = monitor.get_walk_forward_results() if hasattr(monitor, 'get_walk_forward_results') else {}
@@ -1554,6 +1613,11 @@ def get_walk_forward_status():
             'completed_rounds': len([r for r in rounds if r.get('status') == 'completed']),
             'last_round': rounds[-1] if rounds else None,
             'rounds': rounds[-5:],
+            # Fields the dashboard widget reads. Derive stability/accuracy from
+            # the per-round records when available so the panel is not stuck on
+            # "not available".
+            'stability': _wf_stability(rounds),
+            'mean_accuracy': _wf_mean_accuracy(rounds),
             'timestamp': datetime.now().isoformat()
         }})
     except Exception as e:
@@ -2254,9 +2318,14 @@ def get_macro_summary():
     except Exception as e:
         return jsonify({'success': False, 'error': str(e)}), 500
 
-@app.route('/api/signals/<int:signal_id>/explain', methods=['GET'])
-def get_signal_shap_explanation(signal_id: int):
+@app.route('/api/signals/<signal_ref>/explain', methods=['GET'])
+def get_signal_shap_explanation(signal_ref):
     """SHAP explainability endpoint for a specific ML signal (v5.1 Section 8).
+
+    ``signal_ref`` may be a numeric signal id OR a symbol (e.g. "BTCUSDT"),
+    in which case the latest signal for that symbol is used. The old
+    ``<int:signal_id>`` route 404'd whenever the dashboard passed a symbol
+    string, leaving the SHAP panel permanently empty.
 
     Returns per-feature SHAP attributions for each base learner in the
     heterogeneous ensemble, plus the aggregated contribution through the
@@ -2279,17 +2348,29 @@ def get_signal_shap_explanation(signal_id: int):
             'trade': 'paper_trades',
         }
         table = table_map.get(record_type, 'signal_performance')
+        record = None
         try:
-            cursor.execute(f"SELECT * FROM {table} WHERE id = ?", (signal_id,))
-            record = cursor.fetchone()
+            # Numeric ref -> id lookup; otherwise treat as symbol (latest row).
+            try:
+                signal_id = int(signal_ref)
+                cursor.execute(f"SELECT * FROM {table} WHERE id = ?", (signal_id,))
+                record = cursor.fetchone()
+            except (ValueError, TypeError):
+                cursor.execute(
+                    f"SELECT * FROM {table} WHERE UPPER(symbol) = ? "
+                    "ORDER BY timestamp DESC LIMIT 1",
+                    ((signal_ref or '').upper(),),
+                )
+                record = cursor.fetchone()
         except Exception:
             record = None
         conn.close()
 
         if not record:
-            return jsonify({'success': False, 'error': f'Signal {signal_id} not found'}), 404
+            return jsonify({'success': False, 'error': f'Signal {signal_ref} not found'}), 404
 
         record_dict = dict(record)
+        signal_id = record_dict.get('id', signal_ref)
 
         # Try to load SHAP values from the heterogeneous ensemble
         try:
@@ -2310,11 +2391,19 @@ def get_signal_shap_explanation(signal_id: int):
 
                 # Try SHAP explanation
                 ShapExplainer()
+                # Flat [{feature, value}] array for simple frontend rendering
+                shap_values = [
+                    {'feature': str(k), 'value': float(v)}
+                    for k, v in sorted(meta_weights.items(),
+                                       key=lambda kv: abs(kv[1]) if isinstance(kv[1], (int, float)) else 0,
+                                       reverse=True)
+                ]
                 # Return structured SHAP response
                 return jsonify({
                     'success': True,
                     'signal_id': signal_id,
                     'signal': record_dict,
+                    'shap_values': shap_values,
                     'shap': {
                         'available': True,
                         'meta_learner_weights': meta_weights,
@@ -2341,10 +2430,19 @@ def get_signal_shap_explanation(signal_id: int):
             except Exception:
                 pass
 
+        # Council-agent votes become the fallback feature attributions so the
+        # panel always has something meaningful to render.
+        fallback_values = [
+            {'feature': a.get('agent_name', 'agent'),
+             'value': float(a.get('confidence', 0)) *
+                      (1 if str(a.get('signal_type', '')).upper() in ('BUY', 'STRONG BUY') else -1)}
+            for a in (council_state.get('agent_signals', []) or [])
+        ]
         return jsonify({
             'success': True,
             'signal_id': signal_id,
             'signal': record_dict,
+            'shap_values': fallback_values,
             'shap': {
                 'available': False,
                 'reason': 'Heterogeneous ensemble not trained — showing council explanation',
