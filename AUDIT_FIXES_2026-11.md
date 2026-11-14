@@ -181,6 +181,26 @@ tests/unit/test_dashboard_compliance.py
 tests/unit/test_universe_enforcement.py
 ```
 
+## 15. Execution confidence gate raised (post-audit tuning)
+
+The first live cycles under the fixed code opened two paper positions with
+**low council conviction**: SUIUSDT BUY conf 0.27 (33% expert agreement) and
+XRPUSDT BUY conf 0.26 (17% agreement, single expert voting). Root cause of the
+dilution: council confidence is `abs(mean score across ALL 6 experts)`, so
+4–5 NEUTRAL votes drag a confident voter's 0.90 down to ~0.27 — while the old
+`min_confidence: 0.2` gate let them through.
+
+**Decision:** `config.json → trading.min_confidence` raised **0.2 → 0.5**
+(commit `594db01`). Priority is winning trades over trade frequency, so only
+signals with real council conviction execute now. Requires backend restart to
+apply. The two low-confidence positions already open remain and resolve via
+SL/TP naturally.
+
+*Side effect:* trade frequency will drop noticeably — that is intended. If
+weeks pass with zero trades, the deeper fix is to make council confidence
+reflect agreement-weighted conviction (e.g. scale by voting-expert share)
+rather than lowering this gate.
+
 ## Remaining / recommended follow-ups
 
 1. **Commit the working tree** — all fixes are uncommitted.
