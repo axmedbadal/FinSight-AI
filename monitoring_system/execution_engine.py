@@ -213,6 +213,28 @@ class PaperTradingEngine:
             logger.error(f"Invalid quantity {quantity} for {symbol}. Cannot execute.")
             return False
 
+        # Coerce enum/string inputs to plain floats. Callers pass e.g. a
+        # SignalStrength enum, which psycopg cannot adapt on PG backends
+        # ("can't adapt type 'SignalStrength'") and SQLite would store as a
+        # repr blob. Defensive at the boundary so DB writes always receive
+        # floats.
+        def _as_float(v, default=0.0):
+            if v is None:
+                return default
+            if isinstance(v, bool):
+                return float(v)
+            if isinstance(v, (int, float)):
+                return float(v)
+            # Enum / str / anything with .value
+            v = getattr(v, 'value', v)
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                return default
+
+        confidence = _as_float(confidence)
+        signal_strength = _as_float(signal_strength)
+
         # Normalize quantity: convert fraction-of-portfolio to absolute units if requested.
         quantity_unit = (quantity_unit or 'fraction').lower()
         if quantity_unit == 'fraction':

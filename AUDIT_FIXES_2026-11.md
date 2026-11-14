@@ -142,6 +142,23 @@ preserved. Beyond the redesign:
 
 ---
 
+## 14. Runtime bugs found while running the live monitor (session 2)
+
+Running `python main.py monitor` against the real TimescaleDB exposed three
+more bugs, repeating every signal cycle. All fixed and verified live.
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 14.1 | `signal_generator._save_signals` emitted SQLite DDL (`INTEGER PRIMARY KEY AUTOINCREMENT`) straight to PostgreSQL → `syntax error at or near "AUTOINCREMENT"` every cycle; the signal-learning table was never written | `db_layer._Psycopg2CursorWrapper.execute` now routes CREATE/ALTER/DROP statements through `pg_compatible_ddl()` (`_pg_ddl_if_needed` guard — blind replaces would corrupt string literals containing 'DATETIME') |
+| 14.2 | `execution_engine.execute_signal` passed a `SignalStrength` enum straight to psycopg → `can't adapt type 'SignalStrength'`; every actionable signal was dropped | Coerce `confidence`/`signal_strength` to floats at the method boundary (`_as_float` handles enum/str/None) |
+| 14.3 | `signal_performance.executed` is `BOOLEAN` in the canonical PG schema (monitoring_manager, 2,317 rows) but writers used INTEGER literals/params: `CREATE TABLE ... executed INTEGER DEFAULT 0`, `SET executed = 1`, insert param `0`/`False` mismatched → `DatatypeMismatch` on the boolean column | All writers aligned to boolean: DDL `executed BOOLEAN DEFAULT FALSE` (works on both backends; sqlite3 adapts bool→0/1), inserts pass Python `False`, `UPDATE ... SET executed = ?` with `True` (main.py + signal_generator) |
+| 14.4 | **Bonus:** any literal `%` in SQL (e.g. `LIKE '%pattern%'`) reached psycopg's Python %-interpolation unescaped → `IndexError: tuple index out of range` | `_convert_sql` escapes all pre-existing `%` to `%%` (placeholders in this codebase are always `?`, so every literal `%` must be doubled) |
+
+*Live verification:* first cycle on the fixed code wrote `signal_performance`
+rows, marked the 2 actionable signals `executed = true`, opened both paper
+positions (SUIUSDT BUY ~$2,004 notional, XRPUSDT BUY ~$2,005 — correct 2 %
+sizing), and recorded the equity snapshot. `pytest tests/unit`: 454 passed.
+
 ## Files changed
 
 ```

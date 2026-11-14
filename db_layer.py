@@ -445,6 +445,19 @@ class _Psycopg2Row:
         return len(self._row)
 
 
+def _pg_ddl_if_needed(sql: str) -> str:
+    """Route CREATE/ALTER/DROP statements through pg_compatible_ddl.
+
+    Only statements that start with a DDL keyword are converted — running the
+    blind string replaces on DML would corrupt string literals containing
+    'DATETIME' etc.
+    """
+    head = sql.lstrip()[:6].upper()
+    if head in ("CREATE", "ALTER ", "DROP T", "DROP I", "DROP V"):
+        return pg_compatible_ddl(sql)
+    return sql
+
+
 class _Psycopg2CursorWrapper:
     """Wraps a psycopg2 cursor to convert ? -> %s placeholders and support row_factory."""
 
@@ -456,6 +469,10 @@ class _Psycopg2CursorWrapper:
     def execute(self, sql, params=None):
         sql = _Psycopg2Wrapper._convert_sql(sql)
         sql = _pg_compatible_dml(sql)
+        # SQLite-dialect DDL (e.g. INTEGER PRIMARY KEY AUTOINCREMENT) used to
+        # reach PostgreSQL verbatim -> 'syntax error at or near "AUTOINCREMENT"'
+        # on every CREATE TABLE IF NOT EXISTS that wasn't pre-converted.
+        sql = _pg_ddl_if_needed(sql)
         if params is None:
             self._cur.execute(sql)
         elif isinstance(params, (list, tuple)):
@@ -537,8 +554,14 @@ class _Psycopg2Wrapper:
         Only replaces ? OUTSIDE single-quoted string literals — a '?' inside a
         quoted string (e.g. a JSON rationale containing '?') used to be
         corrupted into '%s', producing malformed SQL / wrong data.
+
+        psycopg2 interpolates the ENTIRE query with Python %-formatting, so
+        every other '%' (e.g. LIKE '%pattern%') must be escaped to '%%' or
+        execute raises 'IndexError: tuple index out of range'. Placeholders in
+        this codebase are always written as '?', so all pre-existing '%' are
+        treated as literals.
         """
-        if '?' not in sql:
+        if '?' not in sql and '%' not in sql:
             return sql
         out = []
         in_str = False
@@ -556,6 +579,8 @@ class _Psycopg2Wrapper:
                 out.append(ch)
             elif ch == '?' and not in_str:
                 out.append('%s')
+            elif ch == '%':
+                out.append('%%')
             else:
                 out.append(ch)
             i += 1

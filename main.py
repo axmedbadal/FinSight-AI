@@ -1092,13 +1092,13 @@ class SystemOrchestrator:
                         _conn2 = _db_get_sync_connection(str(Path(__file__).resolve().parent / 'data' / 'monitoring.db'))
                         _cur2 = _conn2.cursor()
                         if sig_row_id:
-                            _cur2.execute("UPDATE signal_performance SET executed = 1 WHERE id = ?", (sig_row_id,))
+                            _cur2.execute("UPDATE signal_performance SET executed = ? WHERE id = ?", (True, sig_row_id))
                         else:
                             _cur2.execute(
-                                "UPDATE signal_performance SET executed = 1 WHERE id = ("
+                                "UPDATE signal_performance SET executed = ? WHERE id = ("
                                 "  SELECT id FROM signal_performance WHERE symbol = ? AND signal_type = ?"
                                 "  ORDER BY timestamp DESC LIMIT 1)",
-                                (symbol, signal_type),
+                                (True, symbol, signal_type),
                             )
                         _conn2.commit()
                         _conn2.close()

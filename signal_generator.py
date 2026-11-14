@@ -1513,7 +1513,7 @@ class SignalGenerator:
                     confidence REAL,
                     signal_value REAL,
                     actual_return REAL,
-                    executed INTEGER DEFAULT 0,
+                    executed BOOLEAN DEFAULT FALSE,
                     metadata TEXT)''')
                 from datetime import timedelta as _td
                 # Purge stale signals older than 24 hours
@@ -1539,7 +1539,7 @@ class SignalGenerator:
                         float(sig.confidence),
                         0.0,
                         timestamp.isoformat(),
-                        False,
+                        False,  # executed — BOOLEAN column (PG); sqlite3 adapts bool -> 0/1
                         json.dumps(meta)
                     ))
                 conn.commit()
@@ -1631,8 +1631,8 @@ class SignalGenerator:
                         if db_path.exists():
                             conn = get_sync_connection(str(db_path))
                             conn.execute(
-                                "UPDATE signal_performance SET executed = 1 WHERE symbol = ? AND timestamp = ?",
-                                (symbol, sig.timestamp.isoformat())
+                                "UPDATE signal_performance SET executed = ? WHERE symbol = ? AND timestamp = ?",
+                                (True, symbol, sig.timestamp.isoformat())
                             )
                             conn.commit()
                             conn.close()
