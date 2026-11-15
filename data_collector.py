@@ -1939,6 +1939,7 @@ class DataCollector:
                         filepath = self.save_data(data, filename, 'crypto')
                         if filepath:
                             saved_files.append(str(filepath))
+                            self._prune_old_snapshots(symbol, binance_interval)
                     else:
                         logger.warning(f"Binance fetch failed for {symbol}. Falling back to Yahoo Finance.")
                         yahoo_symbol = f"{symbol.replace('USDT', '')}-USD"
@@ -1979,6 +1980,28 @@ class DataCollector:
             logger.error(f"Error collecting data for {symbol}: {e}")
 
         return saved_files
+
+    def _prune_old_snapshots(self, symbol: str, interval: str, keep: int = 3) -> None:
+        """Keep only the newest `keep` CSV snapshots per symbol+interval.
+
+        The periodic monitor refresh writes a new timestamped file every pass;
+        without pruning, data/raw grows by ~35 files every few minutes
+        (~10k+/day), slowing every glob and wasting disk.
+        """
+        try:
+            pattern = f"{symbol}_{interval}_*.csv"
+            files = sorted(
+                self.data_dir.glob(pattern),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            for old in files[keep:]:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+        except Exception as e:
+            logger.debug(f"Snapshot pruning failed for {symbol} {interval}: {e}")
 
     async def collect_latest_data(self, symbol: str) -> pd.DataFrame | None:
         """

@@ -464,12 +464,28 @@ class SystemOrchestrator:
                 )
             
             # Collect real-time data
-            if self.config.operation_mode == "collect":
-                self.logger.info("Starting real-time data collection...")
+            # BUGFIX: previously this loop ran ONLY in "collect" mode, so in
+            # monitor mode data was fetched once at startup and every signal
+            # cycle afterwards re-scored the same stale CSVs (identical ML
+            # calibrations repeated for 20+ hours). Monitor mode now refreshes
+            # market data every collection_interval seconds as well.
+            if self.config.operation_mode in ("collect", "monitor"):
+                self.logger.info(
+                    f"Starting periodic data refresh every {self.config.collection_interval}s..."
+                )
                 while self.running:
-                    for symbol in self.config.symbols:
-                        await self.data_collector.collect_latest_data(symbol)
                     await asyncio.sleep(self.config.collection_interval)
+                    for symbol in self.config.symbols:
+                        if not self.running:
+                            break
+                        try:
+                            await self.data_collector.collect_symbol_data(
+                                symbol=symbol,
+                                timeframes=self.config.timeframes,
+                                days=self.config.max_history_days
+                            )
+                        except Exception as refresh_err:
+                            self.logger.warning(f"Data refresh failed for {symbol}: {refresh_err}")
             
         except Exception as e:
             self.logger.error(f"Error in data collection: {e}")
@@ -1179,14 +1195,45 @@ class SystemOrchestrator:
         return health
     
     async def _check_performance_metrics(self):
-        """Check performance metrics"""
-        return {
+        """Check performance metrics.
+
+        Previously read only the in-memory self.performance_metrics dict,
+        which is populated by the backtester — never run in monitor mode — so
+        the monitor logged total_trades=0 forever even while real paper trades
+        existed. Now prefers the live paper-trading engine's stats and falls
+        back to the in-memory dict if the engine can't be constructed.
+        """
+        fallback = {
             "total_trades": len(self.performance_metrics.get("trades", [])),
             "win_rate": self.performance_metrics.get("win_rate", 0.0),
             "total_return": self.performance_metrics.get("total_return", 0.0),
             "sharpe_ratio": self.performance_metrics.get("sharpe_ratio", 0.0),
             "max_drawdown": self.performance_metrics.get("max_drawdown", 0.0)
         }
+        try:
+            engine = getattr(self, '_paper_engine', None)
+            if engine is None:
+                from pathlib import Path as _Path
+                import sys as _sys
+                _sys.path.insert(0, str(_Path(__file__).resolve().parent / 'monitoring_system'))
+                from execution_engine import PaperTradingEngine
+                engine = PaperTradingEngine(
+                    str(_Path(self.config.data_dir) / 'monitoring.db'),
+                    portfolio_value=float(getattr(self.config, 'initial_capital', 100000.0) or 100000.0),
+                )
+                self._paper_engine = engine
+            summary = engine.get_performance_summary()
+            return {
+                "total_trades": summary.get('total_trades', 0),
+                "win_rate": summary.get('win_rate', 0.0),
+                "total_return": summary.get('total_return', 0.0),
+                "sharpe_ratio": summary.get('sharpe_ratio', 0.0),
+                "max_drawdown": summary.get('max_drawdown', 0.0),
+                "open_positions": summary.get('open_positions', 0),
+            }
+        except Exception as e:
+            self.logger.debug(f"Paper engine stats unavailable, using fallback: {e}")
+            return fallback
     
     async def _check_data_quality(self):
         """Check data quality metrics using real file ages."""

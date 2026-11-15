@@ -735,3 +735,35 @@ class PaperTradingEngine:
             return {}
         finally:
             conn.close()
+
+    def get_performance_summary(self):
+        """Closed-trade performance summary for the monitor's health snapshot.
+
+        Win rate comes from trade_performance (one row per closed position
+        with a win_loss flag) — NOT paper_trades, where entry legs also carry
+        realized_pnl = -commission and would corrupt the count.
+        """
+        closed, wins = 0, 0
+        conn = self._get_db_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute("SELECT COUNT(1), COALESCE(SUM(win_loss), 0) FROM trade_performance")
+            row = cursor.fetchone()
+            if row:
+                closed, wins = int(row[0]), int(row[1])
+        except Exception as e:
+            logger.debug(f"trade_performance read failed: {e}")
+        finally:
+            conn.close()
+        try:
+            stats = self.get_portfolio_stats() or {}
+        except Exception:
+            stats = {}
+        return {
+            'total_trades': closed,
+            'win_rate': (wins / closed) if closed else 0.0,
+            'total_return': float(stats.get('total_return', 0.0)),
+            'sharpe_ratio': float(stats.get('sharpe_ratio', 0.0)),
+            'max_drawdown': float(stats.get('max_drawdown', 0.0)),
+            'open_positions': int(stats.get('open_positions', 0)),
+        }

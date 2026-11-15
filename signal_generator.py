@@ -432,7 +432,26 @@ class SignalGenerator:
             
             if feature_files:
                 latest_file = max(feature_files, key=lambda x: x.stat().st_mtime)
-                features_df = pd.read_csv(latest_file)
+                # Staleness guard: a 5m signal computed from features built
+                # hours ago is worthless — the monitor previously re-scored
+                # the same frozen features for an entire day because nothing
+                # checked file age. Older than 15 minutes -> fetch live.
+                try:
+                    age_min = (time.time() - latest_file.stat().st_mtime) / 60.0
+                except OSError:
+                    age_min = 0.0
+                if age_min <= 15.0:
+                    features_df = pd.read_csv(latest_file)
+                else:
+                    self.logger.info(
+                        f"Feature file for {symbol} is {age_min:.0f} min old, fetching live data..."
+                    )
+                    features_df = self._fetch_and_compute_features(symbol, timeframe)
+                    if features_df is None:
+                        # Live fetch failed — fall back to the stale file
+                        # rather than emitting no signal at all.
+                        self.logger.warning(f"Live fetch failed for {symbol}, using stale features")
+                        features_df = pd.read_csv(latest_file)
             else:
                 self.logger.info(f"No cached features for {symbol}, fetching live data...")
                 features_df = self._fetch_and_compute_features(symbol, timeframe)
