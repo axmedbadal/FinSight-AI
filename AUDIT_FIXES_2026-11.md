@@ -201,6 +201,26 @@ weeks pass with zero trades, the deeper fix is to make council confidence
 reflect agreement-weighted conviction (e.g. scale by voting-expert share)
 rather than lowering this gate.
 
+## 16. Stale-data bug in monitor mode (found 2026-11-15)
+
+Noticed because raw CSVs were 20 h old while signals kept generating — and the
+same ML calibrations repeated to 4 decimal places across every cycle for a full
+day. The system was re-scoring frozen candles, not the market.
+
+| # | Bug | Fix |
+|---|-----|-----|
+| 16.1 | `main.collect_data` ran its refresh loop only in `collect` mode; in `monitor` mode market data was fetched **once** at startup and never again | Refresh loop now runs in `monitor` mode too (`collection_interval`, 60 s sleep between full 7-symbol × 5-timeframe passes) |
+| 16.2 | No file pruning — each pass wrote ~35 new timestamped CSVs (≈10k+/day would accumulate in `data/raw`) | `_prune_old_snapshots` keeps the newest 3 CSVs per symbol+timeframe |
+| 16.3 | `signal_generator._load_technical_features` used the newest feature CSV with **no age check**; FeatureCache (10-min TTL) also sat on top of stale files | Staleness guard: feature file older than 15 min → live Binance fetch; stale file kept only as last-resort fallback |
+| 16.4 | Monitor's `Performance Status` read the in-memory backtester dict (always empty in monitor mode → `total_trades: 0` forever) | New `PaperTradingEngine.get_performance_summary()` (closed trades/win-rate from `trade_performance`, return/Sharpe/drawdown from the equity curve); `_check_performance_metrics` prefers it |
+
+*Live verification:* monitor log shows `Starting periodic data refresh every
+60s...`, data freshness 5.9 → 0.5 min, real stats
+(`total_trades: 2, win_rate: 0.0, open_positions: 0`), and the 0.5 confidence
+gate rejecting the recurring low-conviction signals every cycle. Note: both
+low-confidence positions opened before the gate raise were **stopped out for
+−2.3%/−2.4%** — validating the tighter gate.
+
 ## Remaining / recommended follow-ups
 
 1. **Commit the working tree** — all fixes are uncommitted.
