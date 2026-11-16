@@ -221,6 +221,24 @@ gate rejecting the recurring low-conviction signals every cycle. Note: both
 low-confidence positions opened before the gate raise were **stopped out for
 −2.3%/−2.4%** — validating the tighter gate.
 
+## 17. Reboot resilience (found 2026-11-16)
+
+The Nov-15 overnight "crash" was **not a code failure**: Windows Event Log shows a
+user-initiated restart at 00:29:06 (boot 00:29:38). The monitor log ended cleanly
+mid rate-limit sleep with no traceback — exit code 4 was just process teardown
+during reboot. However, a reboot left the system down ~13 h because nothing
+relaunched it.
+
+Fix: `start_monitor.bat` + Windows Scheduled Task **FinSightMonitor**
+(ONLOGON trigger, no execution-time limit, runs on battery). The monitor now
+relaunches itself after any reboot/logon; output goes to
+`data\monitor_autostart.log`. PostgreSQL (x64-12) already auto-starts with
+Windows, so the DB side needs no change.
+
+Note: if both a scheduled-task instance and a manually started monitor run at
+once, the second one fails to bind port 5000 — check `Get-NetTCPConnection
+-LocalPort 5000` before manual starts.
+
 ## Remaining / recommended follow-ups
 
 1. **Commit the working tree** — all fixes are uncommitted.
