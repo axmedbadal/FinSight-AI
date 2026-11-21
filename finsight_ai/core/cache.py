@@ -193,6 +193,15 @@ class FeatureCache:
             path = self._path_for(key)
             if path.exists():
                 try:
+                    # Disk entries honour the TTL too. Without this check a
+                    # parquet written months ago is reloaded forever (memory
+                    # entry expires -> disk re-cached -> repeat), which is how
+                    # the monitor ended up scoring frozen Aug-15 features
+                    # (identical ML scores every cycle, no trades executed).
+                    file_age = now - path.stat().st_mtime
+                    if file_age > self.default_ttl:
+                        path.unlink(missing_ok=True)
+                        return None
                     df = pd.read_parquet(path)
                     with self._lock:
                         self._mem[key] = (now + self.default_ttl, df)

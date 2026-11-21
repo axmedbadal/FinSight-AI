@@ -634,6 +634,40 @@ class _Psycopg2Wrapper:
         return False
 
 
+def is_postgres_connection(conn: Any) -> bool:
+    """Return True when *conn* is a wrapped psycopg2 connection.
+
+    Detection is based on the connection object rather than the global backend
+    setting so schema probes work correctly in tests and after a PostgreSQL
+    fallback to SQLite.
+    """
+    return hasattr(conn, "_pg")
+
+
+def get_table_columns(conn: Any, table_name: str) -> set[str]:
+    """Return the column names of *table_name* without failing the transaction.
+
+    Schema probing is deliberately done with catalog/pragma metadata instead of
+    ``SELECT``-ing a possibly missing column. A failed SELECT aborts the entire
+    transaction on PostgreSQL, which makes any "try column A, fall back to B"
+    retry on the same connection fail with ``current transaction is aborted``.
+    """
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", table_name):
+        raise ValueError(f"Invalid table name: {table_name!r}")
+
+    cursor = conn.cursor()
+    if is_postgres_connection(conn):
+        cursor.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = ?",
+            (table_name,),
+        )
+        return {row[0] for row in cursor.fetchall()}
+
+    cursor.execute(f"PRAGMA table_info({table_name})")
+    return {row[1] for row in cursor.fetchall()}
+
+
 def get_sync_connection(db_path: str = "") -> _sqlite3.Connection:
     """Sync DB connection — drop-in replacement for sqlite3.connect().
 

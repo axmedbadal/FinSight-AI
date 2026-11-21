@@ -49,6 +49,7 @@ import sys as _sys
 _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from db_layer import get_backend_name as _get_backend
 from db_layer import get_sync_connection as _db_get_sync_connection
+from db_layer import get_table_columns as _db_get_table_columns
 from db_layer import pg_compatible_ddl as _pg_ddl
 
 
@@ -565,14 +566,15 @@ def get_market_data(symbol):
             files = glob.glob(f'{_raw_dir}/*_{symbol}_*.csv')
             
         final_df = pd.DataFrame()
+        stale_csv_df = pd.DataFrame()
         
         if files:
             import time as _time
             latest_file = max(files, key=os.path.getctime)
             file_age_s = _time.time() - os.path.getctime(latest_file)
-            # Use CSV only if it is less than 1 hour old (prefer live Binance when stale)
-            use_csv = file_age_s < 3600
-            if use_csv:
+            # Prefer live Binance when the CSV is stale, but keep the cached
+            # data around as an offline fallback.
+            try:
                 df = pd.read_csv(latest_file)
                 df.columns = [c.lower() for c in df.columns]
                 
@@ -584,18 +586,25 @@ def get_market_data(symbol):
                     'close': ['close']
                 }
                 
+                parsed = pd.DataFrame()
                 for target, aliases in col_map.items():
                     for alias in aliases:
                         if alias in df.columns:
-                            final_df[target] = df[alias]
+                            parsed[target] = df[alias]
                             break
                 
-                if 'close' in final_df.columns and 'open' not in final_df.columns:
-                    final_df['open'] = final_df['close'].shift(1).fillna(final_df['close'])
-                    final_df['high'] = final_df[['open', 'close']].max(axis=1) * 1.001
-                    final_df['low'] = final_df[['open', 'close']].min(axis=1) * 0.999
-                    
-                final_df = final_df.tail(500)
+                if 'close' in parsed.columns and 'open' not in parsed.columns:
+                    parsed['open'] = parsed['close'].shift(1).fillna(parsed['close'])
+                    parsed['high'] = parsed[['open', 'close']].max(axis=1) * 1.001
+                    parsed['low'] = parsed[['open', 'close']].min(axis=1) * 0.999
+                
+                parsed = parsed.tail(500)
+                if not parsed.empty:
+                    stale_csv_df = parsed
+                    if file_age_s < 3600:
+                        final_df = parsed
+            except Exception as e:
+                logger.warning("Could not read cached market CSV %s: %s", latest_file, e)
         
         if final_df.empty:
             # Fallback to Binance API for REAL market data
@@ -642,8 +651,19 @@ def get_market_data(symbol):
                     else:
                         raise TypeError(f"Invalid Binance response: {data}")
                 except Exception as e:
-                    print(f"Error fetching from Binance: {e}")
-                    raise
+                    logger.warning("Error fetching from Binance: %s", e)
+                    if stale_csv_df.empty:
+                        # A network outage is not a malformed request. Return a
+                        # well-formed empty payload so the dashboard does not
+                        # spam 500s when Binance is unreachable.
+                        return jsonify({
+                            'success': False,
+                            'symbol': symbol,
+                            'timeframe': timeframe,
+                            'data': [],
+                            'error': f'Market data unavailable: {e}'
+                        }), 200
+                    final_df = stale_csv_df
         
         # Format for Chart.js Financial or Lightweight Charts
         ohlc_data = []
@@ -852,17 +872,28 @@ def get_trading_winrate():
         except (ValueError, TypeError):
             limit = 50
         conn = _get_db_connection()
-        cursor = conn.cursor()
-        # PostgreSQL uses 'win', SQLite uses 'win_loss'
-        # Only count real resolved trades: JOIN paper_positions so migration/
-        # replay artifacts (trade_performance rows with no backing position)
-        # never inflate the win rate.
         try:
-            cursor.execute('SELECT tp.win FROM trade_performance tp JOIN paper_positions p ON p.id = tp.position_id ORDER BY tp.timestamp DESC LIMIT ?', (limit,))
-        except Exception:
-            cursor.execute('SELECT tp.win_loss FROM trade_performance tp JOIN paper_positions p ON p.id = tp.position_id ORDER BY tp.timestamp DESC LIMIT ?', (limit,))
-        rows = cursor.fetchall()
-        conn.close()
+            cursor = conn.cursor()
+            # The execution engine writes win_loss (both backends). Legacy
+            # PostgreSQL schemas also have a never-populated `win` column, so
+            # prefer win_loss. Probe metadata first: a failed SELECT would
+            # abort the transaction on PostgreSQL and break any fallback.
+            columns = _db_get_table_columns(conn, 'trade_performance')
+            win_col = 'win_loss' if 'win_loss' in columns else 'win'
+            if win_col not in columns:
+                raise KeyError('trade_performance has neither win_loss nor win column')
+            # Only count real resolved trades: JOIN paper_positions so migration/
+            # replay artifacts (trade_performance rows with no backing position)
+            # never inflate the win rate.
+            cursor.execute(
+                f'SELECT tp.{win_col} FROM trade_performance tp '
+                'JOIN paper_positions p ON p.id = tp.position_id '
+                'ORDER BY tp.timestamp DESC LIMIT ?',
+                (limit,),
+            )
+            rows = cursor.fetchall()
+        finally:
+            conn.close()
         
         if not rows:
             return jsonify({
@@ -894,15 +925,24 @@ def get_trading_profit_factor():
         except (ValueError, TypeError):
             limit = 100
         conn = _get_db_connection()
-        cursor = conn.cursor()
-        # PostgreSQL uses 'pnl', SQLite uses 'pnl_percent'
-        # JOIN paper_positions so fabricated/backfill rows are excluded.
         try:
-            cursor.execute('SELECT tp.pnl FROM trade_performance tp JOIN paper_positions p ON p.id = tp.position_id ORDER BY tp.timestamp DESC LIMIT ?', (limit,))
-        except Exception:
-            cursor.execute('SELECT tp.pnl_percent FROM trade_performance tp JOIN paper_positions p ON p.id = tp.position_id ORDER BY tp.timestamp DESC LIMIT ?', (limit,))
-        rows = cursor.fetchall()
-        conn.close()
+            cursor = conn.cursor()
+            # The execution engine writes pnl_percent (both backends). Legacy
+            # PostgreSQL schemas also have a never-populated `pnl` column.
+            columns = _db_get_table_columns(conn, 'trade_performance')
+            pnl_col = 'pnl_percent' if 'pnl_percent' in columns else 'pnl'
+            if pnl_col not in columns:
+                raise KeyError('trade_performance has neither pnl_percent nor pnl column')
+            # JOIN paper_positions so fabricated/backfill rows are excluded.
+            cursor.execute(
+                f'SELECT tp.{pnl_col} FROM trade_performance tp '
+                'JOIN paper_positions p ON p.id = tp.position_id '
+                'ORDER BY tp.timestamp DESC LIMIT ?',
+                (limit,),
+            )
+            rows = cursor.fetchall()
+        finally:
+            conn.close()
         
         if not rows:
             return jsonify({

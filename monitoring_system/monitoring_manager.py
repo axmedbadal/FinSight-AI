@@ -59,6 +59,7 @@ import websockets
 
 from db_layer import get_backend_name
 from db_layer import get_sync_connection as _db_get_sync_connection
+from db_layer import get_table_columns as _db_get_table_columns
 from db_layer import pg_compatible_ddl as _pg_ddl
 from macro_sentiment import MacroSentimentTracker
 from portfolio_optimizer import PortfolioOptimizer
@@ -794,6 +795,10 @@ class ModelPerformanceMonitor(RealTimeMonitor):
         self.baseline_accuracy = 0.52
         self.latest_accuracy = 0.52
         self.accuracy_history = deque(maxlen=20)
+        # Avoid re-triggering every monitoring cycle while a degraded metric
+        # persists (especially when the previous attempt failed on resources).
+        self.RETRAINING_COOLDOWN_SECONDS = 3600
+        self._last_retraining_trigger = 0.0
     
     async def monitor(self):
         """Monitor model performance metrics using real file system checks"""
@@ -833,26 +838,27 @@ class ModelPerformanceMonitor(RealTimeMonitor):
         accuracy_source = "estimate"
         try:
             conn = _db_get_sync_connection(self.db_manager.db_path)
-            cursor = conn.cursor()
-            # Only count REAL resolved trades: rows whose position_id actually
-            # exists in paper_positions. Migration/replay artifacts that write
-            # trade_performance rows with no backing position (e.g. the old
-            # fabricated -0.8095/-0.8810 batch) must never distort the metric.
             try:
+                cursor = conn.cursor()
+                # Only count REAL resolved trades: rows whose position_id actually
+                # exists in paper_positions. Migration/replay artifacts that write
+                # trade_performance rows with no backing position (e.g. the old
+                # fabricated -0.8095/-0.8810 batch) must never distort the metric.
+                columns = _db_get_table_columns(conn, 'trade_performance')
+                if 'win_loss' in columns:
+                    win_expr, where_col = 'tp.win_loss', 'tp.win_loss'
+                elif 'win' in columns:
+                    win_expr, where_col = 'CASE WHEN tp.win THEN 1 ELSE 0 END', 'tp.win'
+                else:
+                    raise KeyError('trade_performance has neither win_loss nor win column')
                 cursor.execute(
-                    "SELECT COUNT(*), SUM(tp.win_loss) FROM trade_performance tp "
+                    f"SELECT COUNT(*), SUM({win_expr}) FROM trade_performance tp "
                     "JOIN paper_positions p ON p.id = tp.position_id "
-                    "WHERE tp.win_loss IS NOT NULL"
+                    f"WHERE {where_col} IS NOT NULL"
                 )
                 total, wins = cursor.fetchone()
-            except Exception:
-                cursor.execute(
-                    "SELECT COUNT(*), SUM(tp.win) FROM trade_performance tp "
-                    "JOIN paper_positions p ON p.id = tp.position_id "
-                    "WHERE tp.win IS NOT NULL"
-                )
-                total, wins = cursor.fetchone()
-            conn.close()
+            finally:
+                conn.close()
             if total:
                 self.latest_accuracy = float(wins) / float(total)
                 accuracy_source = "measured"
@@ -886,8 +892,13 @@ class ModelPerformanceMonitor(RealTimeMonitor):
                 severity="warning"
             ))
             
-            # Trigger retraining if threshold exceeded
-            if accuracy_drop > 0.10 and self.retraining_trigger:
+            # Trigger retraining if threshold exceeded. The cooldown prevents a
+            # persistent low-accuracy reading from spawning a retraining job on
+            # every 5-minute monitoring cycle.
+            now = time.time()
+            if (accuracy_drop > 0.10 and self.retraining_trigger and
+                    now - self._last_retraining_trigger >= self.RETRAINING_COOLDOWN_SECONDS):
+                self._last_retraining_trigger = now
                 logger.warning(f"Critical accuracy drop ({accuracy_drop:.2f}) detected. Triggering adaptive retraining...")
                 await self.retraining_trigger("Accuracy degradation detected via monitoring")
         

@@ -239,9 +239,43 @@ Note: if both a scheduled-task instance and a manually started monitor run at
 once, the second one fails to bind port 5000 — check `Get-NetTCPConnection
 -LocalPort 5000` before manual starts.
 
+## 18. Working-tree fixes: conviction gate + PG schema probing + runtime hardening
+
+### 18.1 Agreement-weighted council confidence (the §15 "deeper fix")
+
+`ConsensusManager.aggregate_signals` now returns **conviction** as
+`confidence`: the voting experts' own weighted mean scaled by the share of the
+council that voted (`abs(voting_mean) * voting_share`). The old
+`abs(weighted_score / total_weight)` let NEUTRAL abstentions dilute the
+denominator — 4–5 neutrals dragged a confident majority below the 0.5 gate.
+NEUTRAL votes no longer dilute, but a lone voter still cannot clear the gate
+(1/6 share ≈ 0.17). Regression tests: `tests/test_consensus_conviction.py`.
+
+### 18.2 Safe schema probing on PostgreSQL (`db_layer.get_table_columns`)
+
+"Try `win_loss`, fall back to `win`" via a failed `SELECT` **aborts the
+PostgreSQL transaction**, so every fallback on the same connection failed with
+`current transaction is aborted` (dashboard 500s, 0% win rate, retraining
+spam). Probing is now done against catalog metadata
+(`information_schema.columns` / `PRAGMA table_info`) and the correct column is
+chosen *before* any data `SELECT`. Call sites: `monitoring_api` win-rate &
+profit-factor endpoints, `component_integrations` ML-trainer & signal
+integrators, `monitoring_manager` accuracy metric. Legacy boolean `win` is
+normalized with `CASE WHEN tp.win THEN 1 ELSE 0 END`. Regression tests:
+`tests/test_trade_performance_schema_regression.py`.
+
+### 18.3 Runtime hardening
+
+| # | Fix |
+|---|-----|
+| 18.3a | `FeatureCache` now honours the TTL for **disk** entries too — a months-old parquet was reloaded forever (memory expiry → disk re-cache → repeat), the root cause of frozen Aug-15 features and identical ML scores every cycle |
+| 18.3b | `ModelPerformanceMonitor` retraining trigger rate-limited by a 1 h cooldown — a persistently low accuracy reading no longer spawns a retraining job every 5-minute cycle |
+| 18.3c | Sentiment provider circuit breakers compare `== threshold` instead of `>=` so the open-transition logs once instead of on every subsequent failure |
+| 18.3d | `get_market_data` keeps the parsed CSV as an offline fallback: stale (>1 h) CSVs defer to live Binance but are returned when Binance is unreachable; network outages return a well-formed 200 payload instead of 500s |
+
 ## Remaining / recommended follow-ups
 
-1. **Commit the working tree** — all fixes are uncommitted.
+1. ~~**Commit the working tree**~~ — done (this batch).
 2. `config.json.bak` still contains the old `max_risk_per_trade_pct: 2.0`; it is a
    rolling backup (overwritten on each settings save), so it self-heals on the
    next save — or delete it.

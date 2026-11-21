@@ -151,6 +151,38 @@ class ConsensusManager:
         elif normalized_score < -0.15 and agent_votes[AgentSignalType.SELL] > agent_votes[AgentSignalType.BUY]:
             consensus_type = AgentSignalType.SELL
 
+        # Agreement-weighted conviction (AUDIT_FIXES §18).
+        # The old confidence — abs(mean score across ALL experts) — let NEUTRAL
+        # votes dilute conviction into the denominator (1 confident voter out of
+        # 6 -> ~0.23), which made the 0.5 execution gate unreachable. Confidence
+        # is now the voting experts' own weighted mean, scaled by the share of
+        # the council that actually voted: NEUTRAL abstentions no longer dilute
+        # conviction, but a lone voter still cannot clear the gate.
+        voting_signals = [s for s in signals if s.signal_type != AgentSignalType.NEUTRAL]
+        voting_weight = 0.0
+        voting_score = 0.0
+        for signal in voting_signals:
+            agent = self.agents.get(signal.agent_name)
+            if not agent:
+                continue
+            weight = agent.weight
+            regime_rules = self.regime_boosts.get(market_regime, {})
+            for keyword, multiplier in regime_rules.items():
+                if keyword in agent.name:
+                    weight *= multiplier
+                    break
+            if symbol and symbol in self.pair_boosts:
+                pair_rules = self.pair_boosts[symbol]
+                for agent_keyword, multiplier in pair_rules.items():
+                    if agent_keyword in agent.name:
+                        weight *= multiplier
+                        break
+            voting_weight += weight
+            voting_score += signal.signal_type.value * signal.confidence * weight
+        voting_mean = voting_score / voting_weight if voting_weight > 0 else 0.0
+        voting_share = len(voting_signals) / len(signals) if signals else 0.0
+        conviction = abs(voting_mean) * voting_share
+
         self.logger.info(
             f"Consensus for {symbol or 'all'}: score={normalized_score:.3f} "
             f"BUY={agent_votes[AgentSignalType.BUY]} SELL={agent_votes[AgentSignalType.SELL]} "
@@ -159,7 +191,8 @@ class ConsensusManager:
             
         return {
             'consensus': consensus_type,
-            'confidence': abs(normalized_score),
+            # Agreement-weighted conviction (AUDIT_FIXES §18) — see block above.
+            'confidence': conviction,
             'agreement': agreement_level,
             'votes': agent_votes,
             'weighted_score': normalized_score,

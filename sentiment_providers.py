@@ -231,7 +231,7 @@ class LunarCrushProvider(SentimentProvider):
     def _record_failure(self):
         self._consecutive_failures += 1
         self._last_failure = datetime.now(timezone.utc)
-        if self._consecutive_failures >= self._circuit_threshold:
+        if self._consecutive_failures == self._circuit_threshold:
             self._circuit_open = True
             logger.warning("LunarCrush circuit breaker opened after %d failures",
                            self._consecutive_failures)
@@ -420,7 +420,7 @@ class SantimentProvider(SentimentProvider):
     def _record_failure(self):
         self._consecutive_failures += 1
         self._last_failure = datetime.now(timezone.utc)
-        if self._consecutive_failures >= self._circuit_threshold:
+        if self._consecutive_failures == self._circuit_threshold:
             self._circuit_open = True
             logger.warning("Santiment circuit breaker opened")
 
@@ -544,7 +544,7 @@ class CryptoPanicProvider(SentimentProvider):
     def _record_failure(self):
         self._consecutive_failures += 1
         self._last_failure = datetime.now(timezone.utc)
-        if self._consecutive_failures >= self._circuit_threshold:
+        if self._consecutive_failures == self._circuit_threshold:
             self._circuit_open = True
             logger.warning("CryptoPanic circuit breaker opened")
 
@@ -960,7 +960,7 @@ class CoinGeckoProvider(SentimentProvider):
     def _record_failure(self):
         self._consecutive_failures += 1
         self._last_failure = datetime.now(timezone.utc)
-        if self._consecutive_failures >= self._circuit_threshold:
+        if self._consecutive_failures == self._circuit_threshold:
             self._circuit_open = True
             logger.warning("CoinGecko circuit breaker opened after %d failures",
                            self._consecutive_failures)
@@ -1071,7 +1071,7 @@ class FearGreedProvider(SentimentProvider):
     def _record_failure(self):
         self._consecutive_failures += 1
         self._last_failure = datetime.now(timezone.utc)
-        if self._consecutive_failures >= self._circuit_threshold:
+        if self._consecutive_failures == self._circuit_threshold:
             self._circuit_open = True
             logger.warning("Fear & Greed circuit breaker opened")
 
@@ -1238,7 +1238,7 @@ class RSSNewsProvider(SentimentProvider):
     def _record_failure(self):
         self._consecutive_failures += 1
         self._last_failure = datetime.now(timezone.utc)
-        if self._consecutive_failures >= self._circuit_threshold:
+        if self._consecutive_failures == self._circuit_threshold:
             self._circuit_open = True
 
     def get_health(self) -> ProviderHealth:
@@ -1359,7 +1359,7 @@ class CryptoCompareProvider(SentimentProvider):
     def _record_failure(self):
         self._consecutive_failures += 1
         self._last_failure = datetime.now(timezone.utc)
-        if self._consecutive_failures >= self._circuit_threshold:
+        if self._consecutive_failures == self._circuit_threshold:
             self._circuit_open = True
 
     def get_health(self) -> ProviderHealth:

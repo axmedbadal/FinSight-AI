@@ -16,6 +16,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from db_layer import get_backend_name as _get_backend
 from db_layer import get_sync_connection as _db_get_sync_connection
+from db_layer import get_table_columns as _db_get_table_columns
 
 # Setup logging
 logger = logging.getLogger(__name__)
@@ -393,25 +394,27 @@ class MLTrainerIntegrator(ComponentIntegrator):
         try:
             db = self.monitoring_system.db_manager
             conn = _db_get_sync_connection(db.db_path)
-            cursor = conn.cursor()
-
-            # Real resolved outcomes: trade_performance rows are written only
-            # when a position closes (opening commissions are never counted).
             try:
+                cursor = conn.cursor()
+                # Real resolved outcomes: trade_performance rows are written only
+                # when a position closes (opening commissions are never counted).
+                columns = _db_get_table_columns(conn, 'trade_performance')
+                if 'win_loss' in columns:
+                    win_expr, where_col = 'tp.win_loss', 'tp.win_loss'
+                elif 'win' in columns:
+                    # Legacy PostgreSQL stores `win` as BOOLEAN: SUM(boolean)
+                    # is invalid, so normalize to an integer expression.
+                    win_expr, where_col = 'CASE WHEN tp.win THEN 1 ELSE 0 END', 'tp.win'
+                else:
+                    raise KeyError('trade_performance has neither win_loss nor win column')
                 cursor.execute(
-                    "SELECT COUNT(*), SUM(tp.win_loss) FROM trade_performance tp "
+                    f"SELECT COUNT(*), SUM({win_expr}) FROM trade_performance tp "
                     "JOIN paper_positions p ON p.id = tp.position_id "
-                    "WHERE tp.win_loss IS NOT NULL"
+                    f"WHERE {where_col} IS NOT NULL"
                 )
                 row = cursor.fetchone()
-            except Exception:
-                cursor.execute(
-                    "SELECT COUNT(*), SUM(tp.win) FROM trade_performance tp "
-                    "JOIN paper_positions p ON p.id = tp.position_id "
-                    "WHERE tp.win IS NOT NULL"
-                )
-                row = cursor.fetchone()
-            conn.close()
+            finally:
+                conn.close()
 
             total = int(row[0]) if row else 0
             wins = int(row[1]) if row else 0
@@ -811,40 +814,34 @@ class SignalGeneratorIntegrator(ComponentIntegrator):
             # commissions never distort the figure).
             db = self.monitoring_system.db_manager
             conn = _db_get_sync_connection(db.db_path)
-            cursor = conn.cursor()
             try:
+                cursor = conn.cursor()
+                columns = _db_get_table_columns(conn, 'trade_performance')
+                if 'win_loss' in columns:
+                    win_expr, where_col = 'tp.win_loss', 'tp.win_loss'
+                elif 'win' in columns:
+                    win_expr, where_col = 'CASE WHEN tp.win THEN 1 ELSE 0 END', 'tp.win'
+                else:
+                    raise KeyError('trade_performance has neither win_loss nor win column')
+
                 cursor.execute(
-                    "SELECT COUNT(*), SUM(tp.win_loss) FROM trade_performance tp "
+                    f"SELECT COUNT(*), SUM({win_expr}) FROM trade_performance tp "
                     "JOIN paper_positions p ON p.id = tp.position_id "
-                    "WHERE tp.win_loss IS NOT NULL"
+                    f"WHERE {where_col} IS NOT NULL"
                 )
                 total, wins = cursor.fetchone()
-            except Exception:
+
+                # Recent-24h window for the accuracy signal.
+                cutoff = (datetime.now() - timedelta(days=1)).isoformat()
                 cursor.execute(
-                    "SELECT COUNT(*), SUM(tp.win) FROM trade_performance tp "
+                    f"SELECT COUNT(*), SUM({win_expr}) FROM trade_performance tp "
                     "JOIN paper_positions p ON p.id = tp.position_id "
-                    "WHERE tp.win IS NOT NULL"
-                )
-                total, wins = cursor.fetchone()
-            # Recent-24h window for the accuracy signal.
-            cutoff = (datetime.now() - timedelta(days=1)).isoformat()
-            try:
-                cursor.execute(
-                    "SELECT COUNT(*), SUM(tp.win_loss) FROM trade_performance tp "
-                    "JOIN paper_positions p ON p.id = tp.position_id "
-                    "WHERE tp.win_loss IS NOT NULL AND tp.timestamp >= ?",
-                    (cutoff,)
+                    f"WHERE {where_col} IS NOT NULL AND tp.timestamp >= ?",
+                    (cutoff,),
                 )
                 total_recent, wins_recent = cursor.fetchone()
-            except Exception:
-                cursor.execute(
-                    "SELECT COUNT(*), SUM(tp.win) FROM trade_performance tp "
-                    "JOIN paper_positions p ON p.id = tp.position_id "
-                    "WHERE tp.win IS NOT NULL AND tp.timestamp >= ?",
-                    (cutoff,)
-                )
-                total_recent, wins_recent = cursor.fetchone()
-            conn.close()
+            finally:
+                conn.close()
 
             total = int(total) if total else 0
             wins = int(wins) if wins else 0
