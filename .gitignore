@@ -171,6 +171,7 @@ brain/
 # FinSight runtime artifacts (Phase 3.1 / Phase 3.4)
 data/cache/
 data/macro_cache/
+monitoring_system/data/
 profiling_results.prof
 models/versions/
 monitoring_system/models/versions/
