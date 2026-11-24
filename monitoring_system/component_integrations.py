@@ -5,6 +5,7 @@ Connects monitoring system with data collector, ML trainer, risk manager, etc.
 
 import json
 import logging
+import random
 import sys
 import threading
 import time

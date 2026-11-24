@@ -282,3 +282,50 @@ normalized with `CASE WHEN tp.win THEN 1 ELSE 0 END`. Regression tests:
 3. `UNAPPROVED`/universe constants exist in three places (schema, dashboard JS,
    tests) — consider importing `APPROVED_CRYPTO_PAIRS` into the test files
    instead of hardcoding, so the next universe change can't desync the tests.
+
+## 19. Second audit pass: confidence gate, rate limiting, test isolation
+
+### 19.1 SignalGenerator honours the configured confidence gate
+
+`SignalGenerator.__init__` merged caller config with a shallow `dict.update`.
+Because `SystemConfig`/`config.json` expose the execution gate at the top level
+(`min_confidence: 0.5`) while the generator stores it under `risk_filters`, the
+built-in default `risk_filters.min_confidence = 0.2` survived every merge.
+Live logs therefore reported `Confidence 0.180 below min 0.2` even though the
+operator had configured 0.5.
+
+Fix: `_build_config()` now deep-merges nested blocks and mirrors a top-level
+`min_confidence` into `risk_filters.min_confidence`; an explicit
+`risk_filters.min_confidence` still wins. Regression tests:
+`tests/unit/test_signal_generator_config.py`.
+
+### 19.2 Global HTTP rate limiter no longer starves Binance
+
+The collector's global safety net allowed 20 requests/minute while a normal
+refresh is 7 symbols × 5 timeframes = 35 calls, so every cycle slept ~29 s.
+Per-source buckets already enforce the real limits (Binance 1200/min, Yahoo
+5/min, Alpha Vantage 5/min, CoinGecko 30/min). The global net is now 120/min,
+which still caps runaway loops but lets a full refresh finish. Verified with a
+180 s live monitor soak: no "Rate limit reached" lines, no errors/tracebacks.
+
+### 19.3 Test isolation fixes
+
+| # | Fix |
+|---|-----|
+| 19.3a | Standalone monitoring-API smoke test now binds `FINAPI_PORT=5057` (new env override) instead of sharing port 5000, so a leftover dashboard can no longer cause a false 401/“started” result |
+| 19.3b | Train-mode smoke test writes to a temporary `models_dir` via a generated config, instead of overwriting the production ensemble with its 2-epoch throwaway checkpoint |
+| 19.3c | `data/macro_cache/` added to `.gitignore` (runtime artifact); a pre-existing UTF-16-corrupted line (`.github/workflows/`) in `.gitignore` was repaired |
+
+### 19.4 `MLTrainer.load_latest_model` reconstructs the saved architecture
+
+A fresh `ModelConfig` defaults to `input_features=50` and
+`prediction_horizons=[1, 4, 24]`, but the persisted ensemble was trained on 114
+features with a single 24-candle horizon. `load_latest_model` built the network
+from the caller's defaults, so `load_state_dict` failed with size/missing-key
+errors after a restart (and `MLTrainer.predict` was unusable). The loader now
+reads `metadata.json` first, applies the saved architecture, syncs the trainer
+config, and only then loads the weights. Verified with a live
+`load_latest_model` + `predict` against the on-disk ensemble and a regression
+test (`tests/unit/test_ml_trainer_loading.py`).
+
+Full suite after these changes: **611 passed, 7 skipped**.

@@ -317,7 +317,7 @@ def save_comprehensive_reports(report_data, execution_summary):
 
 def generate_markdown_report(report_data, execution_summary):
     """Generate markdown validation report"""
-    return f"""
+    markdown_report = f"""
 # FinSight AI Testing Framework - Comprehensive Validation Report
 
 **Generated:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}  
@@ -474,10 +474,11 @@ The FinSight AI Testing Framework has been successfully implemented with compreh
 
 The framework is production-ready and provides a solid foundation for continuous quality assurance of the FinSight AI system.
 """
+    return markdown_report
 
 def generate_html_report(report_data, execution_summary):
     """Generate HTML validation report"""
-    return f"""
+    html_report = f"""
 <!DOCTYPE html>
 <html>
 <head>
@@ -546,6 +547,7 @@ def generate_html_report(report_data, execution_summary):
 </body>
 </html>
 """
+    return html_report
 
 def main():
     """Main validation report generation"""

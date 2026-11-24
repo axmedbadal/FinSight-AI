@@ -100,6 +100,8 @@ socketio = SocketIO(app, cors_allowed_origins=["http://localhost:5000", "http://
 
 # Generate or load API token
 API_TOKEN = os.environ.get('FINAPI_TOKEN') or secrets.token_urlsafe(32)
+# Allow tests / multi-instance setups to bind a different port.
+API_PORT = int(os.environ.get('FINAPI_PORT', '5000'))
 logger.info(f"API token: {API_TOKEN[:8]}...")  # Log first 8 chars only
 
 @app.before_request
@@ -2743,8 +2745,8 @@ def start_dashboard_only():
     _get_monitoring_system()           # lazy-init CMS if not already present
     _inject_socketio_callbacks()
     _start_trade_event_listener()
-    logger.info("Dashboard server starting on http://localhost:5000/dashboard")
-    socketio.run(app, host='0.0.0.0', port=5000, debug=False, allow_unsafe_werkzeug=True)
+    logger.info(f"Dashboard server starting on http://localhost:{API_PORT}/dashboard")
+    socketio.run(app, host='0.0.0.0', port=API_PORT, debug=False, allow_unsafe_werkzeug=True)
 
 
 def start_monitoring_system():
@@ -2772,10 +2774,10 @@ def start_monitoring_system():
     except Exception:
         pass
 
-    logger.info("Monitoring API server starting on http://localhost:5000")
-    logger.info("Dashboard available at http://localhost:5000/dashboard")
+    logger.info(f"Monitoring API server starting on http://localhost:{API_PORT}")
+    logger.info(f"Dashboard available at http://localhost:{API_PORT}/dashboard")
 
-    socketio.run(app, host='0.0.0.0', port=5000, debug=False, allow_unsafe_werkzeug=True)
+    socketio.run(app, host='0.0.0.0', port=API_PORT, debug=False, allow_unsafe_werkzeug=True)
 
 if __name__ == '__main__':
     # Standalone usage: start data-collection loop in background thread,

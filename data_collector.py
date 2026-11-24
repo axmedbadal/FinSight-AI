@@ -245,7 +245,11 @@ class DataCollector:
             max_concurrent_requests = max_workers
 
         self.max_concurrent_requests: int = max_concurrent_requests
-        self.rate_limiter: RateLimiter = RateLimiter(20, 60)  # Global safety net: 20 requests per minute
+        # Global safety net. Kept high enough that normal multi-symbol /
+        # multi-timeframe refreshes (7 symbols x 5 TFs = 35 calls) complete
+        # within one cycle; per-source buckets below enforce the real limits
+        # (Binance weight 1200/min, Alpha Vantage 5/min, Yahoo 5/min, ...).
+        self.rate_limiter: RateLimiter = RateLimiter(120, 60)
         # Dedicated Yahoo rate limiter: ~5 req / 60s (more conservative to avoid 429)
         self._yahoo_rate_limiter: RateLimiter = RateLimiter(5, 60)
         # Per-source rate limiters (spec 2.1.B): separate limits per data provider.

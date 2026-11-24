@@ -166,10 +166,11 @@ class SignalGenerator:
         self.data_dir = Path(data_dir)
         self.cache_dir = Path(cache_dir)
         self.logs_dir = Path(logs_dir)
-        # Merge default config with provided config
-        self.config = self._default_config()
-        if config:
-            self.config.update(config)
+        # Merge default config with provided config. Nested blocks must be
+        # deep-merged: a shallow update would let the default risk_filters
+        # (min_confidence=0.2) silently override the operator's configured
+        # gate, which lives at the top level of SystemConfig/config.json.
+        self.config = self._build_config(config)
         
         # Setup directories
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -195,6 +196,34 @@ class SignalGenerator:
         
         self.logger.info("Signal Generator initialized successfully")
     
+    def _build_config(self, config: dict | None) -> dict:
+        """Deep-merge user config over defaults and normalize the risk gate.
+
+        ``SystemConfig``/``config.json`` expose the execution gate as a
+        top-level ``min_confidence``. Mirror it into the nested risk filter so
+        ``_validate_signal`` enforces the configured value instead of the
+        built-in default. An explicit ``risk_filters.min_confidence`` always
+        wins.
+        """
+        merged = self._default_config()
+        if config:
+            self._deep_update(merged, config)
+            if (
+                'min_confidence' in config
+                and 'min_confidence' not in config.get('risk_filters', {})
+            ):
+                merged['risk_filters']['min_confidence'] = float(config['min_confidence'])
+        return merged
+
+    @staticmethod
+    def _deep_update(base: dict, override: dict) -> None:
+        """Recursively merge ``override`` into ``base`` in place."""
+        for key, value in override.items():
+            if isinstance(value, dict) and isinstance(base.get(key), dict):
+                SignalGenerator._deep_update(base[key], value)
+            else:
+                base[key] = value
+
     def _default_config(self) -> dict:
         """Return default configuration."""
         return {
@@ -918,7 +947,7 @@ class SignalGenerator:
         """
         try:
             # Confidence check
-            min_conf = self.config['risk_filters']['min_confidence']
+            min_conf = self.config.get('risk_filters', {}).get('min_confidence', 0.2)
             if signal.confidence < min_conf:
                 return False, f"Confidence {signal.confidence:.3f} below min {min_conf}"
             

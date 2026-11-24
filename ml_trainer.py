@@ -15,7 +15,7 @@ import os
 import pickle
 import warnings
 from collections import defaultdict, deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -509,9 +509,9 @@ class ModelTrainer:
         logger.info(f"Initialized ModelTrainer with device: {self.device}")
         logger.info(f"Model directory: {self.model_dir}")
     
-    def create_model(self) -> PricePredictionModel:
-        """Create a new model instance."""
-        model = PricePredictionModel(self.config)
+    def create_model(self, config: ModelConfig | None = None) -> PricePredictionModel:
+        """Create a new model instance (optionally with an explicit config)."""
+        model = PricePredictionModel(config or self.config)
         return model.to(self.device)
     
     def prepare_data(self, data: pd.DataFrame, 
@@ -1012,31 +1012,55 @@ class ModelTrainer:
         latest_model_info = next(m for m in registry['models'] if m['version'] == latest_version)
         
         version_dir = self.model_dir / f"version_{latest_version}"
-        
+
+        # Load metadata BEFORE building the architecture: a freshly created
+        # ModelTrainer uses config defaults (input_features=50, horizons
+        # [1,4,24]), which do not match checkpoints trained on a different
+        # feature count/horizon set. Use the architecture saved with the
+        # model so load_state_dict does not fail after a restart.
+        metadata_path = version_dir / "metadata.json"
+        metadata: dict[str, Any] = {}
+        if metadata_path.exists():
+            with open(metadata_path, 'r') as f:
+                metadata = json.load(f)
+        saved_config = metadata.get('config') or {}
+
+        model_config = self.config
+        if saved_config:
+            overrides = {
+                name: saved_config[name]
+                for name in (
+                    'model_type', 'input_features', 'sequence_length',
+                    'hidden_dim', 'num_layers', 'dropout', 'output_dim',
+                    'bidirectional', 'attention_dim', 'num_heads',
+                    'prediction_horizons',
+                )
+                if saved_config.get(name) is not None
+            }
+            model_config = replace(self.config, **overrides)
+            # Keep the trainer in sync with what was actually loaded.
+            for name, value in overrides.items():
+                setattr(self.config, name, value)
+
         # Load models
         models = []
         models_dir = version_dir / "models"
-        
+
         for i in range(latest_model_info['total_models']):
             model_path = models_dir / f"model_{i}.pth"
-            model = self.create_model()
+            model = self.create_model(model_config)
             model.load_state_dict(torch.load(model_path, map_location=self.device))
             models.append(model)
-        
+
         # Load scalers
         scalers_path = version_dir / "scalers" / "preprocessor.pkl"
         self.preprocessor.load_scalers(str(scalers_path))
-        
-        # Load metadata
-        metadata_path = version_dir / "metadata.json"
-        with open(metadata_path, 'r') as f:
-            metadata = json.load(f)
-        
+
         # Create ensemble predictor
-        ensemble_predictor = EnsemblePredictor(models, self.config)
-        
+        ensemble_predictor = EnsemblePredictor(models, model_config)
+
         logger.info(f"Loaded model version {latest_version}")
-        
+
         return ensemble_predictor, metadata
     
     def predict(self, data: pd.DataFrame, 

@@ -123,6 +123,9 @@ class SystemConfig:
     model_type: str = "lstm"
     sequence_length: int = 60
     prediction_horizon: int = 24
+    # Training bounds (also used by smoke tests for a fast end-to-end train)
+    num_epochs: int = 100
+    ensemble_size: int = 5
     
     # Trading settings
     initial_capital: float = 100000.0
@@ -280,7 +283,9 @@ class SystemOrchestrator:
                     model_type=self.config.model_type,
                     sequence_length=self.config.sequence_length,
                     prediction_horizons=[self.config.prediction_horizon],  # Convert to list
-                    batch_size=self.config.batch_size
+                    batch_size=self.config.batch_size,
+                    num_epochs=self.config.num_epochs,
+                    ensemble_size=self.config.ensemble_size,
                 )
                 
                 self.ml_trainer = MLTrainer(
@@ -473,7 +478,15 @@ class SystemOrchestrator:
                 self.logger.info(
                     f"Starting periodic data refresh every {self.config.collection_interval}s..."
                 )
+                # In test mode run a single refresh pass instead of looping
+                # forever, so `--mode collect --test` terminates cleanly.
+                max_refreshes = 1 if self.config.test_mode else None
+                refreshes = 0
                 while self.running:
+                    if max_refreshes is not None and refreshes >= max_refreshes:
+                        self.logger.info("Test mode: stopping data collection after limited iterations")
+                        break
+                    refreshes += 1
                     await asyncio.sleep(self.config.collection_interval)
                     for symbol in self.config.symbols:
                         if not self.running:
@@ -1729,6 +1742,20 @@ Examples:
         default=60,
         help='Sequence length for models (default: 60)'
     )
+
+    parser.add_argument(
+        '--epochs',
+        type=int,
+        default=100,
+        help='Maximum training epochs per model (default: 100)'
+    )
+
+    parser.add_argument(
+        '--ensemble-size',
+        type=int,
+        default=5,
+        help='Number of models in the ensemble (default: 5)'
+    )
     
     # System parameters
     parser.add_argument(
@@ -1824,6 +1851,15 @@ Examples:
     config.max_position_size = args.max_position_size
     config.model_type = args.model_type
     config.sequence_length = args.sequence_length
+    config.num_epochs = args.epochs
+    config.ensemble_size = args.ensemble_size
+    if args.test:
+        # Test mode must be quick and bounded. Unless the caller explicitly
+        # chose smaller values, cap training to a single short model.
+        if args.epochs == 100:
+            config.num_epochs = 2
+        if args.ensemble_size == 5:
+            config.ensemble_size = 1
     config.monitoring_interval = args.monitoring_interval
     config.collection_interval = args.collection_interval
     config.max_workers = args.max_workers
