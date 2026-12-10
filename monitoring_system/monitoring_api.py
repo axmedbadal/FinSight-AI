@@ -1690,9 +1690,12 @@ def get_council_state():
     try:
         path = _PROJECT_ROOT / 'data' / 'council_state.json'
         if not path.exists():
+            # No state yet (e.g. a fresh clone): return the same shape as the
+            # populated response so clients can rely on stable field types.
             return jsonify({'success': True, 'data': {
                 'trend': 0, 'mean_reversion': 0, 'volatility': 0,
-                'ml_prediction': 0, 'sentiment': 0, 'macro': 0, 'regime': 0,
+                'ml_prediction': 0, 'sentiment': 0, 'macro': 0,
+                'regime': 'UNKNOWN', 'regime_confidence': 0.0,
                 'agent_signals': [], 'timestamp': datetime.now().isoformat()
             }})
         with open(path) as f:
