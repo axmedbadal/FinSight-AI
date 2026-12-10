@@ -3,7 +3,7 @@
 # Core web framework
 Flask==2.3.3
 Flask-SocketIO==5.3.6
-Flask-CORS==4.0.0
+Flask-CORS==6.0.0
 
 # Real-time communication
 websockets==11.0.3
