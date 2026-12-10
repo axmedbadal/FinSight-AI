@@ -6,13 +6,12 @@ Marked @pytest.mark.fast (pure-HTTP, no subprocess).
 """
 
 import pytest
-import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from monitoring_system.monitoring_api import API_TOKEN, app, DB_PATH
+from monitoring_system.monitoring_api import API_TOKEN, app
 
 
 @pytest.fixture

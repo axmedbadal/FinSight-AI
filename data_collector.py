@@ -34,7 +34,8 @@ from typing import (
 import aiohttp
 import pandas as pd
 
-# Configure logging
+# Configure logging. A fresh clone has no logs/ directory, so create it first.
+Path('logs').mkdir(parents=True, exist_ok=True)
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',

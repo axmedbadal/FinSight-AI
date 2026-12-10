@@ -7,7 +7,6 @@ Runs the subprocess once per class via a class-scoped fixture.
 import pytest
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent

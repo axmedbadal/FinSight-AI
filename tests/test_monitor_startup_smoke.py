@@ -14,7 +14,6 @@ import threading
 import time
 import urllib.request
 import urllib.error
-import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
