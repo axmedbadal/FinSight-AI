@@ -75,6 +75,70 @@ def _bool_param(val):
         return val
     return 1 if val else 0
 
+
+_MONITORING_SCHEMA = (
+    '''CREATE TABLE IF NOT EXISTS metrics (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        value TEXT,
+        timestamp TEXT NOT NULL,
+        metric_type TEXT,
+        severity TEXT DEFAULT 'normal',
+        metadata TEXT)''',
+    '''CREATE TABLE IF NOT EXISTS alerts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        description TEXT,
+        severity TEXT,
+        category TEXT,
+        resolved BOOLEAN DEFAULT FALSE,
+        timestamp DATETIME NOT NULL,
+        metadata TEXT)''',
+    '''CREATE TABLE IF NOT EXISTS signal_performance (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        signal_type TEXT,
+        symbol TEXT,
+        signal_value REAL,
+        confidence REAL,
+        actual_return REAL,
+        timestamp DATETIME NOT NULL,
+        executed BOOLEAN DEFAULT FALSE,
+        metadata TEXT)''',
+    '''CREATE TABLE IF NOT EXISTS system_health (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        component TEXT NOT NULL,
+        status TEXT NOT NULL,
+        timestamp DATETIME NOT NULL,
+        response_time REAL,
+        error_count INTEGER DEFAULT 0,
+        metadata TEXT)''',
+)
+
+
+def _ensure_monitoring_schema():
+    """Create the monitoring tables if the database is empty.
+
+    A fresh clone has no data/monitoring.db, so read-only dashboard endpoints
+    would otherwise fail with "no such table". CREATE IF NOT EXISTS keeps this
+    safe to run on every start and against an existing database.
+    """
+    try:
+        conn = _get_db_connection()
+        try:
+            cursor = conn.cursor()
+            for ddl in _MONITORING_SCHEMA:
+                cursor.execute(_pg_ddl(ddl))
+            conn.commit()
+        finally:
+            conn.close()
+        return True
+    except Exception as exc:  # pragma: no cover - depends on local DB state
+        logger.warning("Could not initialize monitoring schema: %s", exc)
+        return False
+
+
+_ensure_monitoring_schema()
+
 # Allow tests / multi-instance setups to bind a different port.
 API_PORT = int(os.environ.get('FINAPI_PORT', '5000'))
 _ALLOWED_ORIGINS = list(dict.fromkeys([
