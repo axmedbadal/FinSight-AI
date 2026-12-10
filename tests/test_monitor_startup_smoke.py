@@ -46,7 +46,8 @@ def _spawn(args, extra_env=None):
         stderr=subprocess.STDOUT,
         text=True,
         env=env,
-        creationflags=subprocess.CREATE_NO_WINDOW,
+        # CREATE_NO_WINDOW is Windows-only; Linux CI must use no flags.
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
     )
     threading.Thread(target=_drain_output, args=(proc,), daemon=True).start()
     return proc

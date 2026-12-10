@@ -30,7 +30,7 @@ def _run_mode(mode, extra_args=None, timeout=120):
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
-        creationflags=subprocess.CREATE_NO_WINDOW,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
     )
     # communicate() drains the pipes and enforces a real wall-clock timeout.
     # The previous readline() loop could block forever if the child went silent.
