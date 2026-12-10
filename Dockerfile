@@ -24,7 +24,7 @@ RUN mkdir -p data models logs output
 EXPOSE 5000 5050
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000/api/monitoring/components-status')" || exit 1
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000/api/monitoring/components/status')" || exit 1
 
 ENTRYPOINT ["python", "main.py"]
 CMD ["monitor"]

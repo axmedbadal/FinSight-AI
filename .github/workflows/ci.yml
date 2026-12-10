@@ -75,3 +75,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose build
+        env:
+          # compose interpolation requires the variable even for a build
+          DB_PASSWORD: ci-test-password
