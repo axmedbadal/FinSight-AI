@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" role="img" aria-label="Illustration of the FinSight AI dashboard layout">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#070b16"/>
+      <stop offset="1" stop-color="#101a33"/>
+    </linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#111a2f"/>
+      <stop offset="1" stop-color="#0c1324"/>
+    </linearGradient>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#a78bfa"/>
+    </linearGradient>
+    <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="blur"><feGaussianBlur stdDeviation="18"/></filter>
+  </defs>
+
+  <rect width="1200" height="640" rx="18" fill="url(#bg)"/>
+  <ellipse cx="900" cy="80" rx="340" ry="180" fill="#22d3ee" opacity="0.10" filter="url(#blur)"/>
+  <ellipse cx="180" cy="560" rx="300" ry="160" fill="#a78bfa" opacity="0.10" filter="url(#blur)"/>
+
+  <!-- window chrome -->
+  <rect x="24" y="20" width="1152" height="600" rx="14" fill="url(#panel)" stroke="#1e293b"/>
+  <circle cx="52" cy="46" r="5" fill="#f87171"/>
+  <circle cx="70" cy="46" r="5" fill="#fbbf24"/>
+  <circle cx="88" cy="46" r="5" fill="#34d399"/>
+  <rect x="470" y="36" width="260" height="20" rx="10" fill="#0b1222" stroke="#1e293b"/>
+  <text x="600" y="50" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="11" fill="#64748b" text-anchor="middle">localhost:5000/dashboard</text>
+
+  <!-- sidebar -->
+  <rect x="24" y="72" width="190" height="548" fill="#0a1020" stroke="#1e293b"/>
+  <text x="48" y="108" font-family="Segoe UI, Arial, sans-serif" font-size="17" font-weight="700" fill="#f8fafc">FinSight <tspan fill="#67e8f9">AI</tspan></text>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="12.5">
+    <rect x="40" y="132" width="158" height="34" rx="8" fill="#13203a" stroke="#22d3ee" stroke-opacity="0.35"/>
+    <text x="58" y="154" fill="#67e8f9">●  Live</text>
+    <text x="58" y="192" fill="#94a3b8">○  Trading</text>
+    <text x="58" y="228" fill="#94a3b8">○  Agents</text>
+    <text x="58" y="264" fill="#94a3b8">○  Backtest</text>
+    <text x="58" y="300" fill="#94a3b8">○  Intelligence</text>
+    <text x="58" y="336" fill="#94a3b8">○  Validation</text>
+    <text x="58" y="372" fill="#94a3b8">○  Reports</text>
+    <text x="58" y="408" fill="#94a3b8">○  Forensics</text>
+    <text x="58" y="444" fill="#94a3b8">○  Settings</text>
+  </g>
+  <rect x="40" y="560" width="158" height="40" rx="8" fill="#0e1a2f" stroke="#1e293b"/>
+  <circle cx="58" cy="580" r="5" fill="#22c55e"/>
+  <text x="72" y="584" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#94a3b8">System healthy</text>
+
+  <!-- header row -->
+  <text x="238" y="110" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#f8fafc">Live market overview</text>
+  <text x="238" y="132" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#64748b">7 USDT pairs · 5 timeframes · paper trading</text>
+  <rect x="960" y="90" width="90" height="30" rx="15" fill="#0e2a22" stroke="#166534"/>
+  <text x="1005" y="110" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#4ade80" text-anchor="middle">PAPER</text>
+  <rect x="1062" y="90" width="86" height="30" rx="15" fill="#0e1a2f" stroke="#1e293b"/>
+  <text x="1105" y="110" font-family="Segoe UI, Arial, sans-serif" font-size="11.5" fill="#94a3b8" text-anchor="middle">BTCUSDT</text>
+
+  <!-- stat cards -->
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <rect x="238" y="150" width="266" height="86" rx="10" fill="#0d1729" stroke="#1e293b"/>
+    <text x="256" y="176" font-size="11" fill="#64748b">PORTFOLIO (SIMULATED)</text>
+    <text x="256" y="208" font-size="26" font-weight="700" fill="#f8fafc">$128,450</text>
+    <text x="256" y="226" font-size="11" fill="#4ade80">▲ 4.2% this week</text>
+
+    <rect x="520" y="150" width="266" height="86" rx="10" fill="#0d1729" stroke="#1e293b"/>
+    <text x="538" y="176" font-size="11" fill="#64748b">SIGNALS TODAY</text>
+    <text x="538" y="208" font-size="26" font-weight="700" fill="#f8fafc">34</text>
+    <text x="538" y="226" font-size="11" fill="#67e8f9">21 approved · 13 rejected</text>
+
+    <rect x="802" y="150" width="346" height="86" rx="10" fill="#0d1729" stroke="#1e293b"/>
+    <text x="820" y="176" font-size="11" fill="#64748b">COUNCIL CONSENSUS</text>
+    <text x="820" y="206" font-size="24" font-weight="700" fill="#f8fafc">BULLISH</text>
+    <text x="820" y="226" font-size="11" fill="#94a3b8">11 of 15 agents agree · conf. 0.72</text>
+    <rect x="1030" y="192" width="100" height="8" rx="4" fill="#1e293b"/>
+    <rect x="1030" y="192" width="72" height="8" rx="4" fill="url(#line)"/>
+  </g>
+
+  <!-- main chart -->
+  <g>
+    <rect x="238" y="254" width="548" height="270" rx="10" fill="#0d1729" stroke="#1e293b"/>
+    <text x="258" y="282" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" fill="#e2e8f0">BTCUSDT · 1h</text>
+    <g stroke="#1e293b" stroke-width="1">
+      <line x1="258" y1="330" x2="762" y2="330"/>
+      <line x1="258" y1="380" x2="762" y2="380"/>
+      <line x1="258" y1="430" x2="762" y2="430"/>
+      <line x1="258" y1="480" x2="762" y2="480"/>
+    </g>
+    <path d="M258 470 L300 452 L342 462 L384 430 L426 442 L468 408 L510 420 L552 388 L594 398 L636 362 L678 372 L720 342 L762 352 L762 505 L258 505 Z" fill="url(#fill)"/>
+    <path d="M258 470 L300 452 L342 462 L384 430 L426 442 L468 408 L510 420 L552 388 L594 398 L636 362 L678 372 L720 342 L762 352" fill="none" stroke="url(#line)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="720" cy="342" r="4" fill="#67e8f9"/>
+    <g font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#64748b">
+      <text x="258" y="518">00:00</text>
+      <text x="426" y="518">06:00</text>
+      <text x="594" y="518">12:00</text>
+      <text x="730" y="518">18:00</text>
+    </g>
+  </g>
+
+  <!-- radar -->
+  <g>
+    <rect x="802" y="254" width="346" height="270" rx="10" fill="#0d1729" stroke="#1e293b"/>
+    <text x="822" y="282" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" fill="#e2e8f0">Council radar</text>
+    <g transform="translate(975 400)">
+      <polygon points="0,-86 74,-43 74,43 0,86 -74,43 -74,-43" fill="none" stroke="#1e293b"/>
+      <polygon points="0,-57 49,-28 49,28 0,57 -49,28 -49,-28" fill="none" stroke="#1e293b"/>
+      <polygon points="0,-29 25,-14 25,14 0,29 -25,14 -25,-14" fill="none" stroke="#1e293b"/>
+      <polygon points="0,-72 58,-30 44,36 0,60 -52,26 -40,-28" fill="#22d3ee" fill-opacity="0.18" stroke="#22d3ee" stroke-width="2"/>
+      <g fill="#67e8f9">
+        <circle cx="0" cy="-72" r="3"/><circle cx="58" cy="-30" r="3"/><circle cx="44" cy="36" r="3"/>
+        <circle cx="0" cy="60" r="3"/><circle cx="-52" cy="26" r="3"/><circle cx="-40" cy="-28" r="3"/>
+      </g>
+    </g>
+    <g font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#64748b" text-anchor="middle">
+      <text x="975" y="306">Trend</text>
+      <text x="1068" y="358">Mean rev.</text>
+      <text x="1068" y="446">Volatility</text>
+      <text x="975" y="498">ML</text>
+      <text x="882" y="446">Sentiment</text>
+      <text x="882" y="358">Macro</text>
+    </g>
+  </g>
+
+  <!-- agent feed -->
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <rect x="238" y="540" width="910" height="62" rx="10" fill="#0d1729" stroke="#1e293b"/>
+    <text x="258" y="565" font-size="12" font-weight="600" fill="#e2e8f0">Latest signals</text>
+    <g font-size="11">
+      <rect x="258" y="574" width="212" height="18" rx="9" fill="#0e2a22"/>
+      <text x="270" y="587" fill="#4ade80">MomentumAgent · LONG · 0.81</text>
+      <rect x="482" y="574" width="212" height="18" rx="9" fill="#2a1f0e"/>
+      <text x="494" y="587" fill="#fbbf24">PatternRecog · HOLD · 0.54</text>
+      <rect x="706" y="574" width="212" height="18" rx="9" fill="#2a0e14"/>
+      <text x="718" y="587" fill="#f87171">VolBreakout · EXIT · 0.63</text>
+      <rect x="930" y="574" width="200" height="18" rx="9" fill="#0e1a2f"/>
+      <text x="942" y="587" fill="#94a3b8">Meta-labeler · pass</text>
+    </g>
+  </g>
+
+  <text x="1188" y="612" font-family="Segoe UI, Arial, sans-serif" font-size="10" fill="#475569" text-anchor="end">Illustrative layout — run locally for the live dashboard</text>
+</svg>

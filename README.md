@@ -1,42 +1,77 @@
 <div align="center">
 
-<img src="docs/banner.svg" alt="FinSight AI" width="100%">
+<img src="docs/banner.svg" alt="FinSight AI — a council of 15 expert agents for crypto trading research" width="100%">
 
-**A crypto trading research platform run by a council of 15 expert agents.**
+<br>
 
-Built in Python · ML ensemble · paper trading · TimescaleDB · real-time dashboard
+**An open-source quantitative research platform where a council of 15 expert agents debates every crypto signal.**
 
-[![CI](https://github.com/axmedbadal/FinSight-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/axmedbadal/FinSight-AI/actions/workflows/ci.yml)
-[![MIT License](https://img.shields.io/badge/license-MIT-22d3ee.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg)](https://www.python.org/downloads/)
-[![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-d7ff64.svg)](https://docs.astral.sh/ruff/)
-[![Docker ready](https://img.shields.io/badge/docker-ready-2496ed.svg)](docker-compose.yml)
-[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+Built in Python · ML ensemble · signal integrity gate · paper trading · TimescaleDB · live dashboard
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Operating modes](#operating-modes) · [Dashboard](#dashboard) · [Configuration](#configuration) · [Testing](#testing) · [Contributing](#contributing)
+<br>
+
+[![CI](https://github.com/axmedbadal/FinSight-AI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/axmedbadal/FinSight-AI/actions/workflows/ci.yml)
+[![MIT License](https://img.shields.io/badge/license-MIT-22d3ee.svg?style=flat-square)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab.svg?style=flat-square&logo=python&logoColor=white)](https://www.python.org/downloads/)
+[![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-d7ff64.svg?style=flat-square)](https://docs.astral.sh/ruff/)
+[![Docker ready](https://img.shields.io/badge/docker-ready-2496ed.svg?style=flat-square&logo=docker&logoColor=white)](docker-compose.yml)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](CONTRIBUTING.md)
+
+[![Stars](https://img.shields.io/github/stars/axmedbadal/FinSight-AI?style=for-the-badge&logo=github&color=22d3ee)](https://github.com/axmedbadal/FinSight-AI/stargazers)
+[![Forks](https://img.shields.io/github/forks/axmedbadal/FinSight-AI?style=for-the-badge&logo=github&color=818cf8)](https://github.com/axmedbadal/FinSight-AI/forks)
+[![Issues](https://img.shields.io/github/issues/axmedbadal/FinSight-AI?style=for-the-badge&logo=github&color=f59e0b)](https://github.com/axmedbadal/FinSight-AI/issues)
+[![Last commit](https://img.shields.io/github/last-commit/axmedbadal/FinSight-AI?style=for-the-badge&logo=git&color=10b981)](https://github.com/axmedbadal/FinSight-AI/commits/main)
+
+[Quick start](#-quick-start) · [How it works](#-how-it-works) · [Operating modes](#-operating-modes) · [Dashboard](#-dashboard) · [Configuration](#-configuration) · [Testing](#-testing) · [Contributing](#-contributing)
 
 </div>
 
-## What is FinSight AI?
+---
 
-FinSight AI is an open-source quantitative research platform for crypto markets. It collects market data and news, turns them into 70+ technical and sentiment features, and lets a **Council of Experts** — 15 specialised agents in four committees — vote on every signal.
+## ✨ Why FinSight AI?
 
-Weak ideas are stopped by a mandatory **signal integrity gate** (meta-labeling, regime permissions and calibrated confidence), positions are sized and capped by the **risk manager** (VaR/CVaR limits, Kelly sizing, circuit breakers), and a **paper-trading engine** executes them so strategies can be measured without risking capital. Every result is persisted to TimescaleDB or SQLite and streamed to a web dashboard.
+Most trading bots are a single model and a hard-coded rule. FinSight AI is built like a small research desk: specialised agents form opinions independently, disagree, and only act when a weighted consensus survives a mandatory integrity gate.
 
-## Features
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <h3>🧠 Council of Experts</h3>
+      <p>15 agents across Technical, Execution, ML and Sentiment committees vote through weighted hierarchical consensus.</p>
+    </td>
+    <td align="center" width="33%">
+      <h3>🛡️ Signal Integrity Gate</h3>
+      <p>Every signal must pass meta-labeling, regime permissions and calibrated confidence before execution.</p>
+    </td>
+    <td align="center" width="33%">
+      <h3>📊 Explainable by default</h3>
+      <p>SHAP attributions, agent-level signals, rejection reasons and audit trails for every decision.</p>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <h3>⚖️ Risk-first sizing</h3>
+      <p>VaR/CVaR exposure limits, Kelly criterion sizing, ATR-scaled exits, trailing stops and circuit breakers.</p>
+    </td>
+    <td align="center" width="33%">
+      <h3>📈 Paper trading</h3>
+      <p>Simulated fills with fees and slippage — measure a strategy end to end without an exchange account.</p>
+    </td>
+    <td align="center" width="33%">
+      <h3>🔁 Adaptive retraining</h3>
+      <p>Performance-decay monitoring triggers retraining and automatically disables underperforming agents.</p>
+    </td>
+  </tr>
+</table>
 
-- **Council of Experts** — 15 agents across Technical, Execution, ML and Sentiment committees, combined through weighted hierarchical consensus with per-regime weight boosts.
-- **ML ensemble** — LSTM, GRU, BiLSTM and attention models stacked with XGBoost and TabNet, plus conformal calibration of the final confidence.
-- **Signal integrity gate** — every signal must pass meta-labeler confidence and regime-permission checks before it can reach execution.
-- **Explainable signals** — SHAP attributions alongside each prediction.
-- **Risk management** — VaR/CVaR exposure limits, Kelly criterion sizing, ATR-scaled exits, trailing stops and circuit breakers.
-- **Paper trading** — simulated fills with fees and slippage, so a strategy can be measured end to end without an exchange account.
-- **Adaptive retraining** — performance-decay monitoring triggers retraining, and underperforming agents are auto-disabled.
-- **Sentiment and macro overlay** — multi-provider crypto sentiment with failover, fear and greed index, macro sentiment weighting.
-- **Backtesting** — multi-strategy backtests with transaction costs, adaptive slippage caps and equity curves.
-- **Production plumbing** — TimescaleDB hypertables with a SQLite fallback, Docker and docker-compose, lint/compile/test/smoke CI.
+### At a glance
 
-## How it works
+| 👥 Agents | 🧪 Tests | 🧩 Features | 🕹️ Modes | 🗄️ Storage | 💸 Real orders |
+|:---:|:---:|:---:|:---:|:---:|:---:|
+| **15** in 4 committees | **600+** automated | **70+** technical & sentiment | **6** CLI modes | TimescaleDB / SQLite | **Never** |
+
+---
+
+## 🔭 How it works
 
 ```mermaid
 flowchart LR
@@ -49,44 +84,75 @@ flowchart LR
     G --> H[("TimescaleDB<br/>or SQLite")]
     H --> I["Flask API<br/>Socket.IO"]
     I --> J["Dashboard<br/>live, trading, agents"]
+    E -. rejected .-> K["Forensics<br/>rejection reasons"]
 ```
 
-| Committee | Weight | Agents |
-|---|---|---|
-| Technical | 1.0 | `MomentumAgent` · `MeanReversionAgent` · `VolBreakoutAgent` · `ScalperAgent` · `PatternRecogAgent` · `SeasonalityAgent` |
-| Execution | 0.8 | `SmartRouterAgent` · `MarketMakerAgent` · `TWAPAgent` · `VWAPAgent` |
-| ML | 0.9 | `PairsTradingAgent` · `DLAnalysisAgent` · `DRLAgent` · `AdaptiveGAAgent` |
-| Sentiment | 0.6 | `SentimentAgent` |
+<br>
 
-## Quick start
+<table>
+  <tr>
+    <th align="left">Committee</th>
+    <th align="center">Weight</th>
+    <th align="left">Agents</th>
+  </tr>
+  <tr>
+    <td><b>Technical</b></td>
+    <td align="center">1.0</td>
+    <td><code>MomentumAgent</code> · <code>MeanReversionAgent</code> · <code>VolBreakoutAgent</code> · <code>ScalperAgent</code> · <code>PatternRecogAgent</code> · <code>SeasonalityAgent</code></td>
+  </tr>
+  <tr>
+    <td><b>Execution</b></td>
+    <td align="center">0.8</td>
+    <td><code>SmartRouterAgent</code> · <code>MarketMakerAgent</code> · <code>TWAPAgent</code> · <code>VWAPAgent</code></td>
+  </tr>
+  <tr>
+    <td><b>ML</b></td>
+    <td align="center">0.9</td>
+    <td><code>PairsTradingAgent</code> · <code>DLAnalysisAgent</code> · <code>DRLAgent</code> · <code>AdaptiveGAAgent</code></td>
+  </tr>
+  <tr>
+    <td><b>Sentiment</b></td>
+    <td align="center">0.6</td>
+    <td><code>SentimentAgent</code></td>
+  </tr>
+</table>
 
-### 1. Install
+> Under the hood: LSTM, GRU, BiLSTM and attention models stacked with XGBoost and TabNet, conformal calibration of the final confidence, and multi-provider sentiment with failover.
+
+---
+
+## 🚀 Quick start
+
+### 1 · Install
 
 ```bash
 git clone https://github.com/axmedbadal/FinSight-AI.git
 cd FinSight-AI
+
 python -m venv .venv
-# Windows: .venv\Scripts\activate      macOS / Linux: source .venv/bin/activate
+# Windows:        .venv\Scripts\activate
+# macOS / Linux:  source .venv/bin/activate
+
 pip install -r requirements.txt -r requirements-dev.txt
 ```
 
-### 2. Configure
+### 2 · Configure
 
 `config.json` is the single source of truth: 7 USDT pairs, five timeframes (`5m`–`1d`), risk limits, agent weights and per-pair strategy boosts.
 
-Storage defaults to SQLite (`data/monitoring.db`). To use TimescaleDB or PostgreSQL instead, put the connection string in a `.env` file — it is git-ignored, and never commit credentials:
+Storage defaults to SQLite (`data/monitoring.db`). To use TimescaleDB or PostgreSQL, put the connection string in a `.env` file — it is git-ignored, so never commit credentials:
 
 ```bash
 DATABASE_URL=postgresql://postgres:your_password@localhost:5432/finsight
 ```
 
-With Docker, TimescaleDB and the app come up together:
+Or bring up TimescaleDB and the app together with Docker:
 
 ```bash
 DB_PASSWORD=your_password docker compose up -d --build
 ```
 
-### 3. Run
+### 3 · Run
 
 ```bash
 # monitor the configured universe
@@ -96,36 +162,50 @@ python main.py --mode monitor
 python main.py monitor --symbols SOLUSDT,XRPUSDT,SUIUSDT,DOTUSDT,ADAUSDT,XLMUSDT
 ```
 
-### 4. Open the dashboard
+### 4 · Open the dashboard
 
 ```bash
 python monitoring_system/monitoring_api.py
-# http://localhost:5000/dashboard    (landing page at http://localhost:5000/)
+# dashboard:  http://localhost:5000/dashboard
+# landing:    http://localhost:5000/
 ```
 
-## Operating modes
+---
+
+## 🕹️ Operating modes
 
 | Mode | Command | Purpose |
-|---|---|---|
-| `collect` | `python main.py collect` | Fetch market data for the configured universe |
-| `analyze` | `python main.py analyze` | Single-symbol analysis and signal generation |
-| `monitor` | `python main.py monitor` | Real-time signal and paper-trade loop |
-| `trade` | `python main.py trade --test --dry-run` | Trade mode (test / dry-run) |
-| `backtest` | `python main.py backtest` | Strategy backtests over historical data |
-| `train` | `python main.py train --model-type lstm` | Train ML models (`lstm`, `gru`, `bilstm`, `attention`) |
+|:--|:--|:--|
+| **collect** | `python main.py collect` | Fetch market data for the configured universe |
+| **analyze** | `python main.py analyze` | Single-symbol analysis and signal generation |
+| **monitor** | `python main.py monitor` | Real-time signal and paper-trade loop |
+| **trade** | `python main.py trade --test --dry-run` | Trade mode (test / dry-run only) |
+| **backtest** | `python main.py backtest` | Strategy backtests over historical data |
+| **train** | `python main.py train --model-type lstm` | Train ML models (`lstm`, `gru`, `bilstm`, `attention`) |
 
-## Dashboard
+---
+
+## 🖥️ Dashboard
+
+<div align="center">
+  <img src="docs/dashboard-preview.svg" alt="Illustration of the FinSight AI dashboard layout" width="100%">
+  <sub>Illustrative layout — run the app locally for the live dashboard.</sub>
+</div>
+
+<br>
 
 A single-page Flask app with live updates over Socket.IO. Views: **Live**, **Trading**, **Forensics**, **Backtest**, **Intelligence**, **Agents**, **Validation**, **Reports** and **Settings**.
 
-The dashboard, charts and fonts are served locally from `monitoring_system/static/`, so no CDN access is needed. The API listens on port `5000`.
+The dashboard, charts and fonts are served locally from `monitoring_system/static/`, so no CDN access is needed.
 
-## Configuration
+---
 
-`config.json` holds the application settings. A few values can be overridden by environment variables:
+## ⚙️ Configuration
+
+A few values can be overridden by environment variables:
 
 | Variable | Purpose | Default |
-|---|---|---|
+|:--|:--|:--|
 | `DATABASE_URL` | PostgreSQL / TimescaleDB connection string | empty — SQLite is used |
 | `DB_BACKEND` | `sqlite` or `timescaledb` | value from `config.json` |
 | `FINSIGHT_SECRET_KEY` | Flask session-signing key | random per process start |
@@ -134,7 +214,18 @@ The dashboard, charts and fonts are served locally from `monitoring_system/stati
 
 `DATABASE_URL` and `DB_BACKEND` can also be placed in a `.env` file — see [`.env.example`](.env.example). Real environment variables always take precedence.
 
-## Testing
+<details>
+<summary><b>Never commit secrets</b></summary>
+
+<br>
+
+`.env` is git-ignored and has never been tracked. If you deploy the dashboard on a network, set `FINAPI_TOKEN` and `FINSIGHT_SECRET_KEY`, and put it behind a TLS reverse proxy. See [SECURITY.md](SECURITY.md).
+
+</details>
+
+---
+
+## 🧪 Testing
 
 ```bash
 make test          # full suite (same exclusions as CI)
@@ -143,14 +234,15 @@ make test-smoke    # dashboard API + startup smoke tests
 ruff check .       # lint
 ```
 
-The full suite excludes `tests/test_*_smoke.py`, which spawn complete CLI
-subprocesses and use live data feeds; run them separately with `make test-smoke`.
+The full suite excludes `tests/test_*_smoke.py`, which spawn complete CLI subprocesses and use live data feeds; run them separately with `make test-smoke`.
 
-CI (`.github/workflows/ci.yml`) runs lint, a compile check, the test suite against a TimescaleDB service container, the API smoke tests and a Docker build on every push and pull request.
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, a compile check, the test suite against a TimescaleDB service container, the API smoke tests and a Docker build on every push and pull request.
 
-## Project layout
+---
 
-```
+## 🗂️ Project layout
+
+```text
 FinSight-AI/
 ├── main.py                       # CLI entry point
 ├── config.json                   # settings: universe, timeframes, risk, agents
@@ -167,28 +259,52 @@ FinSight-AI/
 ├── monitoring_system/            # Flask API, Socket.IO and dashboard
 ├── finsight_ai/                  # agent package and shared core
 ├── tests/                        # pytest suite
-└── docs/banner.svg               # README artwork
+└── docs/                         # banner and artwork
 ```
 
-## Documentation
+---
 
-- [`FINSIGHT_AI_LIVING_DOC.md`](FINSIGHT_AI_LIVING_DOC.md) — architecture and module overview
-- [`SYSTEM_REPORT.md`](SYSTEM_REPORT.md) — system status report
-- [`AUDIT_HANDOFF.md`](AUDIT_HANDOFF.md) — audit log of fixes and remaining backlog
-- [`SECURITY.md`](SECURITY.md) — how to report vulnerabilities privately
-- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — community standards
-- [`FinSight_AI_Complete_User_Guide.pdf`](FinSight_AI_Complete_User_Guide.pdf) and [`FinSight_AI_Quick_Reference.pdf`](FinSight_AI_Quick_Reference.pdf) — user guides
-- [`finsight_ai/README.md`](finsight_ai/README.md) — agent package notes
-- [`tests/README.md`](tests/README.md) — test suite layout
+## 📚 Documentation
 
-## Contributing
+| Document | What it covers |
+|:--|:--|
+| [`FINSIGHT_AI_LIVING_DOC.md`](FINSIGHT_AI_LIVING_DOC.md) | Architecture and module overview |
+| [`SYSTEM_REPORT.md`](SYSTEM_REPORT.md) | System status report |
+| [`AUDIT_HANDOFF.md`](AUDIT_HANDOFF.md) | Audit log of fixes and remaining backlog |
+| [`SECURITY.md`](SECURITY.md) | Reporting vulnerabilities privately |
+| [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Community standards |
+| [`FinSight_AI_Complete_User_Guide.pdf`](FinSight_AI_Complete_User_Guide.pdf) | End-to-end user guide |
+| [`FinSight_AI_Quick_Reference.pdf`](FinSight_AI_Quick_Reference.pdf) | Command and configuration cheat sheet |
 
-Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and the checks to run before opening a PR. By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md); please report security problems privately as described in [SECURITY.md](SECURITY.md).
+---
 
-## License
+## 🤝 Contributing
+
+Contributions of every size are welcome.
+
+- 🐛 **Found a bug?** Open a [bug report](https://github.com/axmedbadal/FinSight-AI/issues/new?template=bug_report.yml).
+- 💡 **Have an idea?** Open a [feature request](https://github.com/axmedbadal/FinSight-AI/issues/new?template=feature_request.yml).
+- 🔧 **Sending code?** Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup and the checks to run before a pull request.
+- 🔒 **Security issue?** Please report it privately as described in [SECURITY.md](SECURITY.md) — not as a public issue.
+
+By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+---
+
+## 📄 License
 
 Released under the [MIT License](LICENSE).
 
-## Disclaimer
+## ⚠️ Disclaimer
 
-FinSight AI is a research and educational project. It does not place real orders: signals are executed by a paper-trading engine with simulated fills. Nothing in this repository is financial advice, and past simulated performance does not indicate future results.
+FinSight AI is a research and educational project. It does **not** place real orders: signals are executed by a paper-trading engine with simulated fills. Nothing in this repository is financial advice, and past simulated performance does not indicate future results.
+
+<div align="center">
+
+<br>
+
+**If FinSight AI is useful to you, consider giving it a ⭐ — it helps others find the project.**
+
+<sub>Built with Python, Flask, Socket.IO, TimescaleDB and a healthy amount of scepticism about single-model trading bots.</sub>
+
+</div>

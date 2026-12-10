@@ -1,34 +1,60 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="FinSight AI">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="FinSight AI — a council of 15 expert agents for crypto trading research">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="0" stop-color="#070b16"/>
+      <stop offset="0.55" stop-color="#0d1428"/>
       <stop offset="1" stop-color="#161f3d"/>
     </linearGradient>
     <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="0.55" stop-color="#818cf8"/>
       <stop offset="1" stop-color="#a78bfa"/>
+      <animate attributeName="x1" values="0;0.25;0" dur="9s" repeatCount="indefinite"/>
+      <animate attributeName="x2" values="1;1.25;1" dur="9s" repeatCount="indefinite"/>
     </linearGradient>
     <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.25"/>
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.28"/>
       <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
     </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
     <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.05"/>
+      <path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.045"/>
     </pattern>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
   </defs>
 
   <rect width="1200" height="360" fill="url(#bg)"/>
+  <ellipse cx="600" cy="150" rx="520" ry="190" fill="url(#glow)" opacity="0.55"/>
   <rect width="1200" height="360" fill="url(#grid)"/>
 
   <!-- price line motif -->
   <path d="M0 318 L110 304 L220 312 L330 290 L440 298 L550 278 L660 286 L770 268 L880 276 L990 258 L1100 264 L1200 246 L1200 360 L0 360 Z" fill="url(#area)"/>
   <path d="M0 318 L110 304 L220 312 L330 290 L440 298 L550 278 L660 286 L770 268 L880 276 L990 258 L1100 264 L1200 246" fill="none" stroke="url(#accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M0 318 L110 304 L220 312 L330 290 L440 298 L550 278 L660 286 L770 268 L880 276 L990 258 L1100 264 L1200 246" fill="none" stroke="#e0f2fe" stroke-width="2" stroke-linecap="round" stroke-dasharray="90 1110" opacity="0.9">
+    <animate attributeName="stroke-dashoffset" values="1200;-1200" dur="7s" repeatCount="indefinite"/>
+  </path>
 
   <g font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" text-anchor="middle">
-    <rect x="350" y="46" width="500" height="36" rx="18" fill="none" stroke="url(#accent)" stroke-width="1.5"/>
-    <text x="600" y="70" font-size="14" letter-spacing="3" fill="#22d3ee">OPEN SOURCE  ·  PAPER TRADING RESEARCH</text>
-    <text x="600" y="160" font-size="80" font-weight="700" fill="#f8fafc">FinSight AI</text>
-    <text x="600" y="206" font-size="28" fill="#cbd5e1">A council of 15 expert agents for crypto trading research</text>
-    <text x="600" y="242" font-size="19" fill="#94a3b8">Python  ·  ML ensemble  ·  signal integrity gate  ·  Kelly sizing  ·  TimescaleDB  ·  live dashboard</text>
+    <rect x="350" y="46" width="500" height="36" rx="18" fill="#0b1224" fill-opacity="0.6" stroke="url(#accent)" stroke-width="1.5"/>
+    <text x="600" y="70" font-size="14" letter-spacing="3" fill="#67e8f9">OPEN SOURCE  ·  PAPER-TRADING RESEARCH</text>
+    <text x="600" y="164" font-size="84" font-weight="700" fill="#f8fafc">FinSight <tspan fill="#67e8f9">AI</tspan></text>
+    <text x="600" y="210" font-size="28" fill="#cbd5e1">A council of 15 expert agents for crypto trading research</text>
+    <text x="600" y="246" font-size="19" fill="#94a3b8">Python  ·  ML ensemble  ·  signal integrity gate  ·  Kelly sizing  ·  TimescaleDB  ·  live dashboard</text>
+  </g>
+
+  <!-- status dots -->
+  <g>
+    <circle cx="540" cy="286" r="4" fill="#22c55e">
+      <animate attributeName="opacity" values="1;0.25;1" dur="2.2s" repeatCount="indefinite"/>
+    </circle>
+    <text x="600" y="291" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="13" fill="#64748b" text-anchor="middle">paper trading only — no real orders</text>
+    <circle cx="660" cy="286" r="4" fill="#22c55e">
+      <animate attributeName="opacity" values="0.25;1;0.25" dur="2.2s" repeatCount="indefinite"/>
+    </circle>
   </g>
 </svg>
