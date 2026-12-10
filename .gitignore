@@ -47,6 +47,7 @@ htmlcov/
 .continue/
 .memory/
 .agent/
+.ccode/
 htmlcov/
 pytest_output.txt
 mypy_output*.txt
@@ -113,30 +114,28 @@ active_env/
 *.swp
 *.swo
 
-# Local databases and diagnostic files
+# Runtime data, generated outputs and diagnostics (not source)
 *.db
 *.db-journal
+*.bak
+data/
 logs/
-data/processed/
-data/raw/
-data/training_data_*
-data/council_state.json
-data/data_tracker.db
-data_backups/
 output/
+backup/
+test_data/
+state_data/
+models/
+data_backups/
 __check_dash.py
 __debug_row*.py
 test_endpoints.py
-tests/test_*_smoke.py
-tests/test_monitoring_api_endpoints.py
 *.pth
 *.pkl
-models/checkpoints/
-models/version_1/
 FINSIGHT_AI_HANDOFF.md
 LAUNCH_CHECKLIST.md
 monitoring_system/data/monitoring.db.legacy
 signal_pipeline_results.json
+startup_log.txt
 # Jupyter Notebook
 *.ipynb
 
@@ -162,7 +161,6 @@ test_data/
 tests/test_results/
 tests/brain/
 brain/
-./github/workflows/
 
 
 # SQLite WAL and shared memory files

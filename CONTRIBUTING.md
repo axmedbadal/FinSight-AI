@@ -35,6 +35,10 @@ make test-smoke                                # dashboard API + startup smoke t
 
 CI runs the same lint, compile, test, API smoke and Docker build jobs on every pull request.
 
+## Code of conduct
+
+By participating you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Please be respectful and assume good faith.
+
 ## Security issues
 
-Please do not open a public issue for a security problem. Use GitHub's private vulnerability reporting instead (the repository's **Security** tab, **Report a vulnerability**) so the fix can land before the details are public.
+Please do not open a public issue for a security problem. Use GitHub's private vulnerability reporting instead (the repository's **Security** tab, **Report a vulnerability**) so the fix can land before the details are public. See [SECURITY.md](SECURITY.md) for scope and what to include.

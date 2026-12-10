@@ -175,13 +175,15 @@ FinSight-AI/
 - [`FINSIGHT_AI_LIVING_DOC.md`](FINSIGHT_AI_LIVING_DOC.md) — architecture and module overview
 - [`SYSTEM_REPORT.md`](SYSTEM_REPORT.md) — system status report
 - [`AUDIT_HANDOFF.md`](AUDIT_HANDOFF.md) — audit log of fixes and remaining backlog
+- [`SECURITY.md`](SECURITY.md) — how to report vulnerabilities privately
+- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — community standards
 - [`FinSight_AI_Complete_User_Guide.pdf`](FinSight_AI_Complete_User_Guide.pdf) and [`FinSight_AI_Quick_Reference.pdf`](FinSight_AI_Quick_Reference.pdf) — user guides
 - [`finsight_ai/README.md`](finsight_ai/README.md) — agent package notes
 - [`tests/README.md`](tests/README.md) — test suite layout
 
 ## Contributing
 
-Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, the checks to run before opening a PR, and how to report security problems privately.
+Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and the checks to run before opening a PR. By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md); please report security problems privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
