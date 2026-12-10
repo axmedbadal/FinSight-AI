@@ -837,4 +837,8 @@ def get_backend_name() -> str:
     """Return the effective backend name (reflecting fallbacks)."""
     if _pg_fellback:
         return "sqlite"
+    # A timescaledb backend without a connection URL cannot be used; the
+    # sync helper falls back to SQLite, so report what is actually in use.
+    if _DB_BACKEND == "timescaledb" and not _DATABASE_URL:
+        return "sqlite"
     return _DB_BACKEND

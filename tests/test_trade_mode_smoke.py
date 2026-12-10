@@ -38,7 +38,7 @@ class TestTradeModeSmoke:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-            creationflags=subprocess.CREATE_NO_WINDOW,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
         timed_out = False
         try:
