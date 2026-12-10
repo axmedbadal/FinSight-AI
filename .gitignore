@@ -139,6 +139,12 @@ startup_log.txt
 # Jupyter Notebook
 *.ipynb
 
+# Maintainer-local notes and helpers
+do_commit.py
+todo.txt
+forensic.md
+forensic_audit_report_v2.md
+
 # Sensitive configuration / Secrets
 .env
 secret_key.txt
