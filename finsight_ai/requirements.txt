@@ -14,7 +14,7 @@ pycoingecko==3.1.0
 
 # Machine learning
 tensorflow==2.13.0
-torch==2.0.1
+torch==2.13.0
 xgboost==1.7.6
 lightgbm==4.0.0
 
