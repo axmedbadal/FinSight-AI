@@ -61,6 +61,11 @@ websockets>=11.0.0,<12.0.0
 # Database (v5.1 Section 4: TimescaleDB migration)
 asyncpg>=0.29.0
 
+# Dashboard / monitoring API (Flask)
+Flask>=2.3,<3.1
+Flask-SocketIO>=5.3,<6
+Flask-CORS>=4.0,<5
+
 # Sentiment Providers (v5.1 Section 4: premium crypto-native providers)
 #gql[aiohttp]>=3.4.0  # GraphQL client for Santiment API
 tenacity>=8.2.0  # Retry/backoff for provider failover
