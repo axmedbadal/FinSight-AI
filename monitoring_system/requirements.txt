@@ -7,7 +7,7 @@ Flask-CORS==4.0.0
 
 # Real-time communication
 websockets==11.0.3
-python-socketio==5.8.0
+python-socketio==5.16.2
 
 # Database
 sqlite3  # Built into Python
