@@ -940,7 +940,17 @@ class ModelTrainer:
         
         # Update model registry
         self.update_model_registry(metadata)
-        
+
+        # Save a fitted calibrator alongside the ensemble version (and at the
+        # canonical data/models/calibration.pkl path when training into prod).
+        try:
+            cal_path = version_dir / "calibration.pkl"
+            cal = ModelCalibrator.fit_from_feature_files(output_path=cal_path)
+            if self.model_dir.resolve() == Path("models").resolve():
+                cal.save(str(Path("data") / "models" / "calibration.pkl"))
+        except Exception as e:
+            logger.warning(f"Calibrator update skipped: {e}")
+
         logger.info(f"Ensemble saved to {version_dir}")
         
     def update_model_registry(self, metadata: dict[str, Any]):
@@ -1383,6 +1393,69 @@ class ModelCalibrator:
             pickle.dump(self, f)
         logger.info(f"ModelCalibrator saved to {filepath}")
         
+    @classmethod
+    def fit_from_feature_files(
+        cls,
+        features_dir: str | Path = "data/processed/features",
+        output_path: str | Path = "data/models/calibration.pkl",
+    ) -> 'ModelCalibrator':
+        """Fit a calibrator from latest per-symbol feature CSVs and save it."""
+        import glob as _glob
+
+        scores: list[float] = []
+        targets: list[int] = []
+        pattern = str(Path(features_dir) / "features_*USDT_*.csv")
+        files = sorted(_glob.glob(pattern))
+        # Use latest file per symbol so samples aren't duplicated across dates.
+        latest_by_symbol: dict[str, str] = {}
+        for fpath in files:
+            parts = Path(fpath).stem.split('_')
+            if len(parts) >= 2:
+                latest_by_symbol[parts[1]] = fpath
+
+        for fpath in latest_by_symbol.values():
+            try:
+                df = pd.read_csv(fpath)
+                if 'close' not in df.columns or len(df) < 10:
+                    continue
+                close = pd.to_numeric(df['close'], errors='coerce')
+                next_up = (close.shift(-1) > close).astype(float)
+                rsi = (
+                    pd.to_numeric(df['rsi'], errors='coerce')
+                    if 'rsi' in df.columns
+                    else pd.Series(np.nan, index=df.index)
+                )
+                ma_cols = [c for c in ('ma_20', 'ma_50', 'sma_20', 'sma_50') if c in df.columns]
+                for idx in range(1, len(df) - 1):
+                    if pd.isna(next_up.iloc[idx]):
+                        continue
+                    score_sum = 0.0
+                    feat_cnt = 0
+                    rsi_val = rsi.iloc[idx]
+                    if pd.notna(rsi_val):
+                        score_sum += (50.0 - float(rsi_val)) / 50.0
+                        feat_cnt += 1
+                    for mc in ma_cols[:2]:
+                        cur_v = pd.to_numeric(df[mc].iloc[idx], errors='coerce')
+                        prev_v = pd.to_numeric(df[mc].iloc[idx - 1], errors='coerce')
+                        if pd.notna(cur_v) and pd.notna(prev_v) and abs(float(prev_v)) > 1e-6:
+                            trend = (float(cur_v) - float(prev_v)) / float(prev_v)
+                            score_sum += float(np.tanh(trend * 20.0))
+                            feat_cnt += 1
+                    if feat_cnt > 0:
+                        scores.append(float(np.clip(score_sum / feat_cnt, -1.0, 1.0)))
+                        targets.append(int(next_up.iloc[idx]))
+            except Exception as e:
+                logger.warning(f"Skipping calibration file {fpath}: {e}")
+
+        calibrator = cls()
+        if len(scores) >= 20:
+            calibrator.fit(np.array(scores), np.array(targets))
+        else:
+            logger.warning("Insufficient historical rows for calibration; saving default calibrator")
+        calibrator.save(str(output_path))
+        return calibrator
+
     @classmethod
     def load(cls, filepath: str) -> 'ModelCalibrator':
         """Load the calibrator model from disk."""

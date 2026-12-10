@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 class FeedHealthManager:
     """Centralized feed health tracking."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._feeds: dict[str, dict[str, Any]] = {
             "binance_ws": {"status": "DEGRADED", "last_message": None, "latency_ms": 0},
             "liquidation_stream": {"status": "DEGRADED", "last_message": None, "latency_ms": 0},
@@ -26,7 +26,7 @@ class FeedHealthManager:
             "macro_fred": {"status": "DEGRADED", "last_message": None, "latency_ms": 0},
         }
 
-    def update_feed(self, name: str, status: str, last_message: str | None = None, latency_ms: int = 0):
+    def update_feed(self, name: str, status: str, last_message: str | None = None, latency_ms: int = 0) -> None:
         """Update a feed's status."""
         if name in self._feeds:
             self._feeds[name] = {

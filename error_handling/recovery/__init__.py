@@ -4,14 +4,12 @@ Provides automated recovery for agent-based systems.
 """
 
 import logging
-import random
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Type, Union
+from typing import Any
 
-from .. import get_global_handler
 from ..exceptions import (
     AgentError,
     AgentExecutionError,

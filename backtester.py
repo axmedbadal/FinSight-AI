@@ -46,6 +46,7 @@ class BacktestConfig:
     periods_per_year: int = 252  # Auto-detected from data frequency when not provided
     base_bps: float = 5.0       # Adaptive slippage base (basis points)
     impact_factor: float = 10.0  # Adaptive slippage impact (bps per 1% of portfolio)
+    max_slippage_bps: float = 50.0  # Cap adaptive slippage at 50 bps (0.50%)
 
 @dataclass
 class PerformanceMetrics:
@@ -237,9 +238,19 @@ class AISignalStrategy(Strategy):
     def __init__(self, symbol: str = "SOLUSDT"):
         super().__init__("AISignal_Strategy", {'symbol': symbol})
         try:
+            from pathlib import Path
+
             from feature_engineer import FeatureEngineer
             from signal_generator import SignalGenerator
-            self.sg = SignalGenerator()
+            _cfg = {}
+            _cfg_path = Path(__file__).resolve().parent / 'config.json'
+            if _cfg_path.exists():
+                try:
+                    with open(_cfg_path, 'r', encoding='utf-8') as _f:
+                        _cfg = json.load(_f)
+                except Exception:
+                    _cfg = {}
+            self.sg = SignalGenerator(config=_cfg)
             self.fe = FeatureEngineer()
         except ImportError:
             self.sg = None
@@ -314,8 +325,8 @@ class Backtester:
             else:
                 data = data.set_index(pd.to_datetime(data.index))
             
-        # Sort by date
-        data = data.sort_index()
+        # Drop rows with invalid/NaT timestamps and sort by date
+        data = data[data.index.notna()].sort_index()
         
         return data
     
@@ -334,8 +345,9 @@ class Backtester:
         base_bps = getattr(self.config, 'base_bps', 5.0)
         impact_factor = getattr(self.config, 'impact_factor', 10.0)
 
+        max_slippage_bps = getattr(self.config, 'max_slippage_bps', 50.0)
         order_pct = (notional / max(initial_capital, 1.0)) * 100.0
-        adaptive_slippage_bps = base_bps + (order_pct * impact_factor)
+        adaptive_slippage_bps = min(base_bps + (order_pct * impact_factor), max_slippage_bps)
         adaptive_slippage = adaptive_slippage_bps / 10000.0
 
         if self.config.transaction_cost_model == 'quadratic':

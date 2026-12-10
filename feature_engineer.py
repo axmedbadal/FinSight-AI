@@ -542,8 +542,7 @@ class FeatureEngineer:
                 for symbol in symbols
             }
             
-            for future in future_to_symbol:
-                symbol = future_to_symbol[future]
+            for future, symbol in future_to_symbol.items():
                 try:
                     processed_df = future.result()
                     results[symbol] = processed_df

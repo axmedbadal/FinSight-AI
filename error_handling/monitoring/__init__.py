@@ -3,10 +3,8 @@ Comprehensive monitoring and alerting system.
 Provides system health monitoring, error detection, and automated notifications.
 """
 
-import json
 import logging
 import smtplib
-import ssl
 import threading
 import time
 from collections import defaultdict, deque
@@ -16,12 +14,9 @@ from datetime import datetime, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from enum import Enum
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any
 
-from ..exceptions import FinSightError
-from ..recovery.data_recovery import DataQualityLevel
-from ..recovery.resource_management import ResourceStatus, ResourceType
+from ..recovery.resource_management import ResourceType
 
 
 class AlertSeverity(Enum):

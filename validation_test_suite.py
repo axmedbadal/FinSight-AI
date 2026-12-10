@@ -708,31 +708,39 @@ class ComprehensiveValidator:
             # Convert report to dict for JSON serialization
             report_dict = asdict(report)
             
-            with open(report_file, 'w') as f:
-                json.dump(report_dict, f, indent=2, default=str)
+            from pathlib import Path
+            await asyncio.to_thread(
+                Path(report_file).write_text,
+                json.dumps(report_dict, indent=2, default=str),
+            )
             
             logger.info(f"Validation report saved to {report_file}")
             
             # Also create a summary report
             summary_file = f"./logs/validation_summary_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
-            with open(summary_file, 'w') as f:
-                f.write("FINIGHT AI SYSTEM VALIDATION SUMMARY\n")
-                f.write("=" * 50 + "\n\n")
-                f.write(f"Validation completed: {report.timestamp}\n")
-                f.write(f"Total validation time: {validation_time:.2f} seconds\n")
-                f.write(f"Overall system score: {report.overall_score:.1f}/100\n\n")
-                
-                f.write("TEST RESULTS:\n")
-                f.writelines(f"  {result.test_name}: {result.status} ({result.execution_time:.2f}s)\n" for result in report.test_results)
-                
-                f.write("\nCRITICAL ISSUES:\n")
-                if report.critical_issues:
-                    f.writelines(f"  - {issue}\n" for issue in report.critical_issues)
-                else:
-                    f.write("  None\n")
-                
-                f.write("\nRECOMMENDATIONS:\n")
-                f.writelines(f"  - {rec}\n" for rec in report.recommendations)
+            summary_lines = [
+                "FINIGHT AI SYSTEM VALIDATION SUMMARY\n",
+                "=" * 50 + "\n\n",
+                f"Validation completed: {report.timestamp}\n",
+                f"Total validation time: {validation_time:.2f} seconds\n",
+                f"Overall system score: {report.overall_score:.1f}/100\n\n",
+                "TEST RESULTS:\n",
+                *[
+                    f"  {result.test_name}: {result.status} ({result.execution_time:.2f}s)\n"
+                    for result in report.test_results
+                ],
+                "\nCRITICAL ISSUES:\n",
+                *(
+                    [f"  - {issue}\n" for issue in report.critical_issues]
+                    if report.critical_issues
+                    else ["  None\n"]
+                ),
+                "\nRECOMMENDATIONS:\n",
+                *[f"  - {rec}\n" for rec in report.recommendations],
+            ]
+            await asyncio.to_thread(
+                Path(summary_file).write_text, "".join(summary_lines)
+            )
             
             logger.info(f"Validation summary saved to {summary_file}")
             

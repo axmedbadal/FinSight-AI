@@ -23,12 +23,13 @@ import random
 import sqlite3
 import sys
 import time
-import aiofiles
 import traceback
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+import aiofiles
 
 # Third-party imports
 import aiohttp
@@ -666,9 +667,11 @@ class ValidationSuite:
             
             # Test with connection refused
             try:
-                async with aiohttp.ClientSession() as session:
-                    async with session.get('http://localhost:99999', timeout=aiohttp.ClientTimeout(total=5)):
-                        pass
+                async with (
+                    aiohttp.ClientSession() as session,
+                    session.get('http://localhost:99999', timeout=aiohttp.ClientTimeout(total=5)),
+                ):
+                    pass
             except Exception as e:
                 logger.info(f"✓ Connection refused properly handled: {type(e).__name__}")
             
@@ -702,12 +705,14 @@ class ValidationSuite:
         try:
             # Test with very short timeout
             try:
-                async with aiohttp.ClientSession() as session:
-                    async with session.get(
-                        'https://httpbin.org/delay/10', 
+                async with (
+                    aiohttp.ClientSession() as session,
+                    session.get(
+                        'https://httpbin.org/delay/10',
                         timeout=aiohttp.ClientTimeout(total=2)
-                    ):
-                        pass
+                    ),
+                ):
+                    pass
             except asyncio.TimeoutError:
                 logger.info("✓ Timeout properly caught and handled")
             except Exception as e:
@@ -885,17 +890,19 @@ class ValidationSuite:
             # Test file descriptor limits
             open_files_before = len(process.open_files())
             
-            # Open some temporary files
-            temp_files = []
-            for i in range(10):
-                temp_file = open(f'/tmp/test_file_{i}.txt', 'w')
-                temp_files.append(temp_file)
-            
-            open_files_after = len(process.open_files())
-            
-            # Clean up
-            for f in temp_files:
-                f.close()
+            # Open some temporary files cleanly via ExitStack off the event loop
+            import contextlib
+            import tempfile
+
+            def _count_open_temp_files() -> int:
+                with contextlib.ExitStack() as stack:
+                    for i in range(10):
+                        stack.enter_context(
+                            open(f"{tempfile.gettempdir()}/test_file_{i}.txt", "w")
+                        )
+                    return len(process.open_files())
+
+            open_files_after = await asyncio.to_thread(_count_open_temp_files)
             
             logger.info(f"Open files: {open_files_before} -> {open_files_after}")
             
@@ -1618,16 +1625,14 @@ class ValidationSuite:
             test_file = self.test_data_dir / 'test_io.txt'
             test_data = "Test data line\n" * 1000
             
-            # Test write performance
+            # Test write performance without blocking event loop
             write_start = time.time()
-            with open(test_file, 'w') as f:
-                f.write(test_data)
+            await asyncio.to_thread(test_file.write_text, test_data)
             write_duration = time.time() - write_start
             
-            # Test read performance
+            # Test read performance without blocking event loop
             read_start = time.time()
-            with open(test_file, 'r') as f:
-                content = f.read()
+            content = await asyncio.to_thread(test_file.read_text)
             read_duration = time.time() - read_start
             
             logger.info(f"Write duration: {write_duration:.4f}s")
@@ -1979,24 +1984,28 @@ class ValidationSuite:
             
             # Test SSL certificate verification
             try:
-                async with aiohttp.ClientSession() as session:
+                async with (
+                    aiohttp.ClientSession() as session,
                     # This should verify SSL certificates
-                    async with session.get('https://www.google.com') as response:
-                        if response.status == 200:
-                            logger.info("✓ SSL certificate verification successful")
-                        else:
-                            errors.append(f"SSL verification failed with status {response.status}")
+                    session.get('https://www.google.com') as response,
+                ):
+                    if response.status == 200:
+                        logger.info("✓ SSL certificate verification successful")
+                    else:
+                        errors.append(f"SSL verification failed with status {response.status}")
             except Exception as e:
                 errors.append(f"SSL certificate verification failed: {e!s}")
             
             # Test timeout handling for security
             try:
-                async with aiohttp.ClientSession() as session:
-                    async with session.get(
+                async with (
+                    aiohttp.ClientSession() as session,
+                    session.get(
                         'https://httpbin.org/delay/5',
                         timeout=aiohttp.ClientTimeout(total=2)
-                    ) as response:
-                        pass
+                    ) as response,
+                ):
+                    pass
             except asyncio.TimeoutError:
                 logger.info("✓ Timeout handling prevents hanging connections")
             except Exception as e:
@@ -2676,17 +2685,17 @@ class ValidationSuite:
                 ]
             }
             
-            # Write data
+            # Write data without blocking event loop
             try:
                 import json
-                with open(test_file, 'w') as f:
-                    json.dump(test_data, f, indent=2)
+                await asyncio.to_thread(
+                    test_file.write_text, json.dumps(test_data, indent=2)
+                )
                 
                 logger.info("✓ File persistence: data written")
                 
-                # Read data
-                with open(test_file, 'r') as f:
-                    read_data = json.load(f)
+                # Read data without blocking event loop
+                read_data = json.loads(await asyncio.to_thread(test_file.read_text))
                 
                 if len(read_data['test_records']) == len(test_data['test_records']):
                     logger.info("✓ File persistence: data read successfully")
@@ -2788,14 +2797,16 @@ class ValidationSuite:
             }
             
             try:
-                # Save integrity info
+                # Save integrity info without blocking event loop
                 integrity_file = self.test_data_dir / 'integrity_test.json'
-                with open(integrity_file, 'w') as f:
-                    json.dump(integrity_test_data, f)
+                await asyncio.to_thread(
+                    integrity_file.write_text, json.dumps(integrity_test_data)
+                )
                 
-                # Read and verify
-                with open(integrity_file, 'r') as f:
-                    read_integrity = json.load(f)
+                # Read and verify without blocking event loop
+                read_integrity = json.loads(
+                    await asyncio.to_thread(integrity_file.read_text)
+                )
                 
                 if read_integrity['original_checksum'] == integrity_test_data['original_checksum']:
                     logger.info("✓ Data integrity verification successful")
@@ -3032,8 +3043,7 @@ class ValidationSuite:
                 results_by_category[result.category]['skipped'] += 1
         
         # Calculate success rates by category
-        for category in results_by_category:
-            stats = results_by_category[category]
+        for stats in results_by_category.values():
             if stats['total'] > 0:
                 stats['success_rate'] = stats['passed'] / stats['total']
             else:
@@ -3148,59 +3158,50 @@ class ValidationSuite:
         """Save detailed validation results to files."""
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
         
-        # Save main report
         report = self._generate_validation_report()
         report_file = self.test_data_dir / f'validation_report_{timestamp}.json'
-        
-        with open(report_file, 'w') as f:
-            json.dump(report, f, indent=2, default=str)
-        
-        logger.info(f"Validation report saved to: {report_file}")
-        
-        # Save summary CSV
         summary_file = self.test_data_dir / f'validation_summary_{timestamp}.csv'
-        
-        import csv
-        with open(summary_file, 'w', newline='') as f:
-            writer = csv.writer(f)
-            writer.writerow([
-                'Test Name', 'Category', 'Status', 'Duration (s)', 
-                'Timestamp', 'Errors'
-            ])
-            
-            for result in self.results:
-                writer.writerow([
-                    result.test_name,
-                    result.category,
-                    result.status,
-                    f"{result.duration:.3f}",
-                    result.timestamp.isoformat(),
-                    '; '.join(result.errors)
-                ])
-        
-        logger.info(f"Validation summary saved to: {summary_file}")
-        
-        # Save log file
         log_file = self.test_data_dir / f'validation_log_{timestamp}.log'
-        
-        # Copy log content (in a real implementation, we'd copy the actual log file)
-        with open(log_file, 'w') as f:
-            f.write(f"Validation Log - {datetime.now().isoformat()}\n")
-            f.write("=" * 60 + "\n\n")
-            
-            for result in self.results:
-                f.write(f"Test: {result.test_name}\n")
-                f.write(f"Category: {result.category}\n")
-                f.write(f"Status: {result.status}\n")
-                f.write(f"Duration: {result.duration:.3f}s\n")
-                f.write(f"Timestamp: {result.timestamp.isoformat()}\n")
-                
-                if result.errors:
-                    f.write("Errors:\n")
-                    f.writelines(f"  - {error}\n" for error in result.errors)
-                
-                f.write("\n" + "-" * 40 + "\n\n")
-        
+
+        def _write_outputs() -> None:
+            import csv
+
+            with open(report_file, 'w') as f:
+                json.dump(report, f, indent=2, default=str)
+
+            with open(summary_file, 'w', newline='') as f:
+                writer = csv.writer(f)
+                writer.writerow([
+                    'Test Name', 'Category', 'Status', 'Duration (s)',
+                    'Timestamp', 'Errors'
+                ])
+                for result in self.results:
+                    writer.writerow([
+                        result.test_name,
+                        result.category,
+                        result.status,
+                        f"{result.duration:.3f}",
+                        result.timestamp.isoformat(),
+                        '; '.join(result.errors)
+                    ])
+
+            with open(log_file, 'w') as f:
+                f.write(f"Validation Log - {datetime.now().isoformat()}\n")
+                f.write("=" * 60 + "\n\n")
+                for result in self.results:
+                    f.write(f"Test: {result.test_name}\n")
+                    f.write(f"Category: {result.category}\n")
+                    f.write(f"Status: {result.status}\n")
+                    f.write(f"Duration: {result.duration:.3f}s\n")
+                    f.write(f"Timestamp: {result.timestamp.isoformat()}\n")
+                    if result.errors:
+                        f.write("Errors:\n")
+                        f.writelines(f"  - {error}\n" for error in result.errors)
+                    f.write("\n" + "-" * 40 + "\n\n")
+
+        await asyncio.to_thread(_write_outputs)
+        logger.info(f"Validation report saved to: {report_file}")
+        logger.info(f"Validation summary saved to: {summary_file}")
         logger.info(f"Validation log saved to: {log_file}")
 
 

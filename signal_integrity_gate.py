@@ -398,7 +398,7 @@ class SignalIntegrityGate:
             )
 
         except Exception as e:
-            logger.exception(f"SignalIntegrityGate error: {e}")
+            logger.exception("SignalIntegrityGate error")
             return SignalValidation(
                 passed=False,
                 check_results=[CheckResult("gate_error", False, str(e))],

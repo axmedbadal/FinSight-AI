@@ -193,20 +193,22 @@ def detect_rsi_divergence(
     bullish = pd.Series(False, index=close.index)
     bearish = pd.Series(False, index=close.index)
 
+    from itertools import pairwise
+
     # Bullish divergence on swing lows
     rsi_swings = _swing_rsi(swing_low_idx)
-    for (idx_a, rsi_a), (idx_b, rsi_b) in zip(rsi_swings, rsi_swings[1:]):
+    for (idx_a, rsi_a), (idx_b, rsi_b) in pairwise(rsi_swings):
         price_a = low_arr[idx_a]
         price_b = low_arr[idx_b]
-        if price_a > price_b and rsi_a < rsi_b and rsi_b < rsi_threshold:
+        if price_a > price_b and rsi_a < rsi_b < rsi_threshold:
             bullish.iloc[idx_b] = True
 
     # Bearish divergence on swing highs
     rsi_swings_h = _swing_rsi(swing_high_idx)
-    for (idx_a, rsi_a), (idx_b, rsi_b) in zip(rsi_swings_h, rsi_swings_h[1:]):
+    for (idx_a, rsi_a), (idx_b, rsi_b) in pairwise(rsi_swings_h):
         price_a = high_arr[idx_a]
         price_b = high_arr[idx_b]
-        if price_a < price_b and rsi_a > rsi_b and rsi_b > (100 - rsi_threshold):
+        if price_a < price_b and rsi_a > rsi_b > (100 - rsi_threshold):
             bearish.iloc[idx_b] = True
 
     return {

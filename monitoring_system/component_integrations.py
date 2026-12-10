@@ -328,8 +328,8 @@ class MLTrainerIntegrator(ComponentIntegrator):
                         losses = re.findall(loss_pattern, content)
                         accuracies = re.findall(accuracy_pattern, content)
                         
-                        if (losses):
-                            avg_loss = sum(float(l) for l in losses) / len(losses)
+                        if losses:
+                            avg_loss = sum(float(val) for val in losses) / len(losses)
                             self.monitoring_system.monitors['model_performance'].log_metric(
                                 self.monitoring_system.monitors['model_performance'].MonitoringMetric(
                                     name="model_training_loss",
@@ -705,7 +705,17 @@ class SignalGeneratorIntegrator(ComponentIntegrator):
     def _get_signal_generator(self):
         if self._sg is None:
             from signal_generator import SignalGenerator
-            self._sg = SignalGenerator()
+            # Load config.json so min_confidence and other settings are
+            # propagated into SignalGenerator instead of using hard-coded defaults.
+            _cfg = {}
+            try:
+                _cfg_path = Path(__file__).resolve().parent.parent / 'config.json'
+                if _cfg_path.exists():
+                    with open(_cfg_path, 'r') as _f:
+                        _cfg = json.load(_f)
+            except Exception:
+                pass
+            self._sg = SignalGenerator(config=_cfg)
         return self._sg
     
     def _get_exchange(self):
@@ -963,14 +973,20 @@ class NewsAnalyzerIntegrator(ComponentIntegrator):
                             # Filter dicts
                             clean_sentiments = []
                             for item in sentiments:
-                                if isinstance(item, (int, float)): clean_sentiments.append(item)
-                                elif isinstance(item, dict) and 'compound' in item: clean_sentiments.append(item['compound'])
-                                elif isinstance(item, dict) and 'sentiment' in item: 
+                                if isinstance(item, (int, float)):
+                                    clean_sentiments.append(item)
+                                elif isinstance(item, dict) and 'compound' in item:
+                                    clean_sentiments.append(item['compound'])
+                                elif isinstance(item, dict) and 'sentiment' in item:
                                     val = item['sentiment']
-                                    if val == 'POSITIVE': clean_sentiments.append(1.0)
-                                    elif val == 'NEGATIVE': clean_sentiments.append(-1.0)
-                                    else: clean_sentiments.append(0.0)
-                                elif isinstance(item, dict) and 'score' in item: clean_sentiments.append(item['score'])
+                                    if val == 'POSITIVE':
+                                        clean_sentiments.append(1.0)
+                                    elif val == 'NEGATIVE':
+                                        clean_sentiments.append(-1.0)
+                                    else:
+                                        clean_sentiments.append(0.0)
+                                elif isinstance(item, dict) and 'score' in item:
+                                    clean_sentiments.append(item['score'])
 
                             if clean_sentiments:
                                 avg_sentiment = sum(clean_sentiments) / len(clean_sentiments)
@@ -1058,9 +1074,9 @@ class NewsAnalyzerIntegrator(ComponentIntegrator):
                         cur.execute(f"PRAGMA table_info({news_table})")
                         cols = {row[1].lower(): row[1] for row in cur.fetchall()}
 
-                        def _pick(*candidates):
+                        def _pick(*candidates, _re_pat=_ident_re):
                             for c in candidates:
-                                if c and _ident_re.match(c):
+                                if c and _re_pat.match(c):
                                     return c
                             return None
 

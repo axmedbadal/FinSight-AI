@@ -6,17 +6,18 @@ Provides centralized error handling and recovery mechanisms.
 import functools
 import logging
 import sys
-import traceback
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Dict, Optional, Type, Union
+from typing import Any
 
 from .exceptions import FinSightError
 
 # Import utility functions
 try:
     from .utils import (
-        ErrorHandlingIntegrator,
+        ErrorHandlingIntegrator as ErrorHandlingIntegrator,
+    )
+    from .utils import (
         demo_setup,
         monitor_performance,
         quick_setup,

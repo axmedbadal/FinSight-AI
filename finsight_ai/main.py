@@ -7,7 +7,7 @@ from agents.prediction_agent import PredictionAgent
 from agents.recommendation_agent import RecommendationAgent
 
 
-def main():
+def main() -> None:
     """Main application entry point"""
     print("Starting FinSight AI Application...")
     

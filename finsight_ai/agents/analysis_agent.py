@@ -22,7 +22,7 @@ class AnalysisAgent(TradingAgent):
         if data is None or data.empty:
             return {"error": "No data provided", "insights": []}
 
-        insights = {}
+        insights: dict[str, Any] = {}
 
         if 'close' in data.columns:
             closes = data['close'].dropna()
@@ -84,7 +84,7 @@ class AnalysisAgent(TradingAgent):
         close_series = closes.dropna()
         returns = close_series.pct_change().dropna()
         volume = features_df.get("volume")
-        details = {}
+        details: dict[str, Any] = {}
 
         sma20 = close_series.rolling(20).mean()
         sma50 = close_series.rolling(50).mean() if len(close_series) >= 50 else None
@@ -98,7 +98,7 @@ class AnalysisAgent(TradingAgent):
         drawdown = float((close_series / close_series.cummax() - 1).min())
         details["drawdown"] = round(drawdown, 4)
 
-        recent_return = float((close_series.iloc[-1] / close_series.iloc[-20] - 1)) if len(close_series) >= 20 else 0
+        recent_return = float(close_series.iloc[-1] / close_series.iloc[-20] - 1) if len(close_series) >= 20 else 0
         details["return_20"] = round(recent_return, 4)
 
         rsi_period = 14

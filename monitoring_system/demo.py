@@ -119,7 +119,9 @@ async def demo_monitoring_system():
         # Test API connectivity (would need server running)
         api_base = "http://localhost:5000"
         try:
-            response = requests.get(f"{api_base}/api/monitoring/summary", timeout=1)
+            response = await asyncio.to_thread(
+                requests.get, f"{api_base}/api/monitoring/summary", timeout=1
+            )
             if response.status_code == 200:
                 print("✅ API server is responding")
             else:

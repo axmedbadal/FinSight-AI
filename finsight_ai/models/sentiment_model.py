@@ -178,7 +178,7 @@ class SentimentModel:
         self.pipeline: Any | None = None
         
         # Model cache
-        self._model_cache = {}
+        self._model_cache: dict[str, tuple[Any, Any, Any]] = {}
         
         # Setup directories
         os.makedirs(cache_dir, exist_ok=True)
@@ -245,8 +245,9 @@ class SentimentModel:
         Returns:
             Preprocessed text
         """
-        if not isinstance(text, str):
-            text = str(text)
+        raw_text: Any = text
+        if not isinstance(raw_text, str):
+            text = str(raw_text)
         
         # Clean text
         text = text.strip()
@@ -303,7 +304,7 @@ class SentimentModel:
         
         # Adjust for market context if provided
         if market_context:
-            market_adjustment = 0
+            market_adjustment = 0.0
             if market_context.market_trend == 'bullish':
                 market_adjustment = 0.1
             elif market_context.market_trend == 'bearish':
@@ -348,6 +349,8 @@ class SentimentModel:
             reliability = self._get_source_reliability(source_type, source_name)
             
             # Perform sentiment analysis
+            if self.pipeline is None:
+                raise RuntimeError("Sentiment pipeline is not initialized")
             result = self.pipeline(processed_text)[0]
             
             # Process results
@@ -496,8 +499,8 @@ class SentimentModel:
             weighted_scores = [r.weighted_score for r in results]
             confidences = [r.confidence for r in results]
             
-            aggregated_sentiment = np.mean(weighted_scores)
-            overall_confidence = np.mean(confidences)
+            aggregated_sentiment = float(np.mean(weighted_scores))
+            overall_confidence = float(np.mean(confidences))
             
             # Determine market impact
             if overall_confidence > 0.8 and abs(aggregated_sentiment) > 0.5:
@@ -681,8 +684,8 @@ class SentimentModel:
         
         # Calculate trend
         if len(scores) >= 2:
-            recent_avg = np.mean(scores[-3:]) if len(scores) >= 3 else scores[-1]
-            earlier_avg = np.mean(scores[:-3]) if len(scores) > 3 else scores[0]
+            recent_avg = float(np.mean(scores[-3:])) if len(scores) >= 3 else scores[-1]
+            earlier_avg = float(np.mean(scores[:-3])) if len(scores) > 3 else scores[0]
             change = recent_avg - earlier_avg
             
             # Determine trend
@@ -694,7 +697,7 @@ class SentimentModel:
                 trend = 'stable'
             
             # Calculate volatility
-            volatility = np.std(scores)
+            volatility = float(np.std(scores))
         else:
             trend = 'neutral'
             change = 0.0
@@ -712,7 +715,7 @@ class SentimentModel:
         self,
         sentiment_batches: list[SentimentBatch],
         weights: dict[str, float] | None = None
-    ) -> dict[str, float]:
+    ) -> dict[str, Any]:
         """
         Generate composite sentiment score from multiple sources
         
@@ -767,7 +770,7 @@ class SentimentModel:
         
         # Calculate overall confidence
         if sentiment_batches:
-            overall_confidence = np.mean([b.confidence for b in sentiment_batches])
+            overall_confidence = float(np.mean([b.confidence for b in sentiment_batches]))
         else:
             overall_confidence = 0.0
         
@@ -912,7 +915,8 @@ def load_sentiment_results(filepath: str) -> dict[str, Any]:
     """
     try:
         with open(filepath, 'r', encoding='utf-8') as f:
-            return json.load(f)
+            data: dict[str, Any] = json.load(f)
+            return data
     except Exception as e:
         logger.error(f"Failed to load sentiment results: {e!s}")
         raise

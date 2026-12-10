@@ -5,7 +5,7 @@ import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
-from queue import Queue, Empty
+from queue import Queue
 
 from filelock import FileLock as PyFileLock
 
@@ -289,8 +289,10 @@ class PaperTradingEngine:
 
                 if existing:
                     pos_id, pos_type, entry_price, pos_qty, confidence_at_entry, signal_strength_at_entry = existing
-                    if confidence_at_entry is None: confidence_at_entry = 0.0
-                    if signal_strength_at_entry is None: signal_strength_at_entry = 0.0
+                    if confidence_at_entry is None:
+                        confidence_at_entry = 0.0
+                    if signal_strength_at_entry is None:
+                        signal_strength_at_entry = 0.0
 
                     # Load stop-loss / take-profit bounds so an opposite-signal
                     # close can never fill worse than the risk limits would allow.
@@ -319,7 +321,8 @@ class PaperTradingEngine:
                             _row = _cur.fetchone()
                             _c.close()
                             if _row and _row[0]:
-                                from datetime import datetime as _dt, timedelta as _td
+                                from datetime import datetime as _dt
+                                from datetime import timedelta as _td
                                 opened_dt = _row[0]
                                 if isinstance(opened_dt, str):
                                     opened_dt = _dt.fromisoformat(opened_dt)
@@ -508,18 +511,18 @@ class PaperTradingEngine:
                 
                 for pos in open_positions:
                     pos_id, pos_type, entry_price, quantity, confidence_at_entry, signal_strength_at_entry, peak_price, opened_at = pos
-                    if confidence_at_entry is None: confidence_at_entry = 0.0
-                    if signal_strength_at_entry is None: signal_strength_at_entry = 0.0
+                    if confidence_at_entry is None:
+                        confidence_at_entry = 0.0
+                    if signal_strength_at_entry is None:
+                        signal_strength_at_entry = 0.0
 
                     # Track the best price seen since entry (used by the trailing stop).
                     if peak_price is None:
                         peak_price = entry_price
                     if pos_type == 'BUY':
-                        if current_price > peak_price:
-                            peak_price = current_price
+                        peak_price = max(peak_price, current_price)
                     else:
-                        if current_price < peak_price:
-                            peak_price = current_price
+                        peak_price = min(peak_price, current_price)
 
                     unrealized = (current_price - entry_price) * quantity if pos_type == 'BUY' else (entry_price - current_price) * quantity
                     

@@ -77,10 +77,10 @@ class TestHeterogeneousEnsemble:
 
 class TestBaseLearners:
     def test_xgboost_base_learner(self):
+        import importlib.util
+
         from heterogeneous_ensemble import XGBoostBaseLearner
-        try:
-            import xgboost
-        except ImportError:
+        if importlib.util.find_spec("xgboost") is None:
             pytest.skip("XGBoost not installed")
 
         learner = XGBoostBaseLearner(n_estimators=10, max_depth=3, learning_rate=0.1)
@@ -91,10 +91,10 @@ class TestBaseLearners:
         assert preds.shape == (5,)
 
     def test_lstm_base_learner(self):
+        import importlib.util
+
         from heterogeneous_ensemble import LSTMBaseLearner
-        try:
-            import torch
-        except ImportError:
+        if importlib.util.find_spec("torch") is None:
             pytest.skip("PyTorch not installed")
 
         learner = LSTMBaseLearner(input_dim=5, hidden_dim=16, num_layers=1, epochs=5)
@@ -105,10 +105,10 @@ class TestBaseLearners:
         assert preds.shape == (5,)
 
     def test_tabnet_base_learner(self):
+        import importlib.util
+
         from heterogeneous_ensemble import TabNetBaseLearner
-        try:
-            import pytorch_tabnet
-        except ImportError:
+        if importlib.util.find_spec("pytorch_tabnet") is None:
             pytest.skip("pytorch_tabnet not installed")
 
         learner = TabNetBaseLearner(max_epochs=5)
@@ -408,12 +408,12 @@ class TestDatabaseManager:
         # Without asyncpg installed, should fall back to SQLite
         config = DatabaseConfig(backend="timescaledb", database_url="postgresql://localhost/test")
         dm = DatabaseManager(config)
+        import importlib.util
         # If asyncpg is not installed, it falls back
-        try:
-            import asyncpg
+        if importlib.util.find_spec("asyncpg") is not None:
             # asyncpg is installed — should use timescaledb
             assert dm.backend_name == "timescaledb"
-        except ImportError:
+        else:
             assert dm.backend_name == "sqlite"
 
     def test_get_status(self):

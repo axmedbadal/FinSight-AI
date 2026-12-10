@@ -26,7 +26,7 @@ class RecommendationAgent(TradingAgent):
         returns = close_series.pct_change().dropna()
         volatility = float(returns.std() * np.sqrt(252))
         drawdown = float((close_series / close_series.cummax() - 1).min())
-        recent_return = float((close_series.iloc[-1] / close_series.iloc[-min(20, len(close_series))] - 1))
+        recent_return = float(close_series.iloc[-1] / close_series.iloc[-min(20, len(close_series))] - 1)
 
         if volatility < 0.3:
             vol_regime = "low"

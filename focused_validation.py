@@ -251,9 +251,10 @@ class FocusedValidationSuite:
             from bs4 import BeautifulSoup
             
             # Test basic web scraping
-            response = requests.get(
+            response = await asyncio.to_thread(
+                requests.get,
                 'https://httpbin.org/html',
-                timeout=self.config['test_timeout']
+                timeout=self.config['test_timeout'],
             )
             
             if response.status_code == 200:
@@ -605,8 +606,10 @@ class FocusedValidationSuite:
         """Test API response times."""
         start_time = time.time()
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get('https://httpbin.org/json') as response:
+            async with (
+                aiohttp.ClientSession() as session,
+                session.get('https://httpbin.org/json') as response,
+            ):
                     if response.status == 200:
                         await response.json()
             
@@ -680,9 +683,11 @@ class FocusedValidationSuite:
         """Test secure communication."""
         start_time = time.time()
         try:
-            async with aiohttp.ClientSession() as session:
+            async with (
+                aiohttp.ClientSession() as session,
                 # Test HTTPS
-                async with session.get('https://httpbin.org/get') as response:
+                session.get('https://httpbin.org/get') as response,
+            ):
                     if response.status == 200:
                         https_success = True
                     else:
@@ -820,8 +825,8 @@ class FocusedValidationSuite:
                 temp_file = f.name
             
             # Read back
-            with open(temp_file, 'r') as f:
-                read_data = json.load(f)
+            from pathlib import Path
+            read_data = json.loads(await asyncio.to_thread(Path(temp_file).read_text))
             
             # Clean up
             os.unlink(temp_file)

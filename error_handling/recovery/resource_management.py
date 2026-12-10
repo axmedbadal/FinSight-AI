@@ -868,9 +868,8 @@ class ResourceExhaustionHandler:
                         file_age = time.time() - os.path.getmtime(file_path)
                         
                         if file_age > 3600:  # 1 hour old
-                            with open(file_path, 'rb') as f_in:
-                                with gzip.open(f"{file_path}.gz", 'wb') as f_out:
-                                    f_out.writelines(f_in)
+                            with open(file_path, 'rb') as f_in, gzip.open(f"{file_path}.gz", 'wb') as f_out:
+                                f_out.writelines(f_in)
                             os.remove(file_path)
                             self.logger.debug(f"Compressed log file: {filename}")
         except Exception as e:

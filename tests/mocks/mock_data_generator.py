@@ -191,6 +191,9 @@ class MockDataGenerator:
         if symbols is None:
             symbols = self.symbols
         
+        if not symbols:
+            return []
+
         articles = []
         
         # Template headlines by sentiment

@@ -43,7 +43,7 @@ class WhaleTracker:
         self._last_event_time: datetime | None = None
         self._live_feed_connected = False
 
-    def set_live_feed(self, connected: bool):
+    def set_live_feed(self, connected: bool) -> None:
         """Called by OnchainDataClient when WS connects/disconnects."""
         self._live_feed_connected = connected
         if connected:
@@ -54,7 +54,7 @@ class WhaleTracker:
             self._status = "STALE"
 
     def ingest_whale_alert(self, symbol: str, side: str, price: float,
-                           quantity: float, usd_value: float, timestamp: datetime):
+                           quantity: float, usd_value: float, timestamp: datetime) -> None:
         """Ingest a real whale alert from OnchainDataClient."""
         event = {
             'symbol': symbol,

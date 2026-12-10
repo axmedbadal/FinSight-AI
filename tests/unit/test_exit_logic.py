@@ -6,8 +6,6 @@ losses stay capped at the stop, and stale positions close at MAX_HOLD.
 """
 from datetime import datetime, timedelta
 
-import pytest
-
 
 def _exit_reason(pos_type, entry_price, peak_price, current_price,
                  stop_loss_pct=0.02, take_profit_pct=0.03,

@@ -7,8 +7,14 @@
 PYTHON ?= python
 PYTEST ?= $(PYTHON) -m pytest
 
+# Mirrors the CI test job: the three smoke files spawn full CLI subprocesses and
+# depend on live data feeds, so they exceed the per-test timeout. Run them with
+# `make test-smoke` instead.
 test:
-	$(PYTEST) tests/ -q --timeout=120
+	$(PYTEST) tests/ -q --timeout=120 \
+		--ignore=tests/test_monitor_startup_smoke.py \
+		--ignore=tests/test_other_modes_smoke.py \
+		--ignore=tests/test_trade_mode_smoke.py
 
 test-fast:
 	$(PYTEST) tests/ -q --timeout=30 -m "not integration and not slow" --ignore=tests/test_monitor_startup_smoke.py --ignore=tests/test_other_modes_smoke.py --ignore=tests/test_trade_mode_smoke.py

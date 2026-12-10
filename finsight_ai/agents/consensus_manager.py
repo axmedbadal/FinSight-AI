@@ -52,7 +52,7 @@ class ConsensusManager:
         }
         return aliases.get(k, k)
 
-    def _load_regime_boosts(self, config: dict | None = None):
+    def _load_regime_boosts(self, config: dict | None = None) -> None:
         """Load regime-specific agent boosts from config, with hardcoded fallback."""
         self.regime_boosts = {
             "TRENDING_UP": {"Trend": 1.5, "MeanReversion": 0.7, "Prediction": 1.3, "Analysis": 1.2},
@@ -71,7 +71,7 @@ class ConsensusManager:
                         self.regime_boosts[regime] = dict(aliased)
                 self.logger.debug(f"Loaded regime boosts from config: {self.regime_boosts}")
 
-    def _load_pair_boosts(self, config: dict | None = None):
+    def _load_pair_boosts(self, config: dict | None = None) -> None:
         """Load per-pair strategy boosts from config (v5.1 Section 2D).
 
         Each entry maps a symbol to a dict of agent_name -> multiplier.

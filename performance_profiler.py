@@ -408,8 +408,6 @@ class SystemProfiler:
             pass
         except Exception as e:
             logger.debug(f"GPU metrics collection failed: {e}")
-        except Exception as e:
-            logger.warning(f"Could not get GPU usage: {e}")
         
         return None
     
@@ -789,10 +787,12 @@ class PerformanceOptimizer:
             'next_steps': self._get_next_steps(optimizations)
         }
         
-        # Save report
+        # Save report without blocking the event loop
         report_file = self.output_dir / f"performance_profiling_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-        with open(report_file, 'w') as f:
-            json.dump(report, f, indent=2, default=str)
+        await asyncio.to_thread(
+            report_file.write_text,
+            json.dumps(report, indent=2, default=str),
+        )
         
         logger.info(f"Performance profiling report saved to {report_file}")
         

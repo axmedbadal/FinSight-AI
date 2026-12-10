@@ -90,7 +90,7 @@ the new bounds-rejection case.
 
 | # | Bug | Fix |
 |---|-----|-----|
-| 10.1 | `database_url` password didn't match the working credentials | Fixed to `REDACTED` (matches env; local TimescaleDB works) |
+| 10.1 | `database_url` password didn't match the working credentials | Fixed to `<password>` (matches env; local TimescaleDB works) |
 | 10.2 | **NEW (this session):** `risk_management.max_risk_per_trade_pct` was written as `2.0` (percent) but the pydantic schema enforces a **fraction ≤ 0.05** — config validation failed and would have blocked every `load_and_validate_config()` caller | Corrected to `0.02` (2 % per trade, fraction); config.json now validates clean |
 
 ## 11. Frontend — `monitoring_system/dashboard.html` (redesign + fixes)

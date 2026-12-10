@@ -40,7 +40,7 @@ class TradingAgent(ABC):
     def __init__(self, name: str, config: dict | None = None):
         self.name = name
         self.config = config or {}
-        self.performance_history = []
+        self.performance_history: list[dict[str, Any]] = []
         self.weight = 1.0  # Base weight
         # Apply configured base weight (config.json `agent_weights`) so the
         # council weights are actually configurable. Keys may use either the
@@ -67,7 +67,7 @@ class TradingAgent(ABC):
         Generate a trading signal based on data and context.
         """
 
-    def update_performance(self, success: bool, impact: float = 1.0):
+    def update_performance(self, success: bool, impact: float = 1.0) -> None:
         """
         Update agent performance metrics.
         """

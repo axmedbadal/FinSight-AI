@@ -453,10 +453,12 @@ class DataCollector:
             self.data_source = "yahoo"
             return self.data_source
         try:
-            async with self.get_session() as session:
-                async with session.get(
+            async with (
+                self.get_session() as session,
+                session.get(
                     f"{self.base_urls['binance']}/ping", timeout=aiohttp.ClientTimeout(total=timeout)
-                ) as resp:
+                ) as resp,
+            ):
                     if resp.status == 200:
                         logger.info("Binance REST ping OK — using Binance as primary data source")
                         self.data_source = "binance"
@@ -669,8 +671,10 @@ class DataCollector:
                     'Sec-Fetch-Site': 'same-site',
                     'Referer': 'https://finance.yahoo.com/',
                 }
-                async with self.get_session() as session:
-                    async with session.get(url, params=params, headers=_browser_headers) as response:
+                async with (
+                    self.get_session() as session,
+                    session.get(url, params=params, headers=_browser_headers) as response,
+                ):
                         if response.status == 200:
                             # Successful request - parse and return JSON data
                             data = await response.json()

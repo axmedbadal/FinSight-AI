@@ -1159,11 +1159,13 @@ class RSSNewsProvider(SentimentProvider):
 
         for feed_url, source_name in self.FEEDS:
             try:
-                async with aiohttp.ClientSession() as session:
-                    async with session.get(
+                async with (
+                    aiohttp.ClientSession() as session,
+                    session.get(
                         feed_url,
                         timeout=aiohttp.ClientTimeout(total=self._timeout),
-                    ) as resp:
+                    ) as resp,
+                ):
                         if resp.status != 200:
                             continue
                         xml_text = await resp.text()

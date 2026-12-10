@@ -70,7 +70,7 @@ class MarketData:
     close_price: float
     volume: int
     
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Validate market data after initialization.
         
         Raises:
@@ -156,7 +156,7 @@ class Portfolio:
     holdings: list[dict[str, str | float | int]]
     created_date: datetime
     
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Validate portfolio data after initialization.
         
         Raises:
@@ -200,9 +200,11 @@ class Portfolio:
         if not self.holdings:
             return {'max_weight': 0.0, 'top_3_weight': 0.0, 'diversification_ratio': 0.0}
         
-        weights = []
+        weights: list[float] = []
         for holding in self.holdings:
-            weight = holding.get('market_value', 0) / self.total_value if self.total_value > 0 else 0
+            mv = holding.get('market_value', 0)
+            mv_val = float(mv) if isinstance(mv, (int, float)) else 0.0
+            weight = mv_val / self.total_value if self.total_value > 0 else 0.0
             weights.append(weight)
         
         weights.sort(reverse=True)
@@ -259,7 +261,7 @@ class InvestmentRecommendation:
     stop_loss: float | None = None
     risk_level: str | None = None
     
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """Validate recommendation data after initialization.
         
         Raises:
@@ -274,7 +276,7 @@ class InvestmentRecommendation:
             if self.action not in valid_actions:
                 raise ValueError(f"Invalid action: {self.action}. Must be one of {valid_actions}")
         elif not isinstance(self.action, RecommendationAction):
-            raise ValueError("Action must be a string or RecommendationAction enum")
+            raise TypeError("Action must be a string or RecommendationAction enum")
     
     def get_action_enum(self) -> RecommendationAction:
         """Get action as RecommendationAction enum.

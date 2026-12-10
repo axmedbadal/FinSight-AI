@@ -9,16 +9,14 @@ import json
 from pathlib import Path
 from typing import Any, Optional
 
-from typing_extensions import Self
-
 
 class ThemeEngine:
     """Centralized theme loader and accessor."""
 
     _instance: Optional["ThemeEngine"] = None
-    _theme: dict[str, Any] | None = None
+    _theme: dict[str, Any] = {}
 
-    def __new__(cls) -> Self:
+    def __new__(cls) -> "ThemeEngine":
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             cls._load_theme()

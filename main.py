@@ -864,6 +864,19 @@ class SystemOrchestrator:
             self.logger.error(f"Error in backtesting: {e}")
             self.logger.error(traceback.format_exc())
     
+    async def _fetch_binance_price(self, symbol: str) -> float:
+        """Fetch latest Binance spot price without blocking the event loop."""
+        import requests as _req
+
+        def _get_price() -> float:
+            ticker = _req.get(
+                f"https://api.binance.com/api/v3/ticker/price?symbol={symbol.upper()}",
+                timeout=5,
+            ).json()
+            return float(ticker.get('price', 0))
+
+        return await asyncio.to_thread(_get_price)
+
     async def _execute_paper_trade(self, symbol, signals, risk_check):
         """Execute a paper trade via PaperTradingEngine with real slippage/commission"""
         try:
@@ -886,12 +899,7 @@ class SystemOrchestrator:
             # Get current price — prefer live Binance API, fall back to CSV
             price = 100.0  # fallback
             try:
-                import requests as _req
-                ticker = _req.get(
-                    f"https://api.binance.com/api/v3/ticker/price?symbol={symbol.upper()}",
-                    timeout=5,
-                ).json()
-                live = float(ticker.get('price', 0))
+                live = await self._fetch_binance_price(symbol)
                 if live > 0:
                     price = live
             except Exception:
@@ -998,14 +1006,9 @@ class SystemOrchestrator:
             # evaluating any new signals. Previously the monitor loop opened
             # positions but never marked them to market, so a long could run
             # -7% past its 2% stop before an opposite signal closed it.
-            import requests as _requests
             for pos_symbol in sorted(held_symbols):
                 try:
-                    ticker = _requests.get(
-                        f"https://api.binance.com/api/v3/ticker/price?symbol={pos_symbol.upper()}",
-                        timeout=5,
-                    ).json()
-                    live_price = float(ticker.get('price', 0))
+                    live_price = await self._fetch_binance_price(pos_symbol)
                     if live_price > 0:
                         engine.update_unrealized_pnl(pos_symbol, live_price)
                 except Exception as e:
@@ -1041,12 +1044,7 @@ class SystemOrchestrator:
                 price = 100.0
                 # Prefer live Binance price; fall back to stale CSV only if API fails
                 try:
-                    import requests as _req
-                    ticker = _req.get(
-                        f"https://api.binance.com/api/v3/ticker/price?symbol={symbol.upper()}",
-                        timeout=5,
-                    ).json()
-                    live = float(ticker.get('price', 0))
+                    live = await self._fetch_binance_price(symbol)
                     if live > 0:
                         price = live
                 except Exception:
@@ -1226,8 +1224,8 @@ class SystemOrchestrator:
         try:
             engine = getattr(self, '_paper_engine', None)
             if engine is None:
-                from pathlib import Path as _Path
                 import sys as _sys
+                from pathlib import Path as _Path
                 _sys.path.insert(0, str(_Path(__file__).resolve().parent / 'monitoring_system'))
                 from execution_engine import PaperTradingEngine
                 engine = PaperTradingEngine(
@@ -1420,10 +1418,12 @@ class SystemOrchestrator:
                 "signals": [asdict(signal) for signal in signals]
             }
             
-            # Store to file (in production, this would be database)
+            # Store to file without blocking event loop
             output_file = Path(self.config.output_dir) / f"analysis_{symbol}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-            with open(output_file, 'w') as f:
-                json.dump(results, f, indent=2, default=str)
+            await asyncio.to_thread(
+                output_file.write_text,
+                json.dumps(results, indent=2, default=str),
+            )
                 
         except Exception as e:
             self.logger.error(f"Error storing analysis results: {e}")
@@ -1497,10 +1497,12 @@ class SystemOrchestrator:
                 }
             }
             
-            # Save report
+            # Save report without blocking event loop
             report_file = Path(self.config.output_dir) / f"backtest_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-            with open(report_file, 'w') as f:
-                json.dump(report, f, indent=2, default=str)
+            await asyncio.to_thread(
+                report_file.write_text,
+                json.dumps(report, indent=2, default=str),
+            )
             
             self.logger.info(f"Backtest report saved to {report_file}")
             

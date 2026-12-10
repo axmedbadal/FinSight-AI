@@ -296,7 +296,7 @@ async def concurrent_write_benchmark(database_url: str, n_writers: int = 100,
         for i in range(n_writers):
             t0 = time.time()
             # Simulate write
-            time.sleep(0.001)
+            await asyncio.sleep(0.001)
             results.append({
                 "writer_id": i,
                 "write_time_ms": (time.time() - t0) * 1000,

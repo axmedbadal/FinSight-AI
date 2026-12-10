@@ -48,19 +48,17 @@ from logging_config import get_logger, setup_logging
 try:
     from correlation_manager import CorrelationManager
     from feature_engineer import FeatureEngineer
+    from finsight_ai.agents.analysis_agent import AnalysisAgent
     from finsight_ai.agents.base_agent import AgentSignalType
     from finsight_ai.agents.consensus_manager import ConsensusManager
     from finsight_ai.agents.mean_reversion_agent import MeanReversionAgent
-    from finsight_ai.core.cache import FeatureCache
+    from finsight_ai.agents.prediction_agent import PredictionAgent
+    from finsight_ai.agents.recommendation_agent import RecommendationAgent
 
     # Phase 5: Council of Experts
     from finsight_ai.agents.trend_agent import TrendAgent
     from finsight_ai.agents.volatility_agent import VolatilityAgent
-    from finsight_ai.agents.seasonality_agent import SeasonalityAgent
-    from finsight_ai.agents.pairs_trading_agent import PairsTradingAgent
-    from finsight_ai.agents.prediction_agent import PredictionAgent
-    from finsight_ai.agents.recommendation_agent import RecommendationAgent
-    from finsight_ai.agents.analysis_agent import AnalysisAgent
+    from finsight_ai.core.cache import FeatureCache
     from ml_trainer import ModelCalibrator
     from news_analyzer import NewsAnalyzer
     from regime_detector import MarketRegime, RegimeDetector
@@ -348,8 +346,13 @@ class SignalGenerator:
                     import asyncio
                     loop = asyncio.new_event_loop()
                     try:
+                        # Bound total provider wait so stalled external feeds
+                        # cannot exceed the 30s per-symbol worker timeout.
                         result = loop.run_until_complete(
-                            self.provider_manager.fetch_all(symbol)
+                            asyncio.wait_for(
+                                self.provider_manager.fetch_all(symbol),
+                                timeout=12.0,
+                            )
                         )
                     finally:
                         loop.close()
@@ -1170,12 +1173,21 @@ class SignalGenerator:
                     if signal:
                         raw_signals.append(signal)
                 except Exception as e:
-                    self.logger.error(f"Error generating signal for {symbol}: {e}")
+                    self.logger.exception(
+                        f"Error generating signal for {symbol} ({type(e).__name__})"
+                    )
         
-        # 3. Correlation-based filtering
+        # 3. Correlation-based filtering (only across actionable directional signals
+        # when >= 2 signals compete; never discard HOLD/NEUTRAL state records)
         final_signals = raw_signals
-        if hasattr(self, 'correlation_manager') and raw_signals:
-            # Calculate correlations for symbols we have signals for
+        actionable_types = (
+            SignalType.BUY, SignalType.SELL,
+            SignalType.STRONG_BUY, SignalType.STRONG_SELL,
+        )
+        actionable_raw = [s for s in raw_signals if s.signal_type in actionable_types]
+        hold_raw = [s for s in raw_signals if s.signal_type not in actionable_types]
+        if hasattr(self, 'correlation_manager') and len(actionable_raw) > 1:
+            # Calculate correlations for symbols with actionable signals
             price_data = {}
             for s in symbols:
                 df = self._load_technical_features(s)
@@ -1185,13 +1197,12 @@ class SignalGenerator:
             if price_data:
                 self.correlation_manager.calculate_correlations(price_data)
                 
-                # Convert TradingSignal objects to dicts for filtering then back
-                signal_dicts = [asdict(s) for s in raw_signals]
+                signal_dicts = [asdict(s) for s in actionable_raw]
                 filtered_dicts = self.correlation_manager.filter_signals_by_correlation(signal_dicts)
                 
-                # Map back to original objects
-                filtered_symbols = [d['symbol'] for d in filtered_dicts]
-                final_signals = [s for s in raw_signals if s.symbol in filtered_symbols]
+                filtered_symbols = {d['symbol'] for d in filtered_dicts}
+                filtered_actionable = [s for s in actionable_raw if s.symbol in filtered_symbols]
+                final_signals = filtered_actionable + hold_raw
         
         generation_time = time.time() - start_time
         self.performance_stats['generation_time'].append(generation_time)

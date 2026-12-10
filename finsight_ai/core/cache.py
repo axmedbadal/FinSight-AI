@@ -23,9 +23,10 @@ import hashlib
 import json
 import threading
 import time
+from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import pandas as pd
 
@@ -53,9 +54,9 @@ class TTLMemoize:
         except Exception:
             return (str(args), str(kwargs))
 
-    def __call__(self, func: Callable) -> Callable:
+    def __call__(self, func: Callable[..., Any]) -> Callable[..., Any]:
         @wraps(func)
-        def wrapper(*args, **kwargs):
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
             key = self._make_key(args, kwargs)
             now = time.monotonic()
             with self._lock:
@@ -87,7 +88,7 @@ class TTLMemoize:
                     "ttl_seconds": self.ttl_seconds}
 
 
-def memoize_ttl(ttl_seconds: float = 60.0, maxsize: int = 128):
+def memoize_ttl(ttl_seconds: float = 60.0, maxsize: int = 128) -> TTLMemoize:
     """Convenience decorator wrapping :class:`TTLMemoize`."""
     return TTLMemoize(ttl_seconds=ttl_seconds, maxsize=maxsize)
 
@@ -114,9 +115,8 @@ class DiskCache:
         if not path.exists():
             return None
         try:
-            with self._lock:
-                with open(path, "r", encoding="utf-8") as fh:
-                    payload = json.load(fh)
+            with self._lock, open(path, "r", encoding="utf-8") as fh:
+                payload = json.load(fh)
             if "expires" in payload and payload["expires"] < time.time():
                 self.delete(key)
                 return None

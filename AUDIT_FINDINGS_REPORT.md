@@ -20,27 +20,27 @@
 
 # DOMAIN 1: CREDENTIALS, SECRETS, AND AUTHENTICATION SURFACE
 
-## Q1.1 — Hardcoded Database Password "REDACTED"
+## Q1.1 — Hardcoded Database Password "<password>"
 
-**Location in config.json:** The string `REDACTED` does **NOT** appear in the current [config.json](file:///c:/Users/Admin/Desktop/Python-Codes/Ai-Agents/FinSight%20AI/config.json). Line 13 reads: `"database_url": "postgresql://postgres:@localhost:5432/finsight"`.
+**Location in config.json:** The string `<password>` does **NOT** appear in the current [config.json](file:///c:/Users/Admin/Desktop/Python-Codes/Ai-Agents/FinSight%20AI/config.json). Line 13 reads: `"database_url": "postgresql://postgres:@localhost:5432/finsight"`.
 
-**However, `REDACTED` IS hardcoded in two other files:**
+**However, `<password>` IS hardcoded in two other files:**
 
 [!!!] **SEVERITY: CRITICAL** | **AFFECTED:** `docker-compose.yml:9`, `docker-compose.yml:26`, `fix_db.py:38`
 
 [docker-compose.yml:9](file:///c:/Users/Admin/Desktop/Python-Codes/Ai-Agents/FinSight%20AI/docker-compose.yml#L9):
 ```yaml
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-REDACTED}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-<password>}
 ```
 
 [docker-compose.yml:26](file:///c:/Users/Admin/Desktop/Python-Codes/Ai-Agents/FinSight%20AI/docker-compose.yml#L26):
 ```yaml
-      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-REDACTED}@finsight-db:5432/finsight
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-<password>}@finsight-db:5432/finsight
 ```
 
 [fix_db.py:38](file:///c:/Users/Admin/Desktop/Python-Codes/Ai-Agents/FinSight%20AI/fix_db.py#L38):
 ```python
-        conn = psycopg2.connect("postgresql://postgres:REDACTED@localhost:5432/finsight")
+        conn = psycopg2.connect("postgresql://postgres:<password>@localhost:5432/finsight")
 ```
 
 ---
@@ -389,6 +389,6 @@ Context managers and hold guard logic swallow exceptions silently (`except Excep
 
 # PRIORITY REMEDIATION ROADMAP
 
-1. **Phase 1 (Security Hardening):** Add REST bearer authentication, redact `/api/settings` output, remove hardcoded `REDACTED` password, restrict SocketIO CORS origins.
+1. **Phase 1 (Security Hardening):** Add REST bearer authentication, redact `/api/settings` output, remove hardcoded `<password>` password, restrict SocketIO CORS origins.
 2. **Phase 2 (Stability & Performance):** Isolate ML training to worker subprocesses, replace Werkzeug with Gunicorn/Eventlet, add `metrics(timestamp)` DB index, enable continuous DB pruning.
 3. **Phase 3 (Trading & Data Integrity):** Deduct exit commissions, fix ML scaler data leakage, add file locks for CSV saving, implement per-source data collector semaphores.

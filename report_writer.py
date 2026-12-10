@@ -71,13 +71,10 @@ from logging_config import get_logger
 
 # Import local modules
 try:
-    from adaptive_retraining import AdaptiveRetrainingSystem as AdaptiveRetrainer
-    from backtester import BacktestConfig, Backtester
+    from backtester import Backtester
     from data_collector import DataCollector
-    from feature_engineer import FeatureEngineer
-    from ml_trainer import ModelTrainer as MLTrainer
     from news_analyzer import NewsAnalyzer
-    from risk_manager import RiskManager, RiskMetrics
+    from risk_manager import RiskManager
 except ImportError as e:
     print(f"Warning: Some modules may not be available: {e}")
 

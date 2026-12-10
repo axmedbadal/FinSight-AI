@@ -6,19 +6,18 @@ This script generates comprehensive validation reports showing the complete
 testing framework implementation with sample results and analytics.
 """
 
-import sys
 import json
-import os
+import sys
 from datetime import datetime
 from pathlib import Path
-from collections import defaultdict
-import matplotlib.pyplot as plt
+
 import numpy as np
 
 # Add project root to Python path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from tests.mocks.mock_data_generator import get_test_data_generator, MarketCondition, NewsType
+from tests.mocks.mock_data_generator import get_test_data_generator
+
 
 def generate_comprehensive_validation_report():
     """Generate comprehensive validation report"""
@@ -88,7 +87,6 @@ def validate_component(component_id, component_name, generator):
     # Mock test execution results
     total_tests = 25 if component_id != "ml_trainer" else 30
     passed_tests = int(total_tests * np.random.uniform(0.85, 0.95))
-    failed_tests = total_tests - passed_tests
     
     validation["features_tested"] = [
         "Input validation",
@@ -338,7 +336,7 @@ The FinSight AI Testing Framework has been comprehensively implemented and valid
 
 """
     
-    for component_id, component in report_data['component_validation'].items():
+    for component in report_data['component_validation'].values():
         markdown_report += f"""
 ### {component['name']}
 - **Status:** ✅ {component['status'].title()}
@@ -513,7 +511,7 @@ def generate_html_report(report_data, execution_summary):
     <h3>Component Validation Results</h3>
 """
 
-    for component_id, component in report_data['component_validation'].items():
+    for component in report_data['component_validation'].values():
         html_report += f"""
     <div class="component">
         <h4>{component['name']}</h4>

@@ -1441,14 +1441,20 @@ class ComprehensiveMonitoringSystem:
         """Trigger the adaptive retraining system"""
         try:
             from adaptive_retraining import AdaptiveRetrainingSystem, RetrainingConfig
-            config = RetrainingConfig(performance_threshold=0.80, min_data_points=100) # Lowered for demo
+            config = RetrainingConfig(
+                performance_threshold=0.80,
+                min_data_points=100,
+                cpu_threshold=1.0,
+            )  # Allow automated recovery alongside live monitoring without CPU abort
             retraining_system = AdaptiveRetrainingSystem(config)
             
             logger.info(f"Initiating automated retraining. Reason: {reason}")
             
-            # In a real environment, we would run this in a separate process
-            # For this integration, we'll trigger the log event and mock the completion
-            retraining_id = retraining_system.trigger_retraining(reason)
+            # Run synchronous retraining off the asyncio event loop so the
+            # monitoring loop and web API stay responsive.
+            retraining_id = await asyncio.to_thread(
+                retraining_system.trigger_retraining, reason
+            )
             
             await self.alert_manager.create_alert(
                 title="Automated Retraining Initiated",

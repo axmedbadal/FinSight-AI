@@ -1,6 +1,5 @@
 """Tests for Advanced Alpha Filters — Liquidation Cluster, OFI, Funding Convergence."""
 
-import numpy as np
 import pandas as pd
 
 from alpha_filters import (

@@ -75,11 +75,20 @@ def _bool_param(val):
         return val
     return 1 if val else 0
 
+# Allow tests / multi-instance setups to bind a different port.
+API_PORT = int(os.environ.get('FINAPI_PORT', '5000'))
+_ALLOWED_ORIGINS = list(dict.fromkeys([
+    "http://localhost:5000",
+    "http://127.0.0.1:5000",
+    f"http://localhost:{API_PORT}",
+    f"http://127.0.0.1:{API_PORT}",
+]))
+
 app = Flask(__name__,
             static_folder=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static'),
             static_url_path='/static')
 app.config['SECRET_KEY'] = os.getenv('FINSIGHT_SECRET_KEY') or os.getenv('SECRET_KEY') or os.urandom(24).hex()
-CORS(app, origins=["http://localhost:5000", "http://127.0.0.1:5000"])
+CORS(app, origins=_ALLOWED_ORIGINS)
 app.config['MAX_CONTENT_LENGTH'] = 1 * 1024 * 1024  # 1MB limit
 
 # Enable gzip compression for all responses (reduces transfer size ~70%)
@@ -96,12 +105,10 @@ def add_cache_headers(response):
         response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
     return response
 
-socketio = SocketIO(app, cors_allowed_origins=["http://localhost:5000", "http://127.0.0.1:5000"], async_mode='threading')
+socketio = SocketIO(app, cors_allowed_origins=_ALLOWED_ORIGINS, async_mode='threading')
 
 # Generate or load API token
 API_TOKEN = os.environ.get('FINAPI_TOKEN') or secrets.token_urlsafe(32)
-# Allow tests / multi-instance setups to bind a different port.
-API_PORT = int(os.environ.get('FINAPI_PORT', '5000'))
 logger.info(f"API token: {API_TOKEN[:8]}...")  # Log first 8 chars only
 
 @app.before_request
@@ -144,7 +151,6 @@ def _make_metric_push_callback():
     _throttle_interval = 1.0  # seconds
 
     def push_metric(metric):
-        nonlocal _last_throttle, _throttle_interval
         try:
             # Throttle high-frequency market data to 1 push/second per symbol
             if metric.metric_type in ('market_data',):
@@ -702,10 +708,19 @@ def get_market_insights(symbol):
         from feature_engineer import FeatureEngineer
         from signal_generator import SignalGenerator
         
+        _cfg = {}
+        _cfg_path = _PROJECT_ROOT / 'config.json'
+        if _cfg_path.exists():
+            try:
+                with open(_cfg_path, 'r', encoding='utf-8') as _f:
+                    _cfg = json.load(_f)
+            except Exception:
+                _cfg = {}
+
         async def fetch_insights():
             collector = DataCollector(max_concurrent_requests=5)
             fe = FeatureEngineer()
-            sg = SignalGenerator()
+            sg = SignalGenerator(config=_cfg)
             
             timeframes = ['5m', '15m', '1h', '4h', '1d']
             results = []
@@ -916,6 +931,7 @@ def get_trading_winrate():
             'total_trades': total
         })
     except Exception as e:
+        logger.exception("Error in /api/trading/winrate")
         return jsonify({'success': False, 'error': str(e)}), 500
 
 @app.route('/api/trading/profit_factor', methods=['GET'])
@@ -2552,27 +2568,18 @@ def get_ensemble_status():
 
 
 def _has_torch():
-    try:
-        import torch
-        return True
-    except ImportError:
-        return False
+    import importlib.util
+    return importlib.util.find_spec("torch") is not None
 
 
 def _has_xgb():
-    try:
-        import xgboost
-        return True
-    except ImportError:
-        return False
+    import importlib.util
+    return importlib.util.find_spec("xgboost") is not None
 
 
 def _has_tabnet():
-    try:
-        import pytorch_tabnet
-        return True
-    except ImportError:
-        return False
+    import importlib.util
+    return importlib.util.find_spec("pytorch_tabnet") is not None
 
 
 # ── Signal Validation Endpoints ─────────────────────────────────────
@@ -2761,7 +2768,6 @@ def start_monitoring_system():
     For purely standalone use (python monitoring_api.py), the caller should
     start the data-collection loop separately; see __main__ below.
     """
-    global monitoring_system
     _get_monitoring_system()           # lazy-init; no-op if already set
     _inject_socketio_callbacks()
     _start_trade_event_listener()

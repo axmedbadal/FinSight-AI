@@ -721,13 +721,13 @@ All entries in `errors.log` from 2025-11-06 through 2025-12-18 are from `test_lo
 
 ### 8.1 API Key Management
 - **Storage:** `.env` file (placeholder values only — no real keys in repo)
-- **DB password:** Hardcoded in `config.json` as `REDACTED` (CRITICAL)
+- **DB password:** Hardcoded in `config.json` as `<password>` (CRITICAL)
 - **Key permissions:** Read-only on Binance (no withdrawal)
 - **IP whitelist:** Not configured
 - **Key rotation:** Never done
 
 ### 8.2 Code Security
-- **Secrets in code:** DB password `REDACTED` in `config.json` (in git history)
+- **Secrets in code:** DB password `<password>` in `config.json` (in git history)
 - **Dependency scanning:** Not done
 - **Known CVEs:** Unknown (torch, transformers, selenium have known CVEs in older versions)
 
@@ -781,7 +781,7 @@ All entries in `errors.log` from 2025-11-06 through 2025-12-18 are from `test_lo
 
 1. **No live performance data** — System can now execute trades on TimescaleDB, but there is still no sustained run of real paper trading. Performance remains hypothetical/short-session only.
 
-2. **DB password historically in git** — Earlier `config.json` snapshots contained `postgresql://postgres:REDACTED@localhost:5432/finsight`. Rotate the DB password and purge git history if this codebase ever leaves the local machine. On-box the DB is localhost-only.
+2. **DB password historically in git** — Earlier `config.json` snapshots contained `postgresql://postgres:<password>@localhost:5432/finsight`. Rotate the DB password and purge git history if this codebase ever leaves the local machine. On-box the DB is localhost-only.
 
 3. **Dead code archived but not deleted** — `optimized_*.py`, `*_demo.py`, `error_handling/`, and the old mobile app were moved to `archive/` (subdirs: `dead_code`, `demos`, `docs`, `subsystems`) in commit `d728838`. They no longer import or execute, but physically remain in the repo.
 

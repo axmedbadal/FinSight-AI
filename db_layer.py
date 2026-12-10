@@ -13,8 +13,8 @@ Architecture:
 - Hypertable creation for TimescaleDB time-series tables
 
 The system defaults to SQLite for backward compatibility. To use TimescaleDB:
-1. Set DB_BACKEND=timescaledb in environment or config
-2. Set DATABASE_URL=postgresql://user:pass@host:port/dbname
+1. Set DB_BACKEND=timescaledb in the environment, .env, or config
+2. Set DATABASE_URL=postgresql://user:pass@host:port/dbname (environment or .env)
 3. The manager will auto-create hypertables and migrate schema
 
 Usage:
@@ -45,6 +45,11 @@ try:
 except ImportError:
     asyncpg = None
     _HAS_ASYNCPG = False
+
+try:
+    from dotenv import dotenv_values
+except ImportError:  # python-dotenv is optional; real environment variables always work
+    dotenv_values = None
 
 
 # Tables that should be TimescaleDB hypertables (time-series data)
@@ -269,7 +274,7 @@ class DatabaseManager:
     Automatically selects backend based on config or environment variables.
     Provides a uniform async API regardless of backend.
 
-    Environment variables:
+    Environment variables (or the git-ignored .env):
         DB_BACKEND: "sqlite" or "timescaledb"
         DATABASE_URL: PostgreSQL connection string
     """
@@ -281,9 +286,9 @@ class DatabaseManager:
         # Explicitly-passed config is authoritative. Only fall back to
         # environment + config.json when no config was supplied.
         if not explicit_config:
-            # Override from environment first, then config.json
-            backend = os.environ.get("DB_BACKEND", self._config.backend)
-            db_url = os.environ.get("DATABASE_URL", self._config.database_url)
+            # Override from the environment or .env first, then config.json
+            backend = _env_setting("DB_BACKEND") or self._config.backend
+            db_url = _env_setting("DATABASE_URL") or self._config.database_url
 
             # Also check config.json for database section
             try:
@@ -384,16 +389,26 @@ def get_database_manager(config: dict | None = None) -> DatabaseManager:
 import os as _os
 import sqlite3 as _sqlite3
 
+
+def _env_setting(key: str) -> str:
+    """Environment variable, else the same key from the git-ignored .env file."""
+    value = _os.environ.get(key, "")
+    if value or dotenv_values is None:
+        return value
+    dotenv_path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), ".env")
+    return dotenv_values(dotenv_path).get(key) or ""
+
+
 # Global singleton — determines backend from environment once
 """Sync connection helper — drop-in replacement for sqlite3.connect()
 All connections route through this function, making the backend switch
 a single config change (DB_BACKEND env var or config.json).
 """
 
-# Read backend config from environment first, then config.json
-_DB_BACKEND = _os.environ.get("DB_BACKEND", "")
+# Read backend config from the environment first, then .env, then config.json
+_DB_BACKEND = _env_setting("DB_BACKEND")
 _DB_PATH = _os.environ.get("DB_PATH", "data/monitoring.db")
-_DATABASE_URL = _os.environ.get("DATABASE_URL", "")
+_DATABASE_URL = _env_setting("DATABASE_URL")
 
 # Also check config.json for database section
 if not _DB_BACKEND or not _DATABASE_URL:
@@ -401,7 +416,8 @@ if not _DB_BACKEND or not _DATABASE_URL:
         import json as _json
         _cfg_path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "config.json")
         if _os.path.exists(_cfg_path):
-            _raw = _json.loads(open(_cfg_path).read())
+            with open(_cfg_path, encoding="utf-8") as _f:
+                _raw = _json.load(_f)
             _db_cfg = _raw.get("database", {})
             if not _DB_BACKEND:
                 _DB_BACKEND = _db_cfg.get("backend", "sqlite")
@@ -688,7 +704,7 @@ def get_sync_connection(db_path: str = "") -> _sqlite3.Connection:
     CWD-relative copy) and causing `with get_sync_connection(...)` blocks to
     close the shared connection out from under other users.
     """
-    global _sync_conn_map, _pg_fellback
+    global _pg_fellback
 
     path = db_path or _DB_PATH
     path_key = os.path.abspath(path) if path else ''

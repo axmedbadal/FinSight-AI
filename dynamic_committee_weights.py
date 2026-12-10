@@ -94,8 +94,7 @@ class DynamicCommitteeWeights:
         div_factors = self._diversity_factors(diversity_scores or {})
 
         adjusted = {}
-        for name in DEFAULT_WEIGHTS:
-            base = DEFAULT_WEIGHTS[name]
+        for name, base in DEFAULT_WEIGHTS.items():
             pf = perf_factors.get(name, 1.0)
             rf = regime_factors.get(name, 1.0)
             df = div_factors.get(name, 1.0)

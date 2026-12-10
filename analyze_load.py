@@ -22,7 +22,9 @@ for i in range(30):
         break
     except Exception:
         if i == 29:
-            print("Server failed to start"); proc.kill(); sys.exit(1)
+            print("Server failed to start")
+            proc.kill()
+            sys.exit(1)
 
 from playwright.sync_api import sync_playwright
 

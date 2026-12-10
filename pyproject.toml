@@ -1,0 +1,13 @@
+# Tooling configuration. Application settings live in config.json.
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+
+[tool.ruff.lint]
+# Pin the ruleset explicitly: ruff occasionally expands its defaults, which
+# would otherwise break `make lint` / CI without any code change.
+select = ["E4", "E7", "E9", "F"]
+ignore = [
+    # Entry points deliberately extend sys.path before importing project modules.
+    "E402",
+]

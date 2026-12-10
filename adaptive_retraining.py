@@ -908,22 +908,49 @@ class ResourceManager:
         }
     
     def check_resource_availability(self) -> bool:
-        """Check if sufficient resources are available for retraining"""
-        current_memory_gb = psutil.virtual_memory().used / (1024**3)
-        current_cpu_percent = psutil.cpu_percent(interval=1)
-        
-        # Check memory usage
-        if current_memory_gb > self.resource_limits['memory_gb']:
-            logging.warning(f"Insufficient memory: {current_memory_gb:.2f}GB > {self.resource_limits['memory_gb']}GB")
+        """Check if sufficient resources are available for retraining."""
+        vm = psutil.virtual_memory()
+        current_memory_gb = vm.used / (1024**3)
+        available_memory_gb = vm.available / (1024**3)
+
+        # On 8 GB hosts total OS used RAM regularly sits near memory_limit_gb;
+        # only fail when total usage exceeds the limit AND free headroom is < 0.5 GB.
+        if (
+            current_memory_gb > self.resource_limits['memory_gb']
+            and available_memory_gb < 0.5
+        ):
+            logging.warning(
+                f"Insufficient memory: used={current_memory_gb:.2f}GB > "
+                f"{self.resource_limits['memory_gb']}GB "
+                f"(available={available_memory_gb:.2f}GB)"
+            )
             return False
-        
-        # Check CPU usage — only block on genuine overload, not transient spikes
-        cpu_hard_cap = min(max(self.resource_limits['cpu_threshold'], 0.9), 1.0)
+
+        # Sample CPU briefly (up to 3 readings 1s apart when busy) so a transient
+        # startup/import spike doesn't abort retraining; only reject on sustained saturation.
+        cpu_hard_cap = min(max(self.resource_limits['cpu_threshold'], 0.95), 1.0)
+        current_cpu_percent = psutil.cpu_percent(interval=0.5)
         if current_cpu_percent / 100 > cpu_hard_cap:
-            logging.warning(f"High CPU usage: {current_cpu_percent:.1f}% > {cpu_hard_cap*100}%")
-            return False
-        
-        logging.info(f"Resources available: Memory={current_memory_gb:.2f}GB, CPU={current_cpu_percent:.1f}%")
+            samples = [current_cpu_percent]
+            for _ in range(2):
+                time.sleep(1.0)
+                samples.append(psutil.cpu_percent(interval=0.5))
+            avg_cpu = sum(samples) / len(samples)
+            if min(samples) / 100 > cpu_hard_cap and avg_cpu / 100 > cpu_hard_cap:
+                logging.warning(
+                    f"High CPU usage sustained: {avg_cpu:.1f}% > {cpu_hard_cap*100:.1f}%"
+                )
+                return False
+            current_cpu_percent = samples[-1]
+        elif current_cpu_percent > 95.0:
+            logging.warning(
+                f"CPU busy ({current_cpu_percent:.1f}%); proceeding with throttled workers"
+            )
+
+        logging.info(
+            f"Resources available: Memory={current_memory_gb:.2f}GB "
+            f"(avail={available_memory_gb:.2f}GB), CPU={current_cpu_percent:.1f}%"
+        )
         return True
     
     def optimize_data_processing(self, data_size: int) -> dict[str, Any]:

@@ -19,7 +19,7 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(
 logger = logging.getLogger(__name__)
 
 
-def example_basic_sentiment_analysis():
+def example_basic_sentiment_analysis() -> None:
     """Example: Basic sentiment analysis of financial news"""
     
     logger.info("=== Basic Sentiment Analysis Example ===")
@@ -63,7 +63,7 @@ def example_basic_sentiment_analysis():
     logger.info(f"Results saved to: {saved_file}")
 
 
-def example_financial_specific_sentiment():
+def example_financial_specific_sentiment() -> None:
     """Example: Using FinBERT for financial-specific sentiment analysis"""
     
     logger.info("\\n=== Financial-Specific Sentiment Analysis (FinBERT) ===")
@@ -113,7 +113,7 @@ def example_financial_specific_sentiment():
     logger.info(f"24h Temporal Analysis: {temporal_analysis}")
 
 
-def example_social_media_sentiment():
+def example_social_media_sentiment() -> None:
     """Example: Analyzing social media sentiment for trading signals"""
     
     logger.info("\\n=== Social Media Sentiment Analysis ===")
@@ -145,7 +145,7 @@ def example_social_media_sentiment():
         logger.info(f"  Signal: {result.trading_signal}, Confidence: {result.confidence:.3f}")
 
 
-def example_composite_sentiment():
+def example_composite_sentiment() -> None:
     """Example: Creating composite sentiment scores from multiple sources"""
     
     logger.info("\\n=== Composite Sentiment Analysis ===")
@@ -211,7 +211,7 @@ def example_composite_sentiment():
         logger.info(f"    Contribution: {data['contribution']:.3f}")
 
 
-def example_model_management():
+def example_model_management() -> None:
     """Example: Model management and caching"""
     
     logger.info("\\n=== Model Management Example ===")
@@ -244,7 +244,7 @@ def example_model_management():
         logger.info(f"  Score: {result.score:.3f}")
 
 
-def example_load_previous_results():
+def example_load_previous_results() -> None:
     """Example: Loading and analyzing previous sentiment results"""
     
     logger.info("\\n=== Loading Previous Results Example ===")

@@ -168,8 +168,10 @@ class NewsAPIClient:
             params['q'] = 'finance OR market OR stock OR investment'
         
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(f"{self.base_url}/everything", params=params) as response:
+            async with (
+                aiohttp.ClientSession() as session,
+                session.get(f"{self.base_url}/everything", params=params) as response,
+            ):
                     if response.status == 200:
                         data = await response.json()
                         self.quota_used += 1

@@ -5,8 +5,6 @@ past (mirrors ``MonitoringService._execute_monitor_trades``).
 """
 from datetime import datetime, timedelta
 
-import pytest
-
 
 def _signal_is_expired(metadata, now=None):
     now = now or datetime.now()
