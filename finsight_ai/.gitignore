@@ -80,11 +80,10 @@ Thumbs.db
 logs/
 *.log
 
-# Data
+# Data (package source files such as core/theme.json stay tracked)
 data/raw/
 data/processed/
 *.csv
-*.json
 *.pickle
 *.pkl
 

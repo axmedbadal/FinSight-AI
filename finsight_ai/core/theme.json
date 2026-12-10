@@ -1,0 +1,119 @@
+{
+  "version": "2.0.0",
+  "name": "FinSight Dark Terminal",
+  "colors": {
+    "background": {
+      "primary": "#0D0E12",
+      "secondary": "#14151A",
+      "tertiary": "#1A1B22",
+      "elevated": "#1E1F28",
+      "sidebar": "#0A0B0E"
+    },
+    "border": {
+      "default": "#2A2B35",
+      "hover": "#3A3B45",
+      "active": "#4A4B55"
+    },
+    "text": {
+      "primary": "#FFFFFF",
+      "secondary": "#9CA3AF",
+      "tertiary": "#6B7280",
+      "muted": "#4B5563"
+    },
+    "semantic": {
+      "bullish": "#22C55E",
+      "bearish": "#EF4444",
+      "neutral": "#F59E0B",
+      "caution": "#F97316",
+      "info": "#3B82F6"
+    },
+    "accent": {
+      "primary": "#3B82F6",
+      "secondary": "#8B5CF6",
+      "live": "#22C55E"
+    },
+    "chart": {
+      "candleUp": "#22C55E",
+      "candleDown": "#EF4444",
+      "emaShort": "#F59E0B",
+      "emaLong": "#8B5CF6",
+      "support": "#22C55E",
+      "resistance": "#EF4444",
+      "grid": "#1E1F28",
+      "volumeUp": "rgba(34,197,94,0.3)",
+      "volumeDown": "rgba(239,68,68,0.3)"
+    }
+  },
+  "typography": {
+    "family": {
+      "primary": "Inter, system-ui, -apple-system, sans-serif",
+      "monospace": "JetBrains Mono, Fira Code, SF Mono, monospace"
+    },
+    "size": {
+      "display": "32px",
+      "h1": "24px",
+      "h2": "18px",
+      "h3": "14px",
+      "body": "13px",
+      "caption": "11px",
+      "dataLg": "20px",
+      "dataMd": "16px",
+      "dataSm": "12px"
+    },
+    "weight": {
+      "normal": "400",
+      "medium": "500",
+      "semibold": "600",
+      "bold": "700"
+    }
+  },
+  "spacing": {
+    "xs": "4px",
+    "sm": "8px",
+    "md": "12px",
+    "lg": "16px",
+    "xl": "20px",
+    "2xl": "24px",
+    "3xl": "32px"
+  },
+  "radius": {
+    "sm": "4px",
+    "md": "8px",
+    "lg": "12px",
+    "xl": "16px"
+  },
+  "layout": {
+    "sidebarWidth": "240px",
+    "rightPanelWidth": "320px",
+    "headerHeight": "56px",
+    "cardPadding": "16px",
+    "cardGap": "12px",
+    "sectionGap": "20px"
+  },
+  "animation": {
+    "fast": "100ms ease",
+    "base": "150ms cubic-bezier(0.4, 0, 0.2, 1)",
+    "slow": "200ms ease",
+    "stagger": "50ms"
+  },
+  "light": {
+    "background": {
+      "primary": "#F8F9FA",
+      "secondary": "#FFFFFF",
+      "tertiary": "#F1F3F4",
+      "elevated": "#E8EAED",
+      "sidebar": "#FFFFFF"
+    },
+    "border": {
+      "default": "#DADCE0",
+      "hover": "#BDC1C6",
+      "active": "#9AA0A6"
+    },
+    "text": {
+      "primary": "#202124",
+      "secondary": "#5F6368",
+      "tertiary": "#80868B",
+      "muted": "#9AA0A6"
+    }
+  }
+}
