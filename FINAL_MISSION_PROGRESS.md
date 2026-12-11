@@ -114,11 +114,21 @@ limitation or an authorization step.
 
 ## Next session checklist
 
-- [ ] Push `engineering/completion-pass` and open a PR.
+- [x] Push `engineering/completion-pass` and open a PR — **PR #15**.
+- [x] Close obsolete Dependabot PRs #6–#11, #13, #14 (superseded by the
+      consolidated manifests).
 - [ ] Confirm CI: `lint`, `compile`, `test`, `smoke-api`, `security`.
 - [ ] Inspect the `docker` job result; fix `Dockerfile`/compose if it fails.
 - [ ] Run the audit on Python 3.11+ and update `SECURITY_AUDIT_REPORT.md`.
-- [ ] Close obsolete Dependabot PRs #6–#11 after the shims merge.
 - [ ] Add the social preview image.
 - [ ] Request release authorization; publish `v1.0.0-rc.1`.
 - [ ] Promote to `v1.0.0` after Docker + 3.11 audit are green.
+
+## Final local verification (2026-12-11)
+
+| Check | Result |
+|:--|:--|
+| `pytest` (3 smoke files excluded) | 637 passed in 62.56 s |
+| `ruff check .` | All checks passed |
+| `scripts/import_smoke.py` | 20/20 core modules |
+| `scripts/audit_dependencies.py` | Exit 0 — 0 actionable, 97 blocked on Python 3.10 |
