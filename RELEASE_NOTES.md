@@ -1,18 +1,17 @@
 # Release Notes
 
-## Recommended version: `v1.0.0`
+## Released: `v1.0.0` (2026-12-11)
 
 The codebase is feature-complete and every verification gate is green:
 
-1. The Docker image/compose stack **builds successfully in CI** (`docker` job,
-   run `48694325524`).
+1. The Docker image/compose stack **builds successfully in CI** (`docker` job).
 2. The dependency audit is clean on **both** Python 3.10 (floor) and 3.11
    (recommended). On 3.11 the only blocked advisories are four `orjson` CVEs
    with no published fix.
 
-Publishing `v1.0.0` is justified. `v1.0.0-rc.1` remains a conservative option if
-a short soak period is preferred. Do not tag a release without the owner's
-authorization.
+`v1.0.0` was tagged and published after the merge commit passed the full CI
+matrix on `main`. Release:
+<https://github.com/axmedbadal/FinSight-AI/releases/tag/v1.0.0>.
 
 ## Highlights
 

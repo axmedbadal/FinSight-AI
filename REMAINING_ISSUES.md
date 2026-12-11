@@ -11,15 +11,10 @@ or are **known limitations** that should stay documented.
 
 ## 1. Release blockers
 
-### 1.1 Release/tag authorization
-
-- **What:** creating a GitHub release or pushing a tag requires the owner's
-  explicit authorization.
-- **Status:** not done. All verification gates are now green (Docker build in CI,
-  dependency audit on Python 3.10 and 3.11, tests, lint, imports). The only
-  remaining step is the owner's decision to merge PR #15 and tag a release.
-- **Recommendation:** `v1.0.0` is now justified; `v1.0.0-rc.1` is the
-  conservative choice if a short soak period is preferred.
+**None.** `v1.0.0` was released on 2026-12-11 after the merge commit
+`6404063` passed the full CI matrix on `main` (run `48744481993`): lint,
+compile, test against TimescaleDB, smoke-api, security on 3.10 and 3.11, and
+the Docker build.
 
 ### Resolved in this pass
 

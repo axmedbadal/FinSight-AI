@@ -290,12 +290,12 @@ FinSight-AI/
 
 ### Release status
 
-The target is **`v1.0.0`**. Every verification gate is green in CI: lint,
-compile, tests against TimescaleDB, API smoke tests, the dependency audit on
-Python 3.10 **and** 3.11, and the Docker build. The only remaining steps are
-owner authorization to merge and tag — see
-[`REMAINING_ISSUES.md`](REMAINING_ISSUES.md) and
-[`OPEN_SOURCE_READINESS_REPORT.md`](OPEN_SOURCE_READINESS_REPORT.md).
+**`v1.0.0` is released** — see the
+[release notes](https://github.com/axmedbadal/FinSight-AI/releases/tag/v1.0.0).
+Every verification gate is green in CI: lint, compile, tests against
+TimescaleDB, API smoke tests, the dependency audit on Python 3.10 **and** 3.11,
+and the Docker build. Open follow-ups are tracked in
+[`REMAINING_ISSUES.md`](REMAINING_ISSUES.md).
 
 ---
 

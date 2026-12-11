@@ -2,19 +2,18 @@
 
 **Date:** 2026-12-11
 **Repository:** [axmedbadal/FinSight-AI](https://github.com/axmedbadal/FinSight-AI)
-**Recommended release:** `v1.0.0`
-**Branch:** `engineering/completion-pass`
+**Released:** `v1.0.0` (2026-12-11)
+**Branch:** `main`
 
 ---
 
 ## 1. Verdict
 
-**Ready for a public `v1.0.0` release.** The repository is licensed, documented,
-tested, and configured for contributors. Every verification gate is green:
-tests, lint, imports, dependency audit on Python 3.10 **and** 3.11, the
-TimescaleDB test run, and the Docker build — all confirmed in CI run
-`48694325524`. Merging PR #15 and creating the tag are the only remaining steps,
-and both need the owner's authorization.
+**Released as `v1.0.0`.** The repository is licensed, documented, tested, and
+configured for contributors. Every verification gate is green: tests, lint,
+imports, dependency audit on Python 3.10 **and** 3.11, the TimescaleDB test run,
+and the Docker build — confirmed both on the pull request and on `main` after
+the merge.
 
 | Area | Score | Notes |
 |:--|:--:|:--|
@@ -118,15 +117,14 @@ something was not run, it says so.
 
 ---
 
-## 4. What still needs to happen before `v1.0.0`
+## 4. Post-release status
 
-All engineering and verification work is complete. Only owner actions remain:
+`v1.0.0` is released; nothing blocks it. Remaining manual/environmental actions:
 
-1. Merge PR #15 (branch `engineering/completion-pass` → `main`). `main` is
-   protected, so this must go through the pull request.
-2. Authorize and create the release/tag.
-3. Optional: upload `docs/social-preview.png` under
+1. Optional: upload `docs/social-preview.png` under
    Settings → General → Social preview (GitHub has no API for this field).
+2. Optional: add a compose-up runtime smoke test; CI builds the image but does
+   not boot the stack.
 
 Optional engineering follow-ups (not release blockers):
 
@@ -136,15 +134,13 @@ Optional engineering follow-ups (not release blockers):
 
 ---
 
-## 5. Release recommendation
+## 5. Release outcome
 
-Publish **`v1.0.0`**. Every gate that can be verified in CI is green, including
-the Docker build and the dependency audit on the recommended 3.11 interpreter.
-The only residual security note is four `orjson` advisories with no published
-fix, documented in [REMAINING_ISSUES.md](REMAINING_ISSUES.md); they do not block
-a release and are not used directly. If a short soak period is preferred,
-`v1.0.0-rc.1` is a defensible conservative choice, but it is no longer required
-by verification.
+**`v1.0.0` was published on 2026-12-11.** Every gate that can be verified in CI
+was green, including the Docker build and the dependency audit on the recommended
+3.11 interpreter. The only residual security note is four `orjson` advisories
+with no published fix, documented in [REMAINING_ISSUES.md](REMAINING_ISSUES.md);
+they do not block a release and are not used directly.
 
 ---
 

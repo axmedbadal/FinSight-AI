@@ -1,9 +1,8 @@
 # Final Mission Progress
 
 **Last updated:** 2026-12-11
-**Branch:** `engineering/completion-pass`
-**Overall status:** implementation and verification complete. All CI gates green.
-Only owner authorization to merge/tag remains.
+**Branch:** `main` (released)
+**Overall status:** complete. **`v1.0.0` released**; all CI gates green on `main`.
 
 This is the consolidated status of the 25-phase engineering mission. Phases are
 workstreams, not calendar items. "Done" means the work is implemented and
@@ -39,7 +38,7 @@ not that the work is missing.
 | 21 | Changelog and release notes | ✅ Done | `CHANGELOG.md`, `RELEASE_NOTES.md` |
 | 22 | Audit reports | ✅ Done | Readiness, verification, security, performance, architecture, remaining issues |
 | 23 | Docker verification | ✅ Done | `docker compose build` passed in CI (`docker` job, run `48694325524`) |
-| 24 | Release / tag | ⛔ Awaiting owner | All gates green; needs owner authorization. Recommended `v1.0.0` |
+| 24 | Release / tag | ✅ Done | `v1.0.0` tagged at merge commit `6404063` and published |
 | 25 | Final full verification | ✅ Done | Local + CI: tests, lint, imports, audit (3.10 + 3.11), Docker — `SYSTEM_VERIFICATION_REPORT.md` |
 
 Legend: ✅ done · ⛔ blocked (external) · ⚠️ done with caveat
@@ -104,16 +103,14 @@ Legend: ✅ done · ⛔ blocked (external) · ⚠️ done with caveat
 
 ## Open items
 
-1. **Release authorization** — owner must approve merging PR #15 and creating the
-   tag/release.
-2. **Social preview upload** — the 1280×640 card exists at
+1. **Social preview upload** — the 1280×640 card exists at
    `docs/social-preview.png`; GitHub requires a manual upload under
    Settings → General → Social preview (no REST API for that field).
-3. **Docker runtime boot** — the image builds in CI; a full compose-up smoke test
+2. **Docker runtime boot** — the image builds in CI; a full compose-up smoke test
    is not part of CI.
 
-No open item is a hidden code failure. Each is either an authorization step or a
-manual/environmental action.
+No open item is a hidden code failure. Each is a manual or environmental action;
+`v1.0.0` is released.
 
 ---
 
@@ -128,8 +125,8 @@ manual/environmental action.
 - [x] Run the audit on Python 3.11 — **0 actionable, 4 blocked `orjson`**;
       `security (3.11)` green.
 - [x] Add the social preview image — `docs/social-preview.png` + generator.
+- [x] Merge PR #15 and tag `v1.0.0` — main CI run `48744481993` green.
 - [ ] Upload the social preview in repository Settings (manual).
-- [ ] Request release authorization; merge PR #15 and tag `v1.0.0`.
 
 ## Final verification (2026-12-11)
 

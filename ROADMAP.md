@@ -3,7 +3,7 @@
 This roadmap separates verified work from intentions. Items are not promises;
 they are the maintainers' current priorities.
 
-## Now (v1.0 readiness)
+## Now (v1.0 released)
 
 - [x] Single canonical dependency manifest with security floors
 - [x] Remove unused heavy dependencies (`torchvision`, `torchtext`)
@@ -17,6 +17,7 @@ they are the maintainers' current priorities.
 - [x] Verify the Docker build in CI (`docker compose build` green)
 - [x] Run the dependency audit on Python 3.11+ (0 actionable; 4 no-fix `orjson`)
 - [x] Add a social preview image (`docs/social-preview.png`, 1280×640)
+- [x] Merge PR #15 and publish `v1.0.0`
 
 ## Next
 
