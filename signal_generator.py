@@ -59,7 +59,6 @@ try:
     from finsight_ai.agents.trend_agent import TrendAgent
     from finsight_ai.agents.volatility_agent import VolatilityAgent
     from finsight_ai.core.cache import FeatureCache
-    from ml_trainer import ModelCalibrator
     from news_analyzer import NewsAnalyzer
     from regime_detector import MarketRegime, RegimeDetector
     from whale_tracker import WhaleTracker
@@ -292,7 +291,16 @@ class SignalGenerator:
             self.ml_model = None
             self.scaler = StandardScaler()
             self.model_trained = False
-            self.calibrator = ModelCalibrator.load(str(self.data_dir / "models" / "calibration.pkl"))
+            # Lazy import: ml_trainer pulls in torch (~7s) and is only needed
+            # when a calibration artefact is loaded.
+            try:
+                from ml_trainer import ModelCalibrator
+            except ImportError:  # pragma: no cover - optional heavy dependency
+                ModelCalibrator = None
+            if ModelCalibrator is not None:
+                self.calibrator = ModelCalibrator.load(
+                    str(self.data_dir / "models" / "calibration.pkl")
+                )
             
             # Phase 5: Initialize Council of Experts
             self.agents = [

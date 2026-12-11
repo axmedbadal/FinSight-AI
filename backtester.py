@@ -18,7 +18,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from scipy.optimize import differential_evolution
@@ -1063,7 +1062,18 @@ class ReportGenerator:
         """
     
     def _generate_charts(self, backtester: Backtester, strategy_name: str):
-        """Generate standalone chart files"""
+        """Generate standalone chart files.
+
+        Matplotlib is imported lazily so importing the backtester (and the
+        whole CLI) does not pay the multi-second pyplot/font-cache cost.
+        """
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        os.makedirs(f"{self.output_dir}/charts", exist_ok=True)
+
         # Equity curve
         plt.figure(figsize=(12, 6))
         plt.plot(backtester.equity_curve.index, backtester.equity_curve.values)

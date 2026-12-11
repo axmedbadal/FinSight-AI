@@ -41,8 +41,18 @@ class TestHeterogeneousEnsemble:
 
     def test_train_with_sufficient_data(self):
         from heterogeneous_ensemble import HeterogeneousEnsemble
-        ens = HeterogeneousEnsemble(model_dir=tempfile.mkdtemp(), walk_forward_rounds=5)
-        X, y = self._make_data(n=150)
+
+        # Keep the walk-forward/stacking path covered while bounding runtime:
+        # the production defaults (50 epochs, 200 trees) make this single test
+        # exceed the CI per-test timeout on slower CPUs.
+        ens = HeterogeneousEnsemble(
+            model_dir=tempfile.mkdtemp(),
+            walk_forward_rounds=3,
+            lstm_config={"hidden_dim": 16, "num_layers": 1, "epochs": 5},
+            xgb_config={"n_estimators": 10, "max_depth": 3},
+            tabnet_config={"max_epochs": 5},
+        )
+        X, y = self._make_data(n=120)
         if not ens._base_learners:
             pytest.skip("No base learners available")
         result = ens.train(X, y)

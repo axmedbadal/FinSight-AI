@@ -81,7 +81,7 @@ _MONITORING_SCHEMA = (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
         value TEXT,
-        timestamp TEXT NOT NULL,
+        timestamp DATETIME NOT NULL,
         metric_type TEXT,
         severity TEXT DEFAULT 'normal',
         metadata TEXT)''',
@@ -172,19 +172,64 @@ def add_cache_headers(response):
 socketio = SocketIO(app, cors_allowed_origins=_ALLOWED_ORIGINS, async_mode='threading')
 
 # Generate or load API token
+_TOKEN_FROM_ENV = bool(os.environ.get('FINAPI_TOKEN'))
 API_TOKEN = os.environ.get('FINAPI_TOKEN') or secrets.token_urlsafe(32)
-logger.info(f"API token: {API_TOKEN[:8]}...")  # Log first 8 chars only
+if _TOKEN_FROM_ENV:
+    logger.info("Dashboard API authentication enabled (FINAPI_TOKEN set)")
+else:
+    logger.info(
+        "FINAPI_TOKEN not set — generated an ephemeral API token for this "
+        "process. Set FINAPI_TOKEN before exposing the dashboard on a network."
+    )
+
+
+def _is_loopback_host(host: str | None) -> bool:
+    """Return True only for genuine loopback hosts (exact match, no substrings)."""
+    if not host:
+        return False
+    host = host.strip().lower()
+    if host in ('localhost', '::1'):
+        return True
+    # 127.0.0.0/8
+    if host.startswith('127.'):
+        parts = host.split('.')
+        return len(parts) == 4 and all(p.isdigit() and 0 <= int(p) <= 255 for p in parts)
+    return False
+
+
+def _request_host_is_loopback() -> bool:
+    host = request.host.rsplit(':', 1)[0] if request.host else ''
+    return _is_loopback_host(host)
+
 
 @app.before_request
 def require_auth():
-    """Require bearer token on all /api/ routes"""
-    # Skip auth for static files, dashboard, and socket.io
+    """Require a bearer token on all /api/ routes.
+
+    Browser requests originating from the locally served dashboard are allowed
+    without a token only when the Origin/Referer host exactly matches the
+    request host and that host is loopback. Substring checks such as
+    ``'localhost' in origin`` are deliberately avoided: ``http://localhost.evil``
+    would otherwise bypass authentication.
+    """
     if not request.path.startswith('/api/'):
         return None
-    # Skip auth for same-origin requests (dashboard served from same server)
-    origin = request.headers.get('Origin', '') or request.headers.get('Referer', '')
-    if 'localhost' in origin or '127.0.0.1' in origin:
-        return None
+
+    # Same-origin, loopback-only dashboard requests.
+    origin = request.headers.get('Origin') or request.headers.get('Referer')
+    if origin and _request_host_is_loopback():
+        try:
+            from urllib.parse import urlparse
+            parsed = urlparse(origin)
+            request_host = request.host.rsplit(':', 1)[0].lower() if request.host else ''
+            if parsed.hostname and parsed.hostname.lower() == request_host:
+                return None
+        except ValueError:
+            pass
+
+    # Non-browser loopback clients (curl, tests) may authenticate with the token
+    # below; they are not granted a tokenless path.
+
     auth_header = request.headers.get('Authorization', '')
     if not auth_header.startswith('Bearer '):
         return jsonify({'error': 'Missing authorization'}), 401

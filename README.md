@@ -258,6 +258,7 @@ FinSight-AI/
 ├── db_layer.py                   # TimescaleDB with SQLite fallback
 ├── monitoring_system/            # Flask API, Socket.IO and dashboard
 ├── finsight_ai/                  # agent package and shared core
+├── scripts/                      # dependency audit, import smoke, benchmarks
 ├── tests/                        # pytest suite
 └── docs/                         # banner and artwork
 ```
@@ -268,13 +269,33 @@ FinSight-AI/
 
 | Document | What it covers |
 |:--|:--|
-| [`FINSIGHT_AI_LIVING_DOC.md`](FINSIGHT_AI_LIVING_DOC.md) | Architecture and module overview |
-| [`SYSTEM_REPORT.md`](SYSTEM_REPORT.md) | System status report |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Data flow, layers, council and gate design |
+| [`INSTALLATION.md`](INSTALLATION.md) | Setup, dependencies, Docker, verification |
+| [`CONFIGURATION.md`](CONFIGURATION.md) | Environment variables and every `config.json` section |
+| [`DATABASE.md`](DATABASE.md) | SQLite / TimescaleDB, migration, backups, retention |
+| [`BACKTESTING.md`](BACKTESTING.md) | Strategies, cost model, metrics, bias checklist |
+| [`RISK_MANAGEMENT.md`](RISK_MANAGEMENT.md) | Sizing, VaR/CVaR, stops, circuit breakers |
+| [`MODEL_TRAINING.md`](MODEL_TRAINING.md) | Model architectures, walk-forward, leakage |
+| [`API.md`](API.md) | Dashboard REST and Socket.IO reference |
+| [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) | Common failures and fixes |
+| [`ROADMAP.md`](ROADMAP.md) | Verified work and current priorities |
+| [`CHANGELOG.md`](CHANGELOG.md) / [`RELEASE_NOTES.md`](RELEASE_NOTES.md) | Changes and release candidate status |
+| [`FINSIGHT_AI_LIVING_DOC.md`](FINSIGHT_AI_LIVING_DOC.md) | Historical architecture overview |
+| [`SYSTEM_REPORT.md`](SYSTEM_REPORT.md) | Historical system status report |
 | [`AUDIT_HANDOFF.md`](AUDIT_HANDOFF.md) | Audit log of fixes and remaining backlog |
 | [`SECURITY.md`](SECURITY.md) | Reporting vulnerabilities privately |
 | [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Community standards |
 | [`FinSight_AI_Complete_User_Guide.pdf`](FinSight_AI_Complete_User_Guide.pdf) | End-to-end user guide |
 | [`FinSight_AI_Quick_Reference.pdf`](FinSight_AI_Quick_Reference.pdf) | Command and configuration cheat sheet |
+
+### Release status
+
+The target is **`v1.0.0`**. Every verification gate is green in CI: lint,
+compile, tests against TimescaleDB, API smoke tests, the dependency audit on
+Python 3.10 **and** 3.11, and the Docker build. The only remaining steps are
+owner authorization to merge and tag — see
+[`REMAINING_ISSUES.md`](REMAINING_ISSUES.md) and
+[`OPEN_SOURCE_READINESS_REPORT.md`](OPEN_SOURCE_READINESS_REPORT.md).
 
 ---
 

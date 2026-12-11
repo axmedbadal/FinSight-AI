@@ -846,7 +846,9 @@ class ModelPerformanceMonitor(RealTimeMonitor):
                 # fabricated -0.8095/-0.8810 batch) must never distort the metric.
                 columns = _db_get_table_columns(conn, 'trade_performance')
                 if 'win_loss' in columns:
-                    win_expr, where_col = 'tp.win_loss', 'tp.win_loss'
+                    # win_loss is BOOLEAN on PostgreSQL, where SUM(boolean) is
+                    # invalid. Normalise both backends to an integer sum.
+                    win_expr, where_col = 'CASE WHEN tp.win_loss THEN 1 ELSE 0 END', 'tp.win_loss'
                 elif 'win' in columns:
                     win_expr, where_col = 'CASE WHEN tp.win THEN 1 ELSE 0 END', 'tp.win'
                 else:
@@ -1589,32 +1591,39 @@ class ComprehensiveMonitoringSystem:
     def get_monitoring_summary(self) -> dict[str, Any]:
         """Get a summary of current monitoring status"""
         conn = _db_get_sync_connection(self.db_manager.db_path)
-        cursor = conn.cursor()
         is_pg = get_backend_name() == 'timescaledb'
-        ts_1h = "'now'::timestamp - interval '1 hour'" if is_pg else "datetime('now', '-1 hour')"
-        
-        # Get recent metrics
-        cursor.execute(f'''
-            SELECT metric_type, COUNT(*), AVG(CASE WHEN severity = 'critical' THEN 1 ELSE 0 END)
-            FROM metrics 
-            WHERE timestamp > {ts_1h}
-            GROUP BY metric_type
-        ''')
-        metric_summary = {
-            row[0]: {'count': row[1], 'critical_ratio': row[2]}
-            for row in cursor.fetchall()
-        }
-        
-        # Get active alerts
-        cursor.execute('''
-            SELECT severity, COUNT(*)
-            FROM alerts 
-            WHERE resolved = FALSE
-            GROUP BY severity
-        ''')
-        alert_summary = dict(cursor.fetchall())
-        
-        conn.close()
+        try:
+            cursor = conn.cursor()
+
+            # ``metrics.timestamp`` was historically created as TEXT by older
+            # schemas. Cast on PostgreSQL so the query works with both TEXT and
+            # TIMESTAMP columns instead of raising "text > timestamp".
+            ts_expr = "timestamp::timestamp" if is_pg else "timestamp"
+            ts_1h = "NOW() - INTERVAL '1 hour'" if is_pg else "datetime('now', '-1 hour')"
+            resolved_false = "FALSE" if is_pg else "0"
+
+            # Get recent metrics
+            cursor.execute(f'''
+                SELECT metric_type, COUNT(*), AVG(CASE WHEN severity = 'critical' THEN 1 ELSE 0 END)
+                FROM metrics
+                WHERE {ts_expr} > {ts_1h}
+                GROUP BY metric_type
+            ''')
+            metric_summary = {
+                row[0]: {'count': row[1], 'critical_ratio': row[2]}
+                for row in cursor.fetchall()
+            }
+
+            # Get active alerts
+            cursor.execute(f'''
+                SELECT severity, COUNT(*)
+                FROM alerts
+                WHERE resolved = {resolved_false}
+                GROUP BY severity
+            ''')
+            alert_summary = dict(cursor.fetchall())
+        finally:
+            conn.close()
         
         return {
             'timestamp': datetime.now().isoformat(),
