@@ -1,26 +1,5 @@
-# FinSight AI Monitoring System Requirements
+# Deprecated shim — monitoring dependencies are part of the canonical
+# root requirements. Kept so existing commands keep working.
 #
-# NOTE: this is the minimal set for running the dashboard standalone.
-# Keep versions aligned with the root requirements.txt; the full app
-# installs everything from the root file.
-#
-# Install with: pip install -r monitoring_system/requirements.txt
-
-# Core web framework
-Flask>=2.3,<3.1
-Flask-SocketIO>=5.3,<6
-Flask-CORS>=4.0,<5
-
-# Real-time communication
-websockets>=11.0.0,<12.0.0
-python-socketio>=5.8,<6
-
-# Data processing
-pandas>=2.0.0
-numpy>=1.24.0
-
-# Financial data (optional, for testing)
-yfinance>=0.2.0
-
-# System monitoring
-psutil>=5.9.0
+# Install with: pip install -r …/requirements.txt
+-r ../requirements.txt

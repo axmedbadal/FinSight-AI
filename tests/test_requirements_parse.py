@@ -1,0 +1,115 @@
+"""Static checks on the dependency manifests.
+
+These tests do not install anything. They guard the invariants that keep the
+dependency story honest: one canonical manifest, secure minimum versions, and
+nested files that are genuine shims rather than drifting duplicates.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from packaging.requirements import Requirement
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _parse_requirements(path: Path) -> list[Requirement]:
+    requirements: list[Requirement] = []
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line or line.startswith(("-r ", "-c ", "--")):
+            continue
+        requirements.append(Requirement(line))
+    return requirements
+
+
+def _by_name(requirements: list[Requirement]) -> dict[str, Requirement]:
+    return {req.name.lower(): req for req in requirements}
+
+
+def test_runtime_requirements_parse():
+    parsed = _parse_requirements(ROOT / "requirements.txt")
+    assert parsed, "requirements.txt should contain packages"
+
+
+def test_dev_requirements_parse():
+    parsed = _parse_requirements(ROOT / "requirements-dev.txt")
+    assert parsed, "requirements-dev.txt should contain packages"
+
+
+def test_no_duplicate_runtime_packages():
+    names = [req.name.lower() for req in _parse_requirements(ROOT / "requirements.txt")]
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    assert not duplicates, f"duplicate runtime requirements: {duplicates}"
+
+
+SECURITY_FLOORS = {
+    "torch": "2.13.0",
+    "transformers": "5.10.0",
+    "flask": "3.1.3",
+    "flask-cors": "6.0.0",
+    "requests": "2.33.0",
+    "python-dotenv": "1.2.2",
+    "scikit-learn": "1.5.0",
+    "lightgbm": "4.6.0",
+    "pydantic": "2.4.0",
+}
+
+
+@pytest.mark.parametrize("package,floor", sorted(SECURITY_FLOORS.items()))
+def test_runtime_security_floor(package: str, floor: str):
+    req = _by_name(_parse_requirements(ROOT / "requirements.txt")).get(package)
+    assert req is not None, f"{package} must be a declared runtime dependency"
+    lower_bounds = {
+        spec.version
+        for spec in req.specifier
+        if spec.operator in (">=", "==", "~=")
+    }
+    assert lower_bounds, f"{package} needs an explicit minimum version"
+    # All declared lower bounds must be at or above the patched version. Compare
+    # numerically so 3.10 vs 3.9 is ordered correctly.
+    def key(value: str) -> tuple[int, ...]:
+        parts: list[int] = []
+        for token in value.replace("-", ".").split("."):
+            digits = "".join(ch for ch in token if ch.isdigit())
+            if not digits:
+                break
+            parts.append(int(digits))
+        return tuple(parts)
+
+    assert all(key(bound) >= key(floor) for bound in lower_bounds), (
+        f"{package} lower bound {sorted(lower_bounds)} is below security floor {floor}"
+    )
+
+
+def test_unused_heavy_packages_removed():
+    names = {req.name.lower() for req in _parse_requirements(ROOT / "requirements.txt")}
+    assert "torchvision" not in names, "torchvision is unused and pulls a large CUDA surface"
+    assert "torchtext" not in names, "torchtext is deprecated and unused"
+
+
+@pytest.mark.parametrize(
+    "shim",
+    [
+        "finsight_ai/requirements.txt",
+        "monitoring_system/requirements.txt",
+        "tests/requirements.txt",
+        "adaptive_retraining_requirements.txt",
+        "backtester_requirements.txt",
+        "news_analyzer_requirements.txt",
+    ],
+)
+def test_nested_requirements_are_shims(shim: str):
+    path = ROOT / shim
+    assert path.exists(), f"{shim} should exist for backward compatibility"
+    lines = [
+        line.split("#", 1)[0].strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+    ]
+    content = [line for line in lines if line]
+    assert content, f"{shim} is empty"
+    assert all(line.startswith("-r ") for line in content), (
+        f"{shim} must only reference the canonical requirements, found: {content}"
+    )

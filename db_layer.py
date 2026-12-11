@@ -312,7 +312,18 @@ class DatabaseManager:
         db_url = self._config.database_url
 
         if backend == "timescaledb" or db_url:
-            if not _HAS_ASYNCPG:
+            if not db_url:
+                # config.json ships with backend="timescaledb" so operators can
+                # enable it by setting DATABASE_URL later. Without a URL there
+                # is nothing to connect to: fall back to SQLite instead of
+                # failing on the first query.
+                logger.warning(
+                    "TimescaleDB backend requested but DATABASE_URL is empty — "
+                    "falling back to SQLite"
+                )
+                backend = "sqlite"
+                self._config.backend = "sqlite"
+            elif not _HAS_ASYNCPG:
                 logger.warning(
                     "TimescaleDB backend requested but asyncpg not installed — "
                     "falling back to SQLite. Install with: pip install asyncpg"

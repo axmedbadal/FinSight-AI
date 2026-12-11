@@ -57,12 +57,8 @@ except ImportError as e:
     print(f"Warning: FeatureEngineer could not be imported: {e}")
     FeatureEngineer = None
 
-try:
-    # Import ModelTrainer and alias as MLTrainer for compatibility
-    from ml_trainer import ModelTrainer as MLTrainer
-except ImportError as e:
-    print(f"Warning: MLTrainer could not be imported: {e}")
-    MLTrainer = None
+# The ML trainer (and its torch dependency) is imported lazily inside the
+# orchestrator: it costs ~10s of startup time and is only needed for training.
 
 try:
     from signal_generator import SignalGenerator
@@ -272,12 +268,18 @@ class SystemOrchestrator:
                 self.logger.warning("FeatureEngineer not available, skipping initialization")
                 self.feature_engineer = None
             
-            # Initialize ML trainer
-            if MLTrainer is not None:
-                self.logger.info("Initializing ML Trainer...")
-                # Import ModelConfig
+            # Initialize ML trainer. Import lazily: ml_trainer pulls in torch
+            # (~10s) and is only required by collect/train workflows.
+            try:
                 from ml_trainer import ModelConfig
-                
+                from ml_trainer import ModelTrainer as MLTrainerCls
+            except ImportError as e:
+                MLTrainerCls = None
+                self.logger.warning(f"MLTrainer not available: {e}")
+
+            if MLTrainerCls is not None:
+                self.logger.info("Initializing ML Trainer...")
+
                 # Create ModelConfig from SystemConfig
                 model_config = ModelConfig(
                     model_type=self.config.model_type,
@@ -288,7 +290,7 @@ class SystemOrchestrator:
                     ensemble_size=self.config.ensemble_size,
                 )
                 
-                self.ml_trainer = MLTrainer(
+                self.ml_trainer = MLTrainerCls(
                     config=model_config,
                     model_dir=self.config.models_dir
                 )
