@@ -54,6 +54,10 @@ Legend: ✅ done · ⛔ blocked (external) · ⚠️ done with caveat
   constant-time token compare, no token-prefix logging.
 - `db_layer.py` — SQLite fallback when TimescaleDB is requested without
   `DATABASE_URL`.
+- `monitoring_system/monitoring_manager.py` — PostgreSQL-safe monitoring
+  summary (timestamp cast, boolean literal) and `SUM(boolean)` accuracy fix.
+- `monitoring_system/monitoring_api.py` — `metrics.timestamp` declared as a
+  timestamp instead of TEXT.
 - `backtester.py` — lazy Matplotlib import.
 - `main.py` — lazy `ml_trainer` import in the orchestrator.
 - `signal_generator.py` — lazy `ModelCalibrator` import.
@@ -128,7 +132,7 @@ limitation or an authorization step.
 
 | Check | Result |
 |:--|:--|
-| `pytest` (3 smoke files excluded) | 637 passed in 62.56 s |
+| `pytest` (3 smoke files excluded) | 640 passed in 45.48 s |
 | `ruff check .` | All checks passed |
 | `scripts/import_smoke.py` | 20/20 core modules |
 | `scripts/audit_dependencies.py` | Exit 0 — 0 actionable, 97 blocked on Python 3.10 |

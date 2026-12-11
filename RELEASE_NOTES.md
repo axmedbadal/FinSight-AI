@@ -34,6 +34,7 @@ See [CHANGELOG.md](CHANGELOG.md). The most important items:
 - Dependency consolidation and security floors; unused heavy packages removed.
 - API origin-check bypass fixed.
 - SQLite fallback fix for empty `DATABASE_URL`.
+- PostgreSQL monitoring summary fix (timestamp type/cast and boolean handling).
 - ~16 s faster CLI startup (lazy ML imports, ~26.5 s → ~10 s measured).
 - New dependency audit, import smoke and benchmark scripts.
 - New tests for repository hygiene, requirements, API auth and DB selection.
@@ -45,7 +46,7 @@ See [CHANGELOG.md](CHANGELOG.md). The most important items:
 |:--|:--|
 | `ruff check .` | Passed |
 | Core import smoke | Passed (20/20) |
-| Full pytest suite | **637 passed in 62.56 s** (Python 3.10.7, Windows 10) |
+| Full pytest suite | **640 passed in 45.48 s** (Python 3.10.7, Windows 10) |
 | Dependency audit | No installable fixes outstanding on Python 3.10; blocked advisories documented |
 | Docker build | **Not verified locally** (Docker unavailable); CI job added |
 | Live exchange trading | Not implemented by design |

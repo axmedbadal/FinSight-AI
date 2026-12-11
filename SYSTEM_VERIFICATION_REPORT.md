@@ -14,7 +14,7 @@ Nothing is estimated. Where a check could not run, this report says so.
 
 | Check | Command | Result |
 |:--|:--|:--|
-| Full test suite | `pytest tests/ -q` (3 smoke files excluded) | **637 passed**, 59 warnings, 62.56 s |
+| Full test suite | `pytest tests/ -q` (3 smoke files excluded) | **640 passed**, 59 warnings, 45.48 s |
 | Lint | `ruff check .` | **All checks passed** |
 | Import smoke | `python scripts/import_smoke.py` | **20/20 core modules imported** |
 | Dependency audit | `python scripts/audit_dependencies.py -r requirements.txt -r requirements-dev.txt` | **Exit 0** — no actionable fixes |
@@ -40,7 +40,7 @@ python -m pytest tests/ -q --tb=short --timeout=180 \
 ### Result
 
 ```text
-637 passed, 59 warnings in 62.56s (0:01:02)
+640 passed, 59 warnings in 45.48s (0:00:45)
 ```
 
 ### Why three files are excluded
@@ -70,6 +70,7 @@ They do not affect pass/fail. They are candidates for a future cleanup pass.
 | `tests/test_repository_hygiene.py` | `.env` not tracked; no runtime artefacts; no DB/model binaries; `.env.example` placeholders; license/README; compose password env; gitignore coverage |
 | `tests/unit/test_monitoring_auth.py` | 401 without credentials; look-alike origin/referer rejected; valid token accepted; invalid token rejected; same-origin loopback allowed |
 | `tests/unit/test_db_layer_config.py` | Empty `DATABASE_URL` falls back to SQLite; explicit config authoritative; explicit TimescaleDB with URL honored |
+| `tests/unit/test_monitoring_schema.py` | `metrics.timestamp` is `DATETIME`; PostgreSQL DDL translates it to `TIMESTAMP`; SQLite DDL unchanged |
 | `tests/unit/test_phase2_infrastructure.py` | Walk-forward test bounded (3 rounds, small models, 120 samples) |
 
 ---
@@ -182,6 +183,8 @@ The following behaviours were exercised by the tests and/or manual commands:
 | Explicit DB config is authoritative | `test_db_layer_config.py` |
 | Requirements have no duplicates/weak floors | `test_requirements_parse.py` |
 | No secrets/artefacts tracked | `test_repository_hygiene.py` |
+| Monitoring summary returns 200 | `test_monitoring_auth.py` (auth path exercises `/api/monitoring/summary`) |
+| PostgreSQL summary compatibility | schema/DDL regression test + CI `test` job against TimescaleDB |
 | Council/gate/risk/backtest unit behaviour | existing unit suite |
 | Core modules import | `scripts/import_smoke.py` |
 | Application starts | `import main` + smoke tests (separate) |

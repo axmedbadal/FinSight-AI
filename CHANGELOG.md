@@ -33,6 +33,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   scripts can actually use PostgreSQL/TimescaleDB.
 - `DatabaseManager` now falls back to SQLite when `DATABASE_URL` is empty
   instead of constructing an unusable TimescaleDB backend.
+- Fixed `/api/monitoring/summary` returning 500 on PostgreSQL: the `metrics`
+  schema now declares `timestamp` as `DATETIME` (translated to `TIMESTAMP`), and
+  the summary query casts legacy TEXT columns and uses the correct boolean
+  literal for `resolved`.
+- Fixed measured-accuracy query using `SUM(boolean)` on PostgreSQL; it now sums
+  `CASE WHEN ... THEN 1 ELSE 0 END`.
 - Added Python-version markers for transitive security floors that require
   Python ≥3.11.
 
@@ -50,7 +56,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `scripts/import_smoke.py` — core import verification.
 - `scripts/benchmark.py` — reproducible micro-benchmarks.
 - Tests: `test_requirements_parse.py`, `test_repository_hygiene.py`,
-  `test_monitoring_auth.py`, `test_db_layer_config.py`.
+  `test_monitoring_auth.py`, `test_db_layer_config.py`,
+  `test_monitoring_schema.py`.
 - Docs: `ARCHITECTURE.md`, `INSTALLATION.md`, `CONFIGURATION.md`,
   `DATABASE.md`, `BACKTESTING.md`, `RISK_MANAGEMENT.md`, `MODEL_TRAINING.md`,
   `TROUBLESHOOTING.md`, `API.md`, `ROADMAP.md`.
@@ -67,7 +74,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Tests
 
-- Full suite: **637 passed in 62.56 s** locally (Python 3.10.7, Windows 10)
+- Full suite: **640 passed in 45.48 s** locally (Python 3.10.7, Windows 10)
   after the changes; see `SYSTEM_VERIFICATION_REPORT.md`.
 - Reduced the heterogeneous-ensemble walk-forward test runtime by bounding
   epochs/hidden size while keeping the stacking path covered.

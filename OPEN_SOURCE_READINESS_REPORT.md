@@ -21,7 +21,7 @@ the code that ships, but they should be green before a final `v1.0.0` tag.
 | Documentation | 9/10 | Full doc set added; a couple of historical docs remain |
 | Code quality | 8/10 | Lint clean, tests broad; some very large modules |
 | Security posture | 8/10 | Auth bypass fixed, audit gate added; 3.11 audit pending |
-| Testing | 8/10 | 637 tests pass locally; smoke files run separately |
+| Testing | 8/10 | 640 tests pass locally; smoke files run separately |
 | CI/CD | 8/10 | Lint/compile/test/smoke/security/docker jobs; Docker unverified locally |
 | Repository hygiene | 10/10 | No secrets, artefacts, or binaries tracked |
 | Contributor experience | 9/10 | Templates, conduct, security policy, setup docs |
@@ -64,6 +64,9 @@ the code that ships, but they should be green before a final `v1.0.0` tag.
   token comparison, no token logging.
 - **Database fallback fixed** — empty `DATABASE_URL` now selects SQLite instead
   of an unusable TimescaleDB backend.
+- **PostgreSQL summary fixed** — the monitoring summary no longer 500s on
+  TimescaleDB (`metrics.timestamp` is now a real timestamp; legacy TEXT columns
+  are cast; boolean handling corrected).
 - **Startup performance** — lazy Matplotlib, `ml_trainer`, and `ModelCalibrator`
   imports; `import main` fell from ~26.5 s to ~10 s.
 

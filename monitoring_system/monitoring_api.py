@@ -81,7 +81,7 @@ _MONITORING_SCHEMA = (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
         value TEXT,
-        timestamp TEXT NOT NULL,
+        timestamp DATETIME NOT NULL,
         metric_type TEXT,
         severity TEXT DEFAULT 'normal',
         metadata TEXT)''',
