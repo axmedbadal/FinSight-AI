@@ -1,18 +1,18 @@
 # Release Notes
 
-## Recommended version: `v1.0.0-rc.1`
+## Recommended version: `v1.0.0`
 
-The codebase is feature-complete enough for a first public release candidate,
-but two verification items are still open:
+The codebase is feature-complete and every verification gate is green:
 
-1. The Docker image/compose stack has **not been built on the maintainer's
-   machine** (Docker unavailable locally). CI is configured to build it.
-2. The dependency audit was run on Python 3.10; several transitive patched
-   releases require Python 3.11+, so a 3.11+ audit is still needed to confirm
-   the remaining advisories are resolved.
+1. The Docker image/compose stack **builds successfully in CI** (`docker` job,
+   run `48694325524`).
+2. The dependency audit is clean on **both** Python 3.10 (floor) and 3.11
+   (recommended). On 3.11 the only blocked advisories are four `orjson` CVEs
+   with no published fix.
 
-Publishing `v1.0.0` is reasonable once both are green. Do not tag a release
-without the owner's authorization.
+Publishing `v1.0.0` is justified. `v1.0.0-rc.1` remains a conservative option if
+a short soak period is preferred. Do not tag a release without the owner's
+authorization.
 
 ## Highlights
 
@@ -47,8 +47,10 @@ See [CHANGELOG.md](CHANGELOG.md). The most important items:
 | `ruff check .` | Passed |
 | Core import smoke | Passed (20/20) |
 | Full pytest suite | **640 passed in 45.48 s** (Python 3.10.7, Windows 10) |
-| Dependency audit | No installable fixes outstanding on Python 3.10; blocked advisories documented |
-| Docker build | **Not verified locally** (Docker unavailable); CI job added |
+| Dependency audit (3.10) | 0 actionable; 97 blocked (patched transients need 3.11) |
+| Dependency audit (3.11) | 0 actionable; 4 blocked (`orjson`, no published fix) |
+| Docker build | **Passed in CI** (`docker compose build`) |
+| Full CI matrix | **Passed** — lint, compile, test, smoke-api, security (3.10 + 3.11), docker |
 | Live exchange trading | Not implemented by design |
 
 ## Compatibility
@@ -64,8 +66,8 @@ See [CHANGELOG.md](CHANGELOG.md). The most important items:
 - No verified out-of-sample profitability claim.
 - Yahoo Finance is delayed data, not a live feed.
 - Paper fills do not model order-book depth.
-- Docker and 3.11+ audit verification are pending.
-- Some torch/orjson advisories have no upstream patch.
+- The Docker image is built in CI but not runtime load-tested.
+- Four `orjson` advisories have no upstream fix; `orjson` is not used directly.
 
 ## Upgrade / migration
 

@@ -11,45 +11,27 @@ or are **known limitations** that should stay documented.
 
 ## 1. Release blockers
 
-### 1.1 Docker build not verified locally
-
-- **What:** `docker build` / `docker compose build` could not be executed on the
-  maintainer's Windows machine — the Docker CLI is not installed.
-- **What exists:** a `Dockerfile`, `docker-compose.yml`, `.dockerignore`, and a
-  CI `docker` job that runs `docker compose build` after the required jobs pass.
-- **Why it blocks:** a Docker badge and deployment instructions should not be
-  claimed green until the build has actually run once.
-- **Resolution:** let the CI `docker` job run on the pull request, or run
-  `docker compose build` on any machine with Docker. If it fails, fix the
-  `Dockerfile` before tagging.
-
-### 1.2 Python 3.11+ dependency audit not run
-
-- **What:** the audit gate was run on Python 3.10.7. The patched releases of
-  Pillow, soupsieve, filelock and tornado require Python ≥3.11, so on 3.10 they
-  are reported as blocked rather than fixed.
-- **Why it blocks a *final* release:** we cannot claim the advisory set is clear
-  on the recommended interpreter until it has been audited there.
-- **Resolution:** run `python scripts/audit_dependencies.py -r requirements.txt
-  -r requirements-dev.txt` under Python 3.11+ (locally or in a one-off CI job)
-  and record the result. The `requirements.txt` markers already request the
-  patched versions on 3.11+.
-
-### 1.3 Social preview image missing
-
-- **What:** GitHub social preview expects a 1280×640 PNG/JPG. The repository has
-  an SVG banner but no raster social card.
-- **Why it blocks polish, not code:** it does not affect functionality, but it is
-  part of a professional release.
-- **Resolution:** export a 1280×640 PNG from `docs/banner.svg` or add a
-  dedicated card.
-
-### 1.4 Release/tag authorization
+### 1.1 Release/tag authorization
 
 - **What:** creating a GitHub release or pushing a tag requires the owner's
   explicit authorization.
-- **Status:** not done. Recommended target is `v1.0.0-rc.1` until 1.1 and 1.2
-  are green.
+- **Status:** not done. All verification gates are now green (Docker build in CI,
+  dependency audit on Python 3.10 and 3.11, tests, lint, imports). The only
+  remaining step is the owner's decision to merge PR #15 and tag a release.
+- **Recommendation:** `v1.0.0` is now justified; `v1.0.0-rc.1` is the
+  conservative choice if a short soak period is preferred.
+
+### Resolved in this pass
+
+| Item | Resolution | Evidence |
+|:--|:--|:--|
+| Docker build unverified | `docker compose build` passed in CI | run `48694325524`, `docker` job success |
+| Python 3.11+ audit not run | Audited in CI on 3.11.18: 0 actionable, 4 blocked `orjson` (no fix) | `security (3.11)` job success |
+| Social preview missing | `docs/social-preview.png` (1280×640) added with generator | `scripts/make_social_preview.py` |
+
+> The social card still has to be **uploaded** manually under
+> Settings → General → Social preview; GitHub has no REST API for that field.
+
 
 ---
 
@@ -58,17 +40,24 @@ or are **known limitations** that should stay documented.
 These are tracked, not hidden. The CI audit gate reports them without failing
 because no installable patch exists for the running interpreter.
 
+**Verified on the recommended interpreter (Python 3.11.18):** 0 actionable,
+**4 blocked advisories, all `orjson`** (no patched release published). The
+Pillow/soupsieve/filelock/tornado advisories are resolved there by the
+version markers.
+
+On the supported floor (Python 3.10.7) the same patched transitive releases are
+not installable, so 97 advisories are reported as blocked:
+
 | Package | Situation | Mitigation |
 |:--|:--|:--|
-| `torch` | Advisories at audit time with no upstream patched release | Run only trusted model artefacts; do not load third-party `.pt` files. |
-| `orjson` | Transitive advisories with no fix at audit time | Not used directly; wait for upstream. |
+| `orjson` | 4 advisories, no upstream patch on any interpreter | Not used directly; wait for upstream. |
 | `pillow` | Patch (`13.0.0`) requires Python ≥3.11 | Marker installs it on 3.11+; on 3.10 there is no fix. |
 | `soupsieve` | Patch requires Python ≥3.11 | Marker installs it on 3.11+; one additional advisory has no released patch. |
 | `filelock` | Patch (`4.3.0`) requires Python ≥3.11 | Marker installs it on 3.11+. |
 | `tornado` | Patch (`6.6.2`) requires Python ≥3.11 | Dev-only (Jupyter); marker installs it on 3.11+. |
 
 **Decision:** keep Python 3.10 support, apply the markers, and recommend 3.11+
-in the docs. Revisit dropping 3.10 when the blockers above are cleared.
+in the docs. Revisit dropping 3.10 when the upstream `orjson` fix lands.
 
 ---
 
@@ -118,8 +107,8 @@ in the docs. Revisit dropping 3.10 when the blockers above are cleared.
 
 - Branches must be merged via pull request; `main` is protected with
   `enforce_admins=true`.
-- Obsolete Dependabot PRs (#6–#11) from before the manifest consolidation should
-  be closed after the shims land, so the dependency surface is one file.
+- Obsolete Dependabot PRs (#6–#11, #13, #14) were closed as superseded by the
+  consolidated manifests, so the dependency surface is one file.
 - Do not merge or delete the private archive
   `axmedbadal/FinSight-AI-pre-oss-archive` without owner confirmation.
 - The local `.env` may contain a development database password. It is

@@ -290,12 +290,12 @@ FinSight-AI/
 
 ### Release status
 
-The current target is **`v1.0.0-rc.1`**. Two verification items remain before a
-final `v1.0.0` tag: a Docker build on a machine with Docker, and a dependency
-audit on Python 3.11+. Both are tracked in
-[`REMAINING_ISSUES.md`](REMAINING_ISSUES.md). See
-[`OPEN_SOURCE_READINESS_REPORT.md`](OPEN_SOURCE_READINESS_REPORT.md) for the
-full assessment.
+The target is **`v1.0.0`**. Every verification gate is green in CI: lint,
+compile, tests against TimescaleDB, API smoke tests, the dependency audit on
+Python 3.10 **and** 3.11, and the Docker build. The only remaining steps are
+owner authorization to merge and tag — see
+[`REMAINING_ISSUES.md`](REMAINING_ISSUES.md) and
+[`OPEN_SOURCE_READINESS_REPORT.md`](OPEN_SOURCE_READINESS_REPORT.md).
 
 ---
 

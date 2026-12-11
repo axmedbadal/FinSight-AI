@@ -115,7 +115,8 @@ To keep this report honest, these are explicitly not measured:
 - Dashboard browser rendering (no headless-browser harness in this pass).
 - Network latency to Binance/Yahoo/NewsAPI (network-dependent, excluded by
   design so the benchmark is reproducible offline).
-- Docker image size/build time (Docker unavailable locally).
+- Docker image size/build time (CI builds the image, but build duration is not
+  captured as a benchmark; Docker CLI is unavailable on the local machine).
 
 ---
 

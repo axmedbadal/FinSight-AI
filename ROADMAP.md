@@ -14,9 +14,9 @@ they are the maintainers' current priorities.
 - [x] Repository hygiene and requirements regression tests
 - [x] Architecture, install, config, database, backtest, risk, training, API and
       troubleshooting docs
-- [ ] Verify the Docker build on a machine with Docker
-- [ ] Run the dependency audit on Python 3.11+ and confirm the transitive fixes
-- [ ] Add a social preview image (1280×640 PNG/JPG)
+- [x] Verify the Docker build in CI (`docker compose build` green)
+- [x] Run the dependency audit on Python 3.11+ (0 actionable; 4 no-fix `orjson`)
+- [x] Add a social preview image (`docs/social-preview.png`, 1280×640)
 
 ## Next
 

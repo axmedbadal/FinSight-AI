@@ -115,16 +115,16 @@ Transitive hardening (marked `python_version >= "3.11"`):
 
 ### Remaining advisories
 
-The exact count depends on the interpreter because pip resolves different
-transitive versions:
+The CI `security` job audits **both** Python 3.10 (floor) and 3.11
+(recommended) on every run. Verified results:
 
-- **Python 3.10** — the patched Pillow/soupsieve/filelock/tornado releases are
-  not installable. They are reported as blocked.
-- **Python 3.11+** — those packages resolve to patched versions; re-run the gate
-  to confirm.
-- **`torch`** — advisories with no upstream patch at audit time. Tracked in
-  `REMAINING_ISSUES.md`.
-- **`orjson`** — advisories with no fix at audit time (transitive). Tracked.
+- **Python 3.11.18 — 0 actionable, 4 blocked.** The only blocked advisories are
+  four `orjson` CVEs with **no patched release published**. The
+  Pillow/soupsieve/filelock/tornado advisories are resolved by the markers above.
+- **Python 3.10.7 — 0 actionable, 97 blocked.** The patched transitive releases
+  require ≥3.11, so they are reported as blocked rather than silently ignored.
+- **`torch`** — the `>=2.13.0` floor clears the audited advisories; no blocked
+  torch entry remains on either interpreter.
 
 No advisories are hidden or waived in code; the CI job and the report are the
 source of truth.
@@ -187,8 +187,8 @@ Regression tests: `tests/test_repository_hygiene.py`.
 
 ## 7. Recommendations
 
-1. **Upgrade to Python 3.11+ in CI and production** to pick up the transitive
-   fixes and re-run the audit gate there.
+1. **Prefer Python 3.11+ for production.** CI now audits both 3.10 and 3.11;
+   the 3.11 job is clean apart from the four no-fix `orjson` advisories.
 2. **Rotate credentials** if any previous log or artifact containing
    `FINAPI_TOKEN`/`NEWSAPI_KEY` was ever shared.
 3. **Add a Socket.IO auth check** if the dashboard will ever be multi-user.

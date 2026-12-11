@@ -69,7 +69,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Added top-level `permissions: contents: read` and concurrency cancellation.
 - Added `compileall` for packages, `pip check`, and an import smoke test.
-- Added a `security` job using the dependency audit gate.
+- Added a `security` job using the dependency audit gate, run on both Python
+  3.10 (floor) and 3.11 (recommended) with per-version artifacts.
 - Kept required check names (`lint`, `compile`, `test`, `smoke-api`) intact.
 
 ### Tests
@@ -83,10 +84,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `ruff check .` → all checks passed.
 - `scripts/import_smoke.py` → 20/20 core modules imported.
-- `scripts/audit_dependencies.py` → exit 0; 97 non-actionable advisories on
-  Python 3.10 (blocked by `Requires-Python` or no patch), 0 actionable.
-- Docker build and Python 3.11+ audit remain pending (see
-  `REMAINING_ISSUES.md`).
+- `scripts/audit_dependencies.py` (Python 3.10) → exit 0; 97 non-actionable
+  advisories (blocked by `Requires-Python` or no patch), 0 actionable.
+- `scripts/audit_dependencies.py` (Python 3.11, CI) → exit 0; 4 non-actionable
+  `orjson` advisories (no published fix), 0 actionable.
+- `docker compose build` → passed in CI.
+- Added a 1280×640 social preview card (`docs/social-preview.png`) and its
+  generator (`scripts/make_social_preview.py`).
 
 ## [0.1.0] — prior history
 

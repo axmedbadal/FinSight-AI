@@ -2,8 +2,9 @@
 
 **Date:** 2026-12-11
 **Branch:** `engineering/completion-pass`
-**Commit base:** `25e6f58` (plus uncommitted completion-pass changes)
-**Machine:** Windows 10 (10.0.19045), Python 3.10.7
+**Commit:** `603e17f` (CI run `48694325524`)
+**Machines:** Windows 10 (10.0.19045), Python 3.10.7 — local;
+Ubuntu CI runners, Python 3.10.18 / 3.11.18 + TimescaleDB — CI
 
 Every result below was produced by running the command on the machine above.
 Nothing is estimated. Where a check could not run, this report says so.
@@ -17,12 +18,14 @@ Nothing is estimated. Where a check could not run, this report says so.
 | Full test suite | `pytest tests/ -q` (3 smoke files excluded) | **640 passed**, 59 warnings, 45.48 s |
 | Lint | `ruff check .` | **All checks passed** |
 | Import smoke | `python scripts/import_smoke.py` | **20/20 core modules imported** |
-| Dependency audit | `python scripts/audit_dependencies.py -r requirements.txt -r requirements-dev.txt` | **Exit 0** — no actionable fixes |
+| Dependency audit (3.10) | `python scripts/audit_dependencies.py -r requirements.txt -r requirements-dev.txt` | **Exit 0** — 0 actionable, 97 blocked (no 3.10 fix) |
+| Dependency audit (3.11) | same, CI `security (3.11)` | **Exit 0** — 0 actionable, 4 blocked (`orjson`, no fix) |
 | Requirements tests | `pytest tests/test_requirements_parse.py` | Passed (in full run) |
 | Hygiene tests | `pytest tests/test_repository_hygiene.py` | Passed (in full run) |
 | Auth tests | `pytest tests/unit/test_monitoring_auth.py` | Passed |
 | DB selection tests | `pytest tests/unit/test_db_layer_config.py` | Passed |
-| Docker build | `docker compose build` | **Not run** — Docker CLI unavailable |
+| Docker build | `docker compose build` | **Passed in CI** (`docker` job, run `48694325524`) |
+| CI job matrix | all six jobs | **Passed** — lint, compile, test, smoke-api, security (3.10 × 3.11), docker |
 
 ---
 
@@ -143,8 +146,9 @@ Breakdown of the 97 blocked advisories:
 
 **Verdict:** on the supported 3.10 interpreter there is nothing installable left
 to fix. The markers in `requirements.txt` / `requirements-dev.txt` request the
-patched versions on 3.11+, where they resolve. Re-running this command on 3.11+
-is a release blocker tracked in `REMAINING_ISSUES.md`.
+patched versions on 3.11+, where they resolve. The CI `security (3.11)` job now
+confirms this: **0 actionable**, with only four no-fix `orjson` advisories
+remaining.
 
 ---
 
@@ -163,7 +167,7 @@ Measured with `scripts/benchmark.py` on this machine. Full table in
 | Risk check | 0.005 ms mean |
 | API health endpoint | 83.1 ms mean |
 | RSS after import | 66.9 MB |
-| Suite runtime (this run) | 62.56 s |
+| Suite runtime (this run) | 45.48 s |
 
 The startup improvement is the largest user-visible change and is reproduced by
 `python -c "import main"`; it is not a synthetic micro-benchmark.
@@ -195,15 +199,15 @@ The following behaviours were exercised by the tests and/or manual commands:
 
 | Item | Reason | Tracked in |
 |:--|:--|:--|
-| Docker image build | Docker CLI not installed locally | `REMAINING_ISSUES.md` §1.1 |
-| Docker Compose startup | Same | `REMAINING_ISSUES.md` §1.1 |
-| Python 3.11+ dependency audit | Local interpreter is 3.10.7 | `REMAINING_ISSUES.md` §1.2 |
-| TimescaleDB integration | No local server; CI service container configured | CI `test` job |
+| Docker Compose runtime startup | CI builds the image but does not boot the container | `REMAINING_ISSUES.md` §3 |
+| Docker build on the local Windows machine | Docker CLI not installed; verified in CI instead | CI `docker` job |
 | Live data feed reliability | Network-dependent; excluded by design | `TROUBLESHOOTING.md` |
 | Dashboard browser rendering | No headless-browser harness | `REMAINING_ISSUES.md` §3 |
 | Coverage percentage | Not measured in this pass | `REMAINING_ISSUES.md` §4 |
 
-No claim in this report relies on any of the unverified items.
+The Python 3.11 audit and the TimescaleDB integration are now verified in CI
+(`security (3.11)` and `test` jobs respectively). No claim in this report relies
+on an unverified item.
 
 ---
 
@@ -236,7 +240,8 @@ python scripts/benchmark.py
 
 ## 10. Conclusion
 
-The test suite, lint, imports, and dependency gate are green on the reference
-machine. The only unverified items are environmental (Docker, Python 3.11+,
-TimescaleDB) and are documented rather than papered over. The code is ready to
-merge as a release candidate.
+Every gate is green: the test suite, lint, import smoke, dependency audit on
+both Python 3.10 and 3.11, the TimescaleDB test run, and the Docker build. The
+remaining unverified items are runtime behaviours that need a live environment
+(container boot, browser rendering, network feeds) and are documented rather
+than papered over. The code is ready to merge and tag.

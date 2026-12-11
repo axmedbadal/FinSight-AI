@@ -2,30 +2,31 @@
 
 **Date:** 2026-12-11
 **Repository:** [axmedbadal/FinSight-AI](https://github.com/axmedbadal/FinSight-AI)
-**Recommended release:** `v1.0.0-rc.1`
+**Recommended release:** `v1.0.0`
 **Branch:** `engineering/completion-pass`
 
 ---
 
 ## 1. Verdict
 
-**Ready for a public release candidate.** The repository is licensed, documented,
-tested, and configured for contributors. Two verification items — a Docker build
-and a Python 3.11+ dependency audit — remain open and are tracked in
-[REMAINING_ISSUES.md](REMAINING_ISSUES.md). They do not affect the correctness of
-the code that ships, but they should be green before a final `v1.0.0` tag.
+**Ready for a public `v1.0.0` release.** The repository is licensed, documented,
+tested, and configured for contributors. Every verification gate is green:
+tests, lint, imports, dependency audit on Python 3.10 **and** 3.11, the
+TimescaleDB test run, and the Docker build — all confirmed in CI run
+`48694325524`. Merging PR #15 and creating the tag are the only remaining steps,
+and both need the owner's authorization.
 
 | Area | Score | Notes |
 |:--|:--:|:--|
 | Licensing & legal | 10/10 | MIT `LICENSE`, disclaimer, no obvious IP issues |
 | Documentation | 9/10 | Full doc set added; a couple of historical docs remain |
 | Code quality | 8/10 | Lint clean, tests broad; some very large modules |
-| Security posture | 8/10 | Auth bypass fixed, audit gate added; 3.11 audit pending |
-| Testing | 8/10 | 640 tests pass locally; smoke files run separately |
-| CI/CD | 8/10 | Lint/compile/test/smoke/security/docker jobs; Docker unverified locally |
+| Security posture | 9/10 | Auth bypass fixed; 3.10 + 3.11 audits clean apart from no-fix `orjson` |
+| Testing | 9/10 | 640 tests pass locally; CI runs against TimescaleDB |
+| CI/CD | 10/10 | Lint/compile/test/smoke/security(3.10+3.11)/docker all green |
 | Repository hygiene | 10/10 | No secrets, artefacts, or binaries tracked |
 | Contributor experience | 9/10 | Templates, conduct, security policy, setup docs |
-| Packaging/deployment | 7/10 | Docker Compose present; image build unverified |
+| Packaging/deployment | 9/10 | Docker image builds in CI; runtime boot not load-tested |
 
 ---
 
@@ -85,7 +86,8 @@ the code that ships, but they should be green before a final `v1.0.0` tag.
 - `scripts/audit_dependencies.py` — honest dependency gate.
 - `scripts/import_smoke.py` — core import verification.
 - `scripts/benchmark.py` — reproducible micro-benchmarks.
-- CI jobs: `lint`, `compile`, `test`, `smoke-api`, `security`, `docker`.
+- CI jobs: `lint`, `compile`, `test`, `smoke-api`, `security` (Python 3.10 and
+  3.11), `docker`.
 - Least-privilege `contents: read`, concurrency cancellation, artifact upload.
 
 ### Documentation
@@ -104,7 +106,8 @@ plus the audit reports in this set.
 | Tests | `SYSTEM_VERIFICATION_REPORT.md` (exact pass count, Python/OS) |
 | Lint | `ruff check .` → all checks passed |
 | Imports | `scripts/import_smoke.py` → 20/20 core modules |
-| Dependencies | `scripts/audit_dependencies.py` → no installable fixes on 3.10 |
+| Dependencies | `scripts/audit_dependencies.py` → 0 actionable on 3.10 and 3.11 |
+| Docker | `docker compose build` → success in CI |
 | Performance | `PERFORMANCE_BENCHMARK_REPORT.md` (measured) |
 | Security | `SECURITY_AUDIT_REPORT.md` (bypass fixed, settings verified) |
 | Architecture | `ARCHITECTURE_AUDIT_REPORT.md` (strengths + debt) |
@@ -117,26 +120,31 @@ something was not run, it says so.
 
 ## 4. What still needs to happen before `v1.0.0`
 
-1. Run the CI `docker` job (or build locally) and confirm the image starts.
-2. Run the dependency audit on Python 3.11+ and record the result.
-3. Add a 1280×640 social preview image.
-4. Merge the completion pass via pull request (not direct to `main`).
-5. Obtain owner authorization before tagging/publishing a release.
+All engineering and verification work is complete. Only owner actions remain:
 
-Optional but recommended:
+1. Merge PR #15 (branch `engineering/completion-pass` → `main`). `main` is
+   protected, so this must go through the pull request.
+2. Authorize and create the release/tag.
+3. Optional: upload `docs/social-preview.png` under
+   Settings → General → Social preview (GitHub has no API for this field).
 
-- Close obsolete Dependabot PRs #6–#11 now that manifests are consolidated.
+Optional engineering follow-ups (not release blockers):
+
 - Add one end-to-end test for the council → gate → risk → paper path.
 - Start splitting the largest modules.
+- Batch SQLite metric inserts.
 
 ---
 
 ## 5. Release recommendation
 
-Publish **`v1.0.0-rc.1`** now (after the PR merges and the required checks pass),
-label the Docker build and 3.11 audit as pending verification in the release
-notes, and promote to `v1.0.0` once both are green. This is honest about the
-state of the project and avoids overclaiming readiness.
+Publish **`v1.0.0`**. Every gate that can be verified in CI is green, including
+the Docker build and the dependency audit on the recommended 3.11 interpreter.
+The only residual security note is four `orjson` advisories with no published
+fix, documented in [REMAINING_ISSUES.md](REMAINING_ISSUES.md); they do not block
+a release and are not used directly. If a short soak period is preferred,
+`v1.0.0-rc.1` is a defensible conservative choice, but it is no longer required
+by verification.
 
 ---
 

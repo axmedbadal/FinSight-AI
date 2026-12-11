@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-12-11
 **Branch:** `engineering/completion-pass`
-**Overall status:** implementation complete; verification partially blocked
-(Docker unavailable locally, Python 3.11 audit pending)
+**Overall status:** implementation and verification complete. All CI gates green.
+Only owner authorization to merge/tag remains.
 
 This is the consolidated status of the 25-phase engineering mission. Phases are
 workstreams, not calendar items. "Done" means the work is implemented and
@@ -38,9 +38,9 @@ not that the work is missing.
 | 20 | API, troubleshooting, roadmap | ✅ Done | `API.md`, `TROUBLESHOOTING.md`, `ROADMAP.md` |
 | 21 | Changelog and release notes | ✅ Done | `CHANGELOG.md`, `RELEASE_NOTES.md` |
 | 22 | Audit reports | ✅ Done | Readiness, verification, security, performance, architecture, remaining issues |
-| 23 | Docker verification | ⛔ Blocked | Docker CLI unavailable locally; CI `docker` job added |
-| 24 | Release / tag | ⛔ Blocked | Needs owner authorization; recommended `v1.0.0-rc.1` |
-| 25 | Final full verification | ✅ Done locally / mixed | Test/lint/import/audit recorded in `SYSTEM_VERIFICATION_REPORT.md` |
+| 23 | Docker verification | ✅ Done | `docker compose build` passed in CI (`docker` job, run `48694325524`) |
+| 24 | Release / tag | ⛔ Awaiting owner | All gates green; needs owner authorization. Recommended `v1.0.0` |
+| 25 | Final full verification | ✅ Done | Local + CI: tests, lint, imports, audit (3.10 + 3.11), Docker — `SYSTEM_VERIFICATION_REPORT.md` |
 
 Legend: ✅ done · ⛔ blocked (external) · ⚠️ done with caveat
 
@@ -104,15 +104,16 @@ Legend: ✅ done · ⛔ blocked (external) · ⚠️ done with caveat
 
 ## Open items
 
-1. **Docker build** — not executed locally (no Docker CLI). CI job will run on
-   the pull request.
-2. **Python 3.11+ audit** — patched transitive releases require ≥3.11; run the
-   audit there.
-3. **Social preview image** — 1280×640 PNG/JPG.
-4. **Release authorization** — owner must approve tag/publication.
+1. **Release authorization** — owner must approve merging PR #15 and creating the
+   tag/release.
+2. **Social preview upload** — the 1280×640 card exists at
+   `docs/social-preview.png`; GitHub requires a manual upload under
+   Settings → General → Social preview (no REST API for that field).
+3. **Docker runtime boot** — the image builds in CI; a full compose-up smoke test
+   is not part of CI.
 
-No open item is a hidden code failure. Each is either an external tool
-limitation or an authorization step.
+No open item is a hidden code failure. Each is either an authorization step or a
+manual/environmental action.
 
 ---
 
@@ -121,18 +122,22 @@ limitation or an authorization step.
 - [x] Push `engineering/completion-pass` and open a PR — **PR #15**.
 - [x] Close obsolete Dependabot PRs #6–#11, #13, #14 (superseded by the
       consolidated manifests).
-- [ ] Confirm CI: `lint`, `compile`, `test`, `smoke-api`, `security`.
-- [ ] Inspect the `docker` job result; fix `Dockerfile`/compose if it fails.
-- [ ] Run the audit on Python 3.11+ and update `SECURITY_AUDIT_REPORT.md`.
-- [ ] Add the social preview image.
-- [ ] Request release authorization; publish `v1.0.0-rc.1`.
-- [ ] Promote to `v1.0.0` after Docker + 3.11 audit are green.
+- [x] Confirm CI: `lint`, `compile`, `test`, `smoke-api`, `security`, `docker`
+      — all green (run `48694325524`).
+- [x] Inspect the `docker` job result — **success**.
+- [x] Run the audit on Python 3.11 — **0 actionable, 4 blocked `orjson`**;
+      `security (3.11)` green.
+- [x] Add the social preview image — `docs/social-preview.png` + generator.
+- [ ] Upload the social preview in repository Settings (manual).
+- [ ] Request release authorization; merge PR #15 and tag `v1.0.0`.
 
-## Final local verification (2026-12-11)
+## Final verification (2026-12-11)
 
 | Check | Result |
 |:--|:--|
 | `pytest` (3 smoke files excluded) | 640 passed in 45.48 s |
 | `ruff check .` | All checks passed |
 | `scripts/import_smoke.py` | 20/20 core modules |
-| `scripts/audit_dependencies.py` | Exit 0 — 0 actionable, 97 blocked on Python 3.10 |
+| `scripts/audit_dependencies.py` (3.10) | Exit 0 — 0 actionable, 97 blocked |
+| `scripts/audit_dependencies.py` (3.11, CI) | Exit 0 — 0 actionable, 4 blocked (`orjson`) |
+| CI (run `48694325524`) | lint, compile, test, smoke-api, security (3.10 + 3.11), docker — all success |
