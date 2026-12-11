@@ -45,7 +45,7 @@ See [CHANGELOG.md](CHANGELOG.md). The most important items:
 |:--|:--|
 | `ruff check .` | Passed |
 | Core import smoke | Passed (20/20) |
-| Full pytest suite | Passed (see `SYSTEM_VERIFICATION_REPORT.md` for the exact count) |
+| Full pytest suite | **637 passed in 62.56 s** (Python 3.10.7, Windows 10) |
 | Dependency audit | No installable fixes outstanding on Python 3.10; blocked advisories documented |
 | Docker build | **Not verified locally** (Docker unavailable); CI job added |
 | Live exchange trading | Not implemented by design |
