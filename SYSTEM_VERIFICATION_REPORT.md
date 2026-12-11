@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-11
 **Branch:** `engineering/completion-pass`
-**Commit:** `603e17f` (CI run `48694325524`)
+**Commit:** `6404063` (PR CI `48694325524`, main CI `48744481993`)
 **Machines:** Windows 10 (10.0.19045), Python 3.10.7 — local;
 Ubuntu CI runners, Python 3.10.18 / 3.11.18 + TimescaleDB — CI
 
@@ -24,7 +24,7 @@ Nothing is estimated. Where a check could not run, this report says so.
 | Hygiene tests | `pytest tests/test_repository_hygiene.py` | Passed (in full run) |
 | Auth tests | `pytest tests/unit/test_monitoring_auth.py` | Passed |
 | DB selection tests | `pytest tests/unit/test_db_layer_config.py` | Passed |
-| Docker build | `docker compose build` | **Passed in CI** (`docker` job, run `48694325524`) |
+| Docker build | `docker compose build` | **Passed in CI** on PR and on `main` |
 | CI job matrix | all six jobs | **Passed** — lint, compile, test, smoke-api, security (3.10 × 3.11), docker |
 
 ---
