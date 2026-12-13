@@ -3,7 +3,7 @@
 **Date:** 2026-12-13 (updated after the v1.1.0 engineering pass)
 **Branch:** `v1.1.0-engineering`
 
-> **v1.1.0 update:** nine modules were fixed and 20 regression tests added; the
+> **v1.1.0 update:** nine modules were fixed and 36 regression tests added; the
 > full suite is green at **676 passed**. The detailed, current list lives in
 > [`reports/19_REMAINING_ISSUES.md`](reports/19_REMAINING_ISSUES.md). The new
 > high-priority open items are: the live path uses the 6-expert inline council

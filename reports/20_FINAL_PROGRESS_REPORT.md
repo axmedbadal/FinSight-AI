@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-13
 **Branch:** `v1.1.0-engineering` (based on `origin/main` `856b07b`)
-**Local commit:** `COMMIT_ID_PENDING`
+**Local commit:** `40649bc` (code/tests/docs) — see `git log` for the final docs commit
 
 ---
 

@@ -2,11 +2,12 @@
 
 **Last updated:** 2026-12-13
 **Branch:** `v1.1.0-engineering` (from `origin/main` `856b07b`)
-**Overall status:** v1.0.0 released; v1.1.0 engineering pass complete locally,
-**not published**. Full suite **676 passed**; lint, compile and imports green.
+**Overall status:** v1.0.0 released; v1.1.0 engineering pass complete locally in
+commit `40649bc` (plus a docs commit recording it), **not published**. Full
+suite **676 passed**; lint, compile and imports green.
 
 > **v1.1.0 pass (2026-12-13):** audited nine modules, fixed 17 real defects
-> (including four found only by running the live dashboard), added 20+
+> (including four found only by running the live dashboard), added 36
 > regression tests, captured genuine screenshots, and wrote
 > [`reports/01`–`reports/20`](reports/). Local commit only — no push, merge,
 > tag, or release was performed. See
@@ -156,6 +157,7 @@ No open item is a hidden code failure. Each is a manual or environmental action;
 
 **Scope:** correctness, runtime stability, security coverage, verification,
 docs, community launch plan. **Not published.**
+**Code commit:** `40649bc` (working branch `v1.1.0-engineering`).
 
 ### Status
 

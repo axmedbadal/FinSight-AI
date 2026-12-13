@@ -51,13 +51,15 @@ highest-value cleanup.
 
 | File | Tests | Guards |
 |:--|:--:|:--|
-| `tests/unit/test_council_agent_isolation.py` | — | agent exception vs abstention |
-| `tests/unit/test_risk_manager_failclosed.py` | — | invalid portfolio/size/strength |
+| `tests/unit/test_council_agent_isolation.py` | 2 | agent exception vs abstention |
+| `tests/unit/test_risk_manager_failclosed.py` | 15 | invalid portfolio/size/strength |
 | `tests/unit/test_paper_accounting.py` | 7 | paper ledger + backtest metrics |
 | `tests/unit/test_monitoring_runtime_fixes.py` | 2 | string timestamp handling |
 | `tests/unit/test_backup_restore.py` | 5 | backup/restore + checksum |
 | `tests/unit/test_order_executor.py` (extended) | +2 | rejection + no double slippage |
 | `tests/unit/test_monitoring_schema.py` (extended) | +3 | alerts migration, tables |
+
+Total: **36** added/extended tests (640 → 676).
 
 All are deterministic and offline.
 
