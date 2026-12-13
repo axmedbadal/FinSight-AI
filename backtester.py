@@ -64,6 +64,12 @@ class PerformanceMetrics:
     beta: float | None = None
     alpha: float | None = None
     information_ratio: float | None = None
+    expectancy: float | None = None
+    average_win: float | None = None
+    average_loss: float | None = None
+    trade_count: int | None = None
+    exposure: float | None = None
+    average_holding_seconds: float | None = None
 
 class Strategy(ABC):
     """Abstract base class for trading strategies"""
@@ -438,8 +444,12 @@ class Backtester:
         current_position = 0.0
         cash = self.config.initial_capital
         entry_price = 0.0
+        entry_transaction_cost = 0.0
         stop_loss_price = 0.0
         take_profit_price = 0.0
+        exposed_bars = 0
+        open_timestamp = None
+        holding_periods: list[float] = []
         
         # Generate signals and positions
         signals = strategy.generate_signals(data)
@@ -473,6 +483,8 @@ class Backtester:
                     take_profit_price = current_price * 0.97  # 3% take-profit (short)
                 current_position = shares
                 entry_price = current_price
+                entry_transaction_cost = transaction_cost
+                open_timestamp = timestamp
 
                 trades_list.append({
                     'timestamp': timestamp,
@@ -517,10 +529,10 @@ class Backtester:
 
                     if current_position > 0:
                         cash += position_value - transaction_cost
-                        pnl = (exit_price - entry_price) * current_position - transaction_cost
+                        pnl = (exit_price - entry_price) * current_position - entry_transaction_cost - transaction_cost
                     else:
                         cash -= abs(position_value) + transaction_cost
-                        pnl = (entry_price - exit_price) * abs(current_position) - transaction_cost
+                        pnl = (entry_price - exit_price) * abs(current_position) - entry_transaction_cost - transaction_cost
 
                     trades_list.append({
                         'timestamp': timestamp,
@@ -535,17 +547,62 @@ class Backtester:
 
                     current_position = 0.0
                     entry_price = 0.0
+                    entry_transaction_cost = 0.0
+                    if open_timestamp is not None:
+                        holding_periods.append((timestamp - open_timestamp).total_seconds())
+                        open_timestamp = None
+
+            # Track fraction of time with capital at risk.
+            if current_position != 0:
+                exposed_bars += 1
 
             # Calculate current portfolio value
             if current_position >= 0:
                 portfolio_value.append(cash + current_position * current_price)
             else:
-                portfolio_value.append(cash + (entry_price - current_price) * abs(current_position))
+                # For a short, cash already holds the sale proceeds, so equity
+                # is cash minus the cost to buy back the borrowed units.
+                portfolio_value.append(cash - abs(current_position) * current_price)
+
+        # Close any position still open on the final bar so trade statistics and
+        # the equity curve include the exit and its transaction cost.
+        if current_position != 0 and len(data) > 0:
+            final_price = float(data['close'].iloc[-1])
+            position_value = current_position * final_price
+            transaction_cost = self.calculate_transaction_costs(
+                pd.Series({'shares': current_position}), final_price
+            )
+            if current_position > 0:
+                cash += position_value - transaction_cost
+                pnl = (final_price - entry_price) * current_position - entry_transaction_cost - transaction_cost
+                close_type = 'SELL'
+            else:
+                cash -= abs(position_value) + transaction_cost
+                pnl = (entry_price - final_price) * abs(current_position) - entry_transaction_cost - transaction_cost
+                close_type = 'BUY_TO_COVER'
+            trades_list.append({
+                'timestamp': data.index[-1],
+                'type': close_type,
+                'shares': abs(current_position),
+                'price': final_price,
+                'value': abs(position_value),
+                'transaction_cost': transaction_cost,
+                'pnl': pnl,
+                'signal': 0,
+            })
+            portfolio_value[-1] = cash
+            if open_timestamp is not None:
+                holding_periods.append((data.index[-1] - open_timestamp).total_seconds())
+                open_timestamp = None
+            current_position = 0.0
             
         # Store results
         self.trades = pd.DataFrame(trades_list)
         self.portfolio_value = pd.Series(portfolio_value[1:], index=data.index)
         self.equity_curve = self.portfolio_value
+        self._exposed_bars = exposed_bars
+        self._holding_periods = holding_periods
+        self._bar_count = len(data)
         
         # Calculate performance metrics
         self.performance_metrics = self.calculate_performance_metrics()
@@ -568,16 +625,20 @@ class Backtester:
 
         # Basic metrics
         total_return = (self.portfolio_value.iloc[-1] / self.config.initial_capital) - 1
-        annualized_return = (1 + total_return) ** (ppy / max(1, len(self.portfolio_value))) - 1
+        if 1 + total_return > 0:
+            annualized_return = (1 + total_return) ** (ppy / max(1, len(self.portfolio_value))) - 1
+        else:  # equity wiped out; fractional power of a negative base is undefined
+            annualized_return = -1.0
         volatility = returns.std() * np.sqrt(ppy)
 
         # Risk-adjusted metrics
         excess_returns = returns - self.config.risk_free_rate / ppy
         sharpe_ratio = excess_returns.mean() / returns.std() * np.sqrt(ppy) if returns.std() > 0 else 0
 
-        # Sortino ratio (using downside deviation)
+        # Sortino ratio (using downside deviation). Keep the standard deviation
+        # on the same per-period basis as excess_returns, then annualize once.
         negative_returns = returns[returns < 0]
-        downside_deviation = negative_returns.std() * np.sqrt(ppy) if len(negative_returns) > 0 else 0
+        downside_deviation = negative_returns.std() if len(negative_returns) > 1 else 0
         sortino_ratio = excess_returns.mean() / downside_deviation * np.sqrt(ppy) if downside_deviation > 0 else 0
         
         # Maximum drawdown
@@ -588,21 +649,38 @@ class Backtester:
         # Calmar ratio
         calmar_ratio = annualized_return / max_drawdown if max_drawdown > 0 else 0
         
-        # Trading metrics
+        # Trading metrics — only closed trades (rows with a realized pnl) count.
+        closed_trades = pd.DataFrame()
         if not self.trades.empty and 'pnl' in self.trades.columns:
-            winning_trades = self.trades[self.trades['pnl'] > 0]
-            losing_trades = self.trades[self.trades['pnl'] < 0]
+            closed_trades = self.trades[self.trades['pnl'].notna()]
 
-            win_rate = len(winning_trades) / len(self.trades) if len(self.trades) > 0 else 0
+        trade_count = int(len(closed_trades))
+        expectancy = 0.0
+        average_win = 0.0
+        average_loss = 0.0
+        if trade_count > 0:
+            winning_trades = closed_trades[closed_trades['pnl'] > 0]
+            losing_trades = closed_trades[closed_trades['pnl'] < 0]
+
+            win_rate = len(winning_trades) / trade_count
             total_wins = winning_trades['pnl'].sum() if len(winning_trades) > 0 else 0
             total_losses = abs(losing_trades['pnl'].sum()) if len(losing_trades) > 0 else 0
             if total_losses > 0:
                 profit_factor = total_wins / total_losses
             else:
                 profit_factor = 10.0 if total_wins > 0 else 0.0
+
+            expectancy = float(closed_trades['pnl'].mean())
+            average_win = float(winning_trades['pnl'].mean()) if len(winning_trades) > 0 else 0.0
+            average_loss = float(losing_trades['pnl'].mean()) if len(losing_trades) > 0 else 0.0
         else:
             win_rate = 0
             profit_factor = 0
+
+        holding_periods = getattr(self, '_holding_periods', [])
+        average_holding_seconds = float(np.mean(holding_periods)) if holding_periods else 0.0
+        bar_count = getattr(self, '_bar_count', len(self.portfolio_value)) or 1
+        exposure = float(getattr(self, '_exposed_bars', 0)) / bar_count
         
         # Value at Risk (VaR)
         var_95 = np.percentile(returns, 5)
@@ -619,7 +697,13 @@ class Backtester:
             win_rate=win_rate,
             profit_factor=profit_factor,
             var_95=var_95,
-            var_99=var_99
+            var_99=var_99,
+            expectancy=expectancy,
+            average_win=average_win,
+            average_loss=average_loss,
+            trade_count=trade_count,
+            exposure=exposure,
+            average_holding_seconds=average_holding_seconds,
         )
     
     def walk_forward_analysis(self, data: pd.DataFrame, strategy: Strategy, 

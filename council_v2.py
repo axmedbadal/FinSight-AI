@@ -247,7 +247,18 @@ class CouncilOrchestrator:
                 sig_fn = self._get_signal_fn(agent_name)
                 direction, confidence = sig_fn(close, high, low, volume, features, sentiment, regime)
             except Exception:
-                direction, confidence = "NEUTRAL", 0.0
+                # A crashed agent is NOT the same as an agent that found no
+                # signal. Record it distinctly and log the traceback so the
+                # failure is attributable instead of silently becoming a
+                # neutral vote.
+                logger.exception("Agent %s failed during council evaluation", agent_name)
+                agent_signal_details[agent_name] = {
+                    "direction": "NEUTRAL",
+                    "confidence": 0.0,
+                    "gate_passed": False,
+                    "reason": "agent_error",
+                }
+                continue
 
             if confidence == 0:
                 agent_signal_details[agent_name] = {"direction": "NEUTRAL", "confidence": 0.0, "gate_passed": False, "reason": "no_signal"}

@@ -86,13 +86,38 @@ _MONITORING_SCHEMA = (
         severity TEXT DEFAULT 'normal',
         metadata TEXT)''',
     '''CREATE TABLE IF NOT EXISTS alerts (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
         description TEXT,
         severity TEXT,
         category TEXT,
+        acknowledged BOOLEAN DEFAULT FALSE,
+        acknowledged_by TEXT,
+        acknowledged_at DATETIME,
+        escalation_level INTEGER DEFAULT 0,
         resolved BOOLEAN DEFAULT FALSE,
         timestamp DATETIME NOT NULL,
+        metadata TEXT)''',
+    '''CREATE TABLE IF NOT EXISTS model_performance (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        model_name TEXT NOT NULL,
+        accuracy REAL,
+        precision REAL,
+        recall REAL,
+        f1_score REAL,
+        timestamp DATETIME NOT NULL,
+        data_version TEXT,
+        metadata TEXT)''',
+    '''CREATE TABLE IF NOT EXISTS risk_metrics (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        portfolio_value REAL,
+        var_1d REAL,
+        var_5d REAL,
+        sharpe_ratio REAL,
+        max_drawdown REAL,
+        beta REAL,
+        timestamp DATETIME NOT NULL,
+        positions TEXT,
         metadata TEXT)''',
     '''CREATE TABLE IF NOT EXISTS signal_performance (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -114,6 +139,17 @@ _MONITORING_SCHEMA = (
         metadata TEXT)''',
 )
 
+# Columns that may be missing from an `alerts` table created by an older
+# version of the dashboard schema. Applied idempotently at startup.
+_ALERT_MIGRATION_COLUMNS = {
+    "acknowledged": "BOOLEAN DEFAULT FALSE",
+    "acknowledged_by": "TEXT",
+    "acknowledged_at": "DATETIME",
+    "escalation_level": "INTEGER DEFAULT 0",
+    "resolved": "BOOLEAN DEFAULT FALSE",
+    "metadata": "TEXT",
+}
+
 
 def _ensure_monitoring_schema():
     """Create the monitoring tables if the database is empty.
@@ -128,6 +164,21 @@ def _ensure_monitoring_schema():
             cursor = conn.cursor()
             for ddl in _MONITORING_SCHEMA:
                 cursor.execute(_pg_ddl(ddl))
+
+            # Legacy databases may predate columns later added to `alerts`.
+            # CREATE TABLE IF NOT EXISTS cannot alter them, so add missing
+            # columns explicitly. SQLite-only; PostgreSQL has its own migration
+            # path in monitoring_manager.
+            try:
+                cursor.execute("PRAGMA table_info(alerts)")
+                existing_alert_cols = {row[1] for row in cursor.fetchall()}
+                if existing_alert_cols:
+                    for col, col_ddl in _ALERT_MIGRATION_COLUMNS.items():
+                        if col not in existing_alert_cols:
+                            cursor.execute(f"ALTER TABLE alerts ADD COLUMN {col} {col_ddl}")
+            except Exception:
+                pass  # non-SQLite backend
+
             conn.commit()
         finally:
             conn.close()
@@ -204,28 +255,32 @@ def _request_host_is_loopback() -> bool:
 
 @app.before_request
 def require_auth():
-    """Require a bearer token on all /api/ routes.
+    """Require a bearer token on all /api/ and /admin/ routes.
 
     Browser requests originating from the locally served dashboard are allowed
     without a token only when the Origin/Referer host exactly matches the
     request host and that host is loopback. Substring checks such as
     ``'localhost' in origin`` are deliberately avoided: ``http://localhost.evil``
     would otherwise bypass authentication.
+
+    The loopback bypass is disabled entirely when ``FINAPI_TOKEN`` is set, so a
+    networked deployment cannot be reached by spoofing ``Host``/``Referer``.
     """
-    if not request.path.startswith('/api/'):
+    if not (request.path.startswith('/api/') or request.path.startswith('/admin/')):
         return None
 
-    # Same-origin, loopback-only dashboard requests.
-    origin = request.headers.get('Origin') or request.headers.get('Referer')
-    if origin and _request_host_is_loopback():
-        try:
-            from urllib.parse import urlparse
-            parsed = urlparse(origin)
-            request_host = request.host.rsplit(':', 1)[0].lower() if request.host else ''
-            if parsed.hostname and parsed.hostname.lower() == request_host:
-                return None
-        except ValueError:
-            pass
+    # Same-origin, loopback-only dashboard requests (local mode only).
+    if not _TOKEN_FROM_ENV:
+        origin = request.headers.get('Origin') or request.headers.get('Referer')
+        if origin and _request_host_is_loopback():
+            try:
+                from urllib.parse import urlparse
+                parsed = urlparse(origin)
+                request_host = request.host.rsplit(':', 1)[0].lower() if request.host else ''
+                if parsed.hostname and parsed.hostname.lower() == request_host:
+                    return None
+            except ValueError:
+                pass
 
     # Non-browser loopback clients (curl, tests) may authenticate with the token
     # below; they are not granted a tokenless path.
@@ -2408,10 +2463,20 @@ def get_theme_react_native():
 # ── Admin Swap Route ───────────────────────────────────────────
 @app.route('/admin/swap-dashboard')
 def swap_dashboard():
-    """Toggle between v1 and v2 dashboard at runtime."""
+    """Toggle between v1 and v2 dashboard at runtime.
+
+    Refuses to switch when the v2 bundle is not installed, so a stray request
+    cannot leave the whole dashboard 404'ing.
+    """
     global USE_V2_DASHBOARD
+    if not os.path.exists(os.path.join(_V2_DIR, 'index.html')):
+        return jsonify({
+            'success': False,
+            'error': 'v2 dashboard is not installed',
+            'v2_enabled': False,
+        }), 404
     USE_V2_DASHBOARD = not USE_V2_DASHBOARD
-    return jsonify({'v2_enabled': USE_V2_DASHBOARD})
+    return jsonify({'success': True, 'v2_enabled': USE_V2_DASHBOARD})
 
 @app.route('/dashboard')
 def serve_dashboard():

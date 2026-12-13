@@ -726,6 +726,26 @@ class RiskManager:
                 risk_score=1.0,
                 violations=["No signals provided"]
             )
+
+        # Fail closed on invalid portfolio inputs. A non-finite or non-positive
+        # portfolio value makes every downstream sizing/limit calculation
+        # meaningless, so it must reject rather than silently approve.
+        try:
+            portfolio_value = float(portfolio_value)
+        except (TypeError, ValueError):
+            return RiskCheck(
+                approved=False,
+                recommended_size=0.0,
+                risk_score=1.0,
+                violations=["Invalid portfolio value"]
+            )
+        if not np.isfinite(portfolio_value) or portfolio_value <= 0:
+            return RiskCheck(
+                approved=False,
+                recommended_size=0.0,
+                risk_score=1.0,
+                violations=["Invalid portfolio value"]
+            )
         
         # Get the first signal (or strongest signal)
         signal = signals[0] if isinstance(signals, list) else signals
@@ -740,11 +760,57 @@ class RiskManager:
         elif isinstance(signal_strength, bool):
             signal_strength = 1.0 if signal_strength else 0.5
         position_size_frac = getattr(signal, 'position_size', None)
-        if position_size_frac is not None and position_size_frac > 0:
-            recommended_size = position_size_frac * portfolio_value
+        try:
+            strength_mult = float(signal_strength)
+        except (TypeError, ValueError):
+            strength_mult = 0.5
+        if not np.isfinite(strength_mult) or strength_mult <= 0:
+            strength_mult = 0.5
+
+        try:
+            frac = float(position_size_frac) if position_size_frac is not None else None
+        except (TypeError, ValueError):
+            frac = float('nan')
+        if frac is not None and not np.isfinite(frac):
+            # An explicitly provided but non-numeric/non-finite size is corrupt
+            # risk information: reject instead of guessing a fallback size.
+            violations = ["Invalid position size"]
+            self._log_rejected_signal(
+                signal=signal,
+                reason='; '.join(violations),
+                risk_score=1.0,
+            )
+            return RiskCheck(
+                approved=False,
+                recommended_size=0.0,
+                risk_score=1.0,
+                violations=violations,
+            )
+        if frac is not None and frac > 0:
+            recommended_size = frac * portfolio_value
         else:
-            base_size = self.risk_limits.max_position_size * portfolio_value
-            recommended_size = base_size * signal_strength
+            try:
+                max_frac = float(self.risk_limits.max_position_size)
+            except (TypeError, ValueError):
+                max_frac = float('nan')
+            base_size = max_frac * portfolio_value
+            recommended_size = base_size * strength_mult
+
+        # Fail closed on an unusable size: NaN/inf/zero/negative sizes must never
+        # reach execution as an approved trade.
+        if not np.isfinite(recommended_size) or recommended_size <= 0:
+            violations = ["Invalid position size"]
+            self._log_rejected_signal(
+                signal=signal,
+                reason='; '.join(violations),
+                risk_score=1.0,
+            )
+            return RiskCheck(
+                approved=False,
+                recommended_size=0.0,
+                risk_score=1.0,
+                violations=violations,
+            )
         
         # Check if adding this position would violate risk limits
         # Convert positions dict to Position objects for monitoring

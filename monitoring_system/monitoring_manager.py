@@ -193,7 +193,8 @@ class DatabaseWriterQueue:
                     cursor = conn.cursor()
                     cursor.execute(query, params)
                     conn.commit()
-                    conn.close()
+                    # Do not close: get_sync_connection returns a shared cached
+                    # connection used by other components in this process.
             except Exception as e:
                 logger.error(f"DatabaseWriterQueue worker DB Error: {e}")
             finally:
@@ -1073,9 +1074,23 @@ class SignalMonitor(RealTimeMonitor):
             ))
     
     def get_recent_signals(self, minutes: int = 5) -> list[dict]:
-        """Get signals from the last N minutes"""
+        """Get signals from the last N minutes.
+
+        ``signal_history`` may hold timestamps as ISO strings (loaded from the
+        database) or datetimes, so normalise before comparing.
+        """
         cutoff = datetime.now() - timedelta(minutes=minutes)
-        return [s for s in self.signal_history if s.get('timestamp', datetime.min) > cutoff]
+        recent = []
+        for signal in self.signal_history:
+            ts = signal.get('timestamp')
+            if isinstance(ts, str):
+                try:
+                    ts = datetime.fromisoformat(ts)
+                except ValueError:
+                    continue
+            if isinstance(ts, datetime) and ts > cutoff:
+                recent.append(signal)
+        return recent
     
     def get_signal_distribution(self) -> dict[str, int]:
         """Get distribution of signal types"""

@@ -1,8 +1,19 @@
 # Final Mission Progress
 
-**Last updated:** 2026-12-11
-**Branch:** `main` (released)
-**Overall status:** complete. **`v1.0.0` released**; all CI gates green on `main`.
+**Last updated:** 2026-12-13
+**Branch:** `v1.1.0-engineering` (from `origin/main` `856b07b`)
+**Overall status:** v1.0.0 released; v1.1.0 engineering pass complete locally,
+**not published**. Full suite **676 passed**; lint, compile and imports green.
+
+> **v1.1.0 pass (2026-12-13):** audited nine modules, fixed 17 real defects
+> (including four found only by running the live dashboard), added 20+
+> regression tests, captured genuine screenshots, and wrote
+> [`reports/01`–`reports/20`](reports/). Local commit only — no push, merge,
+> tag, or release was performed. See
+> [`reports/20_FINAL_PROGRESS_REPORT.md`](reports/20_FINAL_PROGRESS_REPORT.md).
+> Newly documented high-priority open items: live path uses a 6-expert inline
+> council rather than the 15-agent orchestrator; ML uncertainty heads are
+> untrained; Socket.IO is unauthenticated.
 
 This is the consolidated status of the 25-phase engineering mission. Phases are
 workstreams, not calendar items. "Done" means the work is implemented and
@@ -138,3 +149,68 @@ No open item is a hidden code failure. Each is a manual or environmental action;
 | `scripts/audit_dependencies.py` (3.10) | Exit 0 — 0 actionable, 97 blocked |
 | `scripts/audit_dependencies.py` (3.11, CI) | Exit 0 — 0 actionable, 4 blocked (`orjson`) |
 | CI (run `48694325524`) | lint, compile, test, smoke-api, security (3.10 + 3.11), docker — all success |
+
+---
+
+## v1.1.0 engineering pass (2026-12-13)
+
+**Scope:** correctness, runtime stability, security coverage, verification,
+docs, community launch plan. **Not published.**
+
+### Status
+
+| Area | Status | Evidence |
+|:--|:--:|:--|
+| Baseline | PASS | 640 passed, ruff clean, 20/20 imports |
+| Paper trading | PASS | net realized PnL, cash, rejection semantics; 7 tests |
+| Risk | PASS | fail-closed on invalid portfolio/size; new tests |
+| Backtesting | PASS | short math, entry cost, liquidation, metrics; tests |
+| Signals | PASS | agent exception attribution; tests |
+| Monitoring/DB | PASS | thread-safe connections, schema migration, no live ERRORs |
+| Security | PARTIAL | auth coverage fixed; Socket.IO auth + rate limit open |
+| Dashboard | PASS | 9/9 tabs, 0 browser errors, 10 real screenshots |
+| Performance | PASS | benchmark exit 0; suite 94.42 s warm |
+| CI/CD | PASS | 6 jobs valid; remote CI not run for unpushed branch |
+| Deployment | BLOCKED | Docker CLI absent locally; CI build green |
+| Open-source | PASS | community files, CI, docs, disclaimer |
+| Community launch | NOT EXECUTED | plan in reports/17, no publishing |
+| Release | NOT PUBLISHED | awaiting authorization |
+
+### Final local verification
+
+| Check | Result |
+|:--|:--|
+| `pytest` (3 smoke files excluded) | **676 passed, 59 warnings in 94.42 s** |
+| `ruff check .` | All checks passed |
+| `compileall` + `py_compile` | exit 0 |
+| `scripts/import_smoke.py` | 20/20 core modules |
+| Dashboard live run | home + 9 tabs, 0 console/page/network errors |
+| `scripts/benchmark.py` | exit 0, JSON written |
+| mypy targeted | 306 errors (not CI-gated) |
+
+### Changed code
+
+`backtester.py`, `council_v2.py`, `db_layer.py`,
+`monitoring_system/component_integrations.py`,
+`monitoring_system/execution_engine.py`,
+`monitoring_system/monitoring_api.py`,
+`monitoring_system/monitoring_manager.py`, `order_executor.py`,
+`risk_manager.py`, `signal_replay_validator.py`.
+
+### Added tests
+
+`tests/unit/test_council_agent_isolation.py`,
+`test_risk_manager_failclosed.py`, `test_paper_accounting.py`,
+`test_monitoring_runtime_fixes.py`, `test_backup_restore.py`, plus extensions to
+`test_order_executor.py` and `test_monitoring_schema.py`.
+
+### Added docs
+
+`DEPLOYMENT.md`, `reports/01`–`reports/20`, `docs/screenshots/*.png`,
+CHANGELOG v1.1.0, README implementation-status note, updated
+`REMAINING_ISSUES.md`.
+
+### Authorization required
+
+Push `v1.1.0-engineering`, open/merge PR, tag `v1.1.0`, publish release, upload
+social preview, and any community announcement. None performed.

@@ -203,8 +203,11 @@ class OrderExecutor:
 
         if self._engine is not None:
             try:
-                self._engine.execute_signal(
-                    symbol=symbol, signal_type=direction, price=price_with_slippage,
+                # Pass the *raw* price: PaperTradingEngine applies its own
+                # adaptive slippage. Passing the already-slipped price would
+                # apply slippage twice.
+                engine_result = self._engine.execute_signal(
+                    symbol=symbol, signal_type=direction, price=price,
                     quantity=quantity, slippage_pct=effective_slippage,
                     commission_pct=self._commission, confidence=confidence,
                     signal_strength=agreement_pct, quantity_unit="fraction",
@@ -215,6 +218,16 @@ class OrderExecutor:
                     success=False, symbol=symbol, side=direction,
                     quantity=quantity, price=price_with_slippage,
                     status="ERROR", reason=str(e),
+                    timestamp=datetime.now(timezone.utc).isoformat(),
+                )
+            # An explicit False means the engine declined the order (risk/cash/
+            # duplicate guard). Never report such an order as FILLED.
+            if engine_result is False:
+                self._stats.rejected += 1
+                return OrderResult(
+                    success=False, symbol=symbol, side=direction,
+                    quantity=quantity, price=price_with_slippage,
+                    status="REJECTED", reason="paper engine rejected order",
                     timestamp=datetime.now(timezone.utc).isoformat(),
                 )
 

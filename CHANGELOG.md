@@ -4,6 +4,71 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims to
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] — 2026-12-13
+
+Correctness and runtime-stability release. No real-money execution was added;
+paper trading remains the only execution mode. No API routes were removed.
+
+### Fixed — paper trading and accounting
+
+- Closing trades now persist the **net realized PnL** instead of only
+  `-exit_commission`, so `SUM(realized_pnl)`, equity history and the dashboard
+  agree.
+- `pnl_percent` is computed from net realized PnL over entry notional.
+- `get_available_cash` and the minimum-hold guard reuse the active transaction
+  cursor instead of opening and closing a shared cached connection, which used
+  to break inserts (`database is locked`).
+- Equity snapshots subtract open-position notional from cash.
+- `OrderExecutor` reports an engine `False` as `REJECTED` (not filled) and
+  passes the raw price so slippage is not applied twice.
+
+### Fixed — risk
+
+- `RiskManager.check_risk` fails closed on non-numeric/non-finite/non-positive
+  portfolio values, corrupt position sizes, and unusable final sizes. Every
+  rejection is logged with a reason.
+
+### Fixed — backtesting
+
+- Correct short equity and PnL accounting.
+- Entry transaction cost is included in closed-trade PnL.
+- Open positions are liquidated at the end of the test and recorded.
+- Win rate uses closed trades only; Sortino is annualised once; annualised
+  return handles wiped-out equity.
+- Added `expectancy`, `average_win`, `average_loss`, `trade_count`, `exposure`
+  and `average_holding_seconds` metrics.
+
+### Fixed — signals
+
+- Council agent exceptions are logged and attributed as `agent_error` instead of
+  being silently reported as `no_signal`.
+
+### Fixed — monitoring, dashboard and database
+
+- `SignalMonitor` normalises ISO-string and datetime timestamps (no more
+  repeating `'>' not supported between str and datetime`).
+- Portfolio-risk query is schema-aware (`realized_pnl` or `pnl`) instead of
+  failing with `no such column: pnl`.
+- Shared SQLite connections are opened with `check_same_thread=False`; the
+  writer queue no longer closes cached connections.
+- `alerts` schema is complete and older databases are migrated idempotently;
+  `model_performance` and `risk_metrics` tables added.
+- `/admin/*` is covered by the bearer-token guard.
+
+### Added
+
+- Regression tests for council isolation, risk fail-closed, paper accounting and
+  backtest metrics, monitoring runtime fixes, `alerts` migration, order
+  executor rejection, and checksum-verified backup/restore.
+- `DEPLOYMENT.md` and `reports/01`–`reports/20`.
+- Genuine dashboard screenshots in `docs/screenshots/` (10 captures).
+
+### Changed
+
+- Documentation now states the live path's 6-expert council, unwired WebSocket
+  streamer, unauthenticated Socket.IO and untrained uncertainty heads as open
+  items rather than implying they are complete.
+
 ## [1.0.0] — 2026-12-11
 
 ### Security
