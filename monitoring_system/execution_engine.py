@@ -647,35 +647,62 @@ class PaperTradingEngine:
                 conn.close()
 
 
+    def _calculate_equity(self, cursor) -> tuple[float, float]:
+        """Return ``(total_equity, cash)`` from the durable paper ledger.
+
+        Read-only helper shared by ``get_equity`` and
+        ``record_equity_snapshot`` so the risk gate and the dashboard can never
+        disagree about equity.
+        """
+        total_realized = 0.0
+        try:
+            cursor.execute("SELECT SUM(realized_pnl) FROM paper_trades")
+            total_realized = cursor.fetchone()[0] or 0.0
+        except Exception:
+            conn_obj = getattr(cursor, "connection", None)
+            if conn_obj is not None:
+                try:
+                    conn_obj.rollback()
+                except Exception:
+                    pass
+            try:
+                cursor.execute("SELECT SUM(pnl) FROM paper_trades")
+                total_realized = cursor.fetchone()[0] or 0.0
+            except Exception:
+                total_realized = 0.0
+
+        cursor.execute("SELECT SUM(unrealized_pnl) FROM paper_positions WHERE status = 'OPEN'")
+        total_unrealized = cursor.fetchone()[0] or 0.0
+
+        cursor.execute("SELECT SUM(entry_price * quantity) FROM paper_positions WHERE status = 'OPEN'")
+        open_notional = cursor.fetchone()[0] or 0.0
+
+        initial_capital = self.portfolio_value if hasattr(self, 'portfolio_value') else 100000.0
+        total_equity = initial_capital + total_realized + total_unrealized
+        # Cash excludes capital tied up in open positions.
+        cash = initial_capital + total_realized - open_notional
+        return float(total_equity), float(cash)
+
+    def get_equity(self) -> float | None:
+        """Read current paper equity without writing an equity snapshot."""
+        conn = self._get_db_connection()
+        try:
+            total_equity, _ = self._calculate_equity(conn.cursor())
+            return total_equity
+        except Exception as e:
+            logger.error(f"Error calculating equity: {e}")
+            return None
+        finally:
+            conn.close()
+
+
     def record_equity_snapshot(self):
         """Calculate total equity and store it for performance tracking"""
         conn = self._get_db_connection()
         cursor = conn.cursor()
         
         try:
-            # Total Equity = Initial + Realized PnL + Unrealized PnL
-            total_realized = 0.0
-            try:
-                cursor.execute("SELECT SUM(realized_pnl) FROM paper_trades")
-                total_realized = cursor.fetchone()[0] or 0.0
-            except Exception:
-                conn.rollback()
-                try:
-                    cursor.execute("SELECT SUM(pnl) FROM paper_trades")
-                    total_realized = cursor.fetchone()[0] or 0.0
-                except Exception:
-                    total_realized = 0.0
-            
-            cursor.execute("SELECT SUM(unrealized_pnl) FROM paper_positions WHERE status = 'OPEN'")
-            total_unrealized = cursor.fetchone()[0] or 0.0
-
-            cursor.execute("SELECT SUM(entry_price * quantity) FROM paper_positions WHERE status = 'OPEN'")
-            open_notional = cursor.fetchone()[0] or 0.0
-
-            initial_capital = self.portfolio_value if hasattr(self, 'portfolio_value') else 100000.0
-            total_equity = initial_capital + total_realized + total_unrealized
-            # Cash excludes capital tied up in open positions.
-            cash = initial_capital + total_realized - open_notional
+            total_equity, cash = self._calculate_equity(cursor)
 
             cursor.execute("""
                 INSERT INTO paper_equity_history (total_equity, cash, timestamp)

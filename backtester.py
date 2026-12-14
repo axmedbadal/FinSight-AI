@@ -46,6 +46,10 @@ class BacktestConfig:
     base_bps: float = 5.0       # Adaptive slippage base (basis points)
     impact_factor: float = 10.0  # Adaptive slippage impact (bps per 1% of portfolio)
     max_slippage_bps: float = 50.0  # Cap adaptive slippage at 50 bps (0.50%)
+    # A signal computed from bar N's close is filled at bar N+delay's open.
+    # Delay 1 removes the classic same-bar close look-ahead bias. Delay 0 is
+    # retained for explicit legacy comparisons, not as the default.
+    execution_delay_bars: int = 1
 
 @dataclass
 class PerformanceMetrics:
@@ -451,13 +455,29 @@ class Backtester:
         open_timestamp = None
         holding_periods: list[float] = []
         
-        # Generate signals and positions
+        # Generate signals and positions. Signals are shifted so a decision made
+        # from bar N's completed OHLCV is executed at bar N+delay's open rather
+        # than at the same close that produced it.
         signals = strategy.generate_signals(data)
         position_sizes = strategy.get_position_size(data, signals, self.config.initial_capital)
-        
+
+        try:
+            delay = int(getattr(self.config, 'execution_delay_bars', 0) or 0)
+        except (TypeError, ValueError):
+            delay = 0
+        delay = max(0, delay)
+        if delay:
+            signals = signals.shift(delay)
+            position_sizes = position_sizes.shift(delay)
+        signals = signals.fillna(0)
+        position_sizes = position_sizes.fillna(0)
+
         # Iterate through data
         for i, (timestamp, row) in enumerate(data.iterrows()):
-            current_price = row['close']
+            mark_price = float(row['close'])
+            execution_price = float(row.get('open', mark_price))
+            if not np.isfinite(execution_price) or execution_price <= 0:
+                execution_price = mark_price
             
             # Check for position changes
             signal = signals.loc[timestamp]
@@ -468,21 +488,21 @@ class Backtester:
                 if abs(target_position_value) > cash:
                     target_position_value = cash * np.sign(target_position_value) * 0.95
 
-                shares = target_position_value / current_price
+                shares = target_position_value / execution_price
                 transaction_cost = self.calculate_transaction_costs(
-                    pd.Series({'shares': shares}), current_price
+                    pd.Series({'shares': shares}), execution_price
                 )
 
                 if shares > 0:
                     cash -= target_position_value + transaction_cost
-                    stop_loss_price = current_price * 0.98   # 2% stop-loss
-                    take_profit_price = current_price * 1.03  # 3% take-profit
+                    stop_loss_price = execution_price * 0.98   # 2% stop-loss
+                    take_profit_price = execution_price * 1.03  # 3% take-profit
                 else:
                     cash += abs(target_position_value) - transaction_cost
-                    stop_loss_price = current_price * 1.02   # 2% stop-loss (short)
-                    take_profit_price = current_price * 0.97  # 3% take-profit (short)
+                    stop_loss_price = execution_price * 1.02   # 2% stop-loss (short)
+                    take_profit_price = execution_price * 0.97  # 3% take-profit (short)
                 current_position = shares
-                entry_price = current_price
+                entry_price = execution_price
                 entry_transaction_cost = transaction_cost
                 open_timestamp = timestamp
 
@@ -490,7 +510,7 @@ class Backtester:
                     'timestamp': timestamp,
                     'type': 'BUY' if shares > 0 else 'SELL_SHORT',
                     'shares': abs(shares),
-                    'price': current_price,
+                    'price': execution_price,
                     'value': abs(target_position_value),
                     'transaction_cost': transaction_cost,
                     'signal': signal
@@ -517,8 +537,9 @@ class Backtester:
                         triggered = True
 
                 if not triggered and signal == 0:
-                    # Signal-based exit (no stop/TP breach)
-                    exit_price = current_price
+                    # Signal-based exit (no stop/TP breach) fills at the next
+                    # executable open, never at the close that generated it.
+                    exit_price = execution_price
                     triggered = True
 
                 if triggered:
@@ -558,11 +579,11 @@ class Backtester:
 
             # Calculate current portfolio value
             if current_position >= 0:
-                portfolio_value.append(cash + current_position * current_price)
+                portfolio_value.append(cash + current_position * mark_price)
             else:
                 # For a short, cash already holds the sale proceeds, so equity
                 # is cash minus the cost to buy back the borrowed units.
-                portfolio_value.append(cash - abs(current_position) * current_price)
+                portfolio_value.append(cash - abs(current_position) * mark_price)
 
         # Close any position still open on the final bar so trade statistics and
         # the equity curve include the exit and its transaction cost.

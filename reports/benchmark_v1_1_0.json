@@ -1,0 +1,52 @@
+{
+  "environment": {
+    "python": "3.10.7",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "processor": "Intel64 Family 6 Model 78 Stepping 3, GenuineIntel",
+    "numpy": "1.26.4",
+    "pandas": "2.0.3"
+  },
+  "memory_after_import_mb": 66.9,
+  "feature_engineering_1000_rows": {
+    "runs": 5,
+    "mean_ms": 93.784,
+    "median_ms": 72.512,
+    "min_ms": 66.952,
+    "max_ms": 141.803
+  },
+  "backtest_1000_rows": {
+    "runs": 3,
+    "mean_ms": 205.899,
+    "median_ms": 204.127,
+    "min_ms": 200.643,
+    "max_ms": 212.929
+  },
+  "risk_check": {
+    "runs": 20,
+    "mean_ms": 0.013,
+    "median_ms": 0.009,
+    "min_ms": 0.009,
+    "max_ms": 0.087
+  },
+  "council_evaluate_120_rows": {
+    "runs": 5,
+    "mean_ms": 86.547,
+    "median_ms": 79.697,
+    "min_ms": 74.976,
+    "max_ms": 112.789
+  },
+  "database_sqlite": {
+    "insert_200_and_fetch_ms": 509.719
+  },
+  "api_system_health": {
+    "runs": 20,
+    "mean_ms": 124.441,
+    "median_ms": 102.974,
+    "min_ms": 71.483,
+    "max_ms": 240.199
+  },
+  "import_main": {
+    "import_main_ms": 8344.672,
+    "returncode": 0
+  }
+}

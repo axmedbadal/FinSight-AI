@@ -207,6 +207,7 @@ class CouncilOrchestrator:
         regime: str,
         sentiment: float = 0.0,
         market_data: Any = None,
+        tf_directions: dict[str, str] | None = None,
     ) -> CouncilSignal:
         """
         Full council evaluation: all agents → gate → committee → council.
@@ -229,7 +230,14 @@ class CouncilOrchestrator:
 
         self._current_symbol = symbol
         self._current_timeframe = timeframe
-        meta_prob = self.meta_labeler_fn() if self.meta_labeler_fn else None
+        try:
+            meta_prob = self.meta_labeler_fn() if self.meta_labeler_fn else None
+        except Exception:
+            # Missing/broken prediction metadata must reject at the gate, not
+            # crash the council or be silently interpreted as a pass.
+            logger.exception("Meta-labeler prediction failed")
+            meta_prob = None
+        tf_dirs = dict(tf_directions or {})
         close = features["close"] if not features.empty else pd.Series()
         high = features["high"] if not features.empty else pd.Series()
         low = features["low"] if not features.empty else pd.Series()
@@ -274,7 +282,7 @@ class CouncilOrchestrator:
                 entry_price=market_data.price,
                 stop_loss_pct=0.02,
                 timeframe=timeframe,
-                tf_directions={},
+                tf_directions=tf_dirs,
                 agent_type=agent_name,
                 confidence=min(confidence, 1.0),
                 confirmations={
