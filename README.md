@@ -326,6 +326,10 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## 📄 License
 
+## Contact
+
+Questions, feedback or ideas? Open an [issue](https://github.com/axmedbadal/FinSight-AI/issues) or email the maintainer at **[hollaholla466@gmail.com](mailto:hollaholla466@gmail.com)**. For security reports, please use the private advisory link in [SECURITY.md](SECURITY.md) instead of email or a public issue.
+
 Released under the [MIT License](LICENSE).
 
 ## ⚠️ Disclaimer

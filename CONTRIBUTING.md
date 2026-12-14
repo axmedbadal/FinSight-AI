@@ -7,6 +7,7 @@ Thanks for your interest in improving FinSight AI. Bug reports, feature ideas an
 - **Report bugs.** Open an issue with the steps to reproduce, what you expected and what happened. Include the mode you ran (`monitor`, `backtest`, ...) and your Python version.
 - **Suggest features.** Explain the problem you are trying to solve before describing the solution.
 - **Send a pull request.** Fix a bug, improve the dashboard, add tests or improve the docs.
+- **Ask a question.** Open an issue or email the maintainer at **hollaholla466@gmail.com** for setup, usage or general feedback. Please do not email security vulnerabilities; use [SECURITY.md](SECURITY.md).
 
 ## Development setup
 
