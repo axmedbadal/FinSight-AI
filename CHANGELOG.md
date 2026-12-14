@@ -55,13 +55,73 @@ paper trading remains the only execution mode. No API routes were removed.
   `model_performance` and `risk_metrics` tables added.
 - `/admin/*` is covered by the bearer-token guard.
 
+### Fixed — execution and risk integrity (2026-12-14)
+
+- `TradingOrchestrator` now fails closed when the risk gate raises or returns a
+  malformed decision; previously execution could continue.
+- `OrderExecutor` runs a second risk pass with the actual order quantity and
+  price, so per-asset and exposure limits are checked against the real notional.
+- The duplicate-position guard no longer blocks an opposite-side reduce/close
+  order; `Position.side` records the held direction.
+- The in-memory risk book is reconciled from the durable paper ledger after
+  every fill, so closed positions stop consuming exposure.
+- Realized PnL now updates daily loss, weekly loss and drawdown state, with
+  period rollover and a high-water mark.
+- `tf_directions` is plumbed from `TradingOrchestrator` to the council and
+  integrity gate.
+- A meta-labeler exception is logged and treated as a missing prediction instead
+  of crashing the council.
+- `PaperTradingEngine.get_equity()` provides read-only equity using the same
+  calculation as snapshots.
+
+### Fixed — backtest integrity
+
+- Backtests now fill on the **next bar's open** by default
+  (`execution_delay_bars=1`), removing same-bar close look-ahead. Legacy
+  same-bar output requires an explicit `execution_delay_bars=0`.
+- Entry/exit/stop/take-profit prices use the execution bar; costs are charged on
+  both legs. Drawdown and equity math are hand-checked by deterministic tests.
+
+### Fixed — data, feed and database
+
+- `DataCollector.validate_data` removes duplicate OHLCV timestamps keeping the
+  latest revision, preventing replay/overlap bars from double-counting volume.
+- `BinanceWSStreamer` backs off after clean server closes as well as transport
+  errors, preventing a reconnect hot loop.
+- Interrupted paper-ledger writes roll back and retry exactly once; a restart
+  sees a clean ledger.
+
 ### Added
 
+- Required end-to-end test `tests/integration/test_complete_trading_pipeline.py`
+  (12 cases: success, invalid signal, stale data, missing predictions,
+  insufficient capital, excessive exposure, duplicate signal, engine rejection,
+  DB failure, close/reduce, restart recovery, MTF plumbing).
+- `tests/unit/test_risk_gate.py` (32), `test_trading_orchestrator.py` (10),
+  `test_backtest_integrity.py` (8), `test_data_feed_resilience.py` (11),
+  `test_db_recovery.py` (7), `tests/browser/test_dashboard_browser.py` (4).
 - Regression tests for council isolation, risk fail-closed, paper accounting and
   backtest metrics, monitoring runtime fixes, `alerts` migration, order
   executor rejection, and checksum-verified backup/restore.
 - `DEPLOYMENT.md` and `reports/01`–`reports/20`.
 - Genuine dashboard screenshots in `docs/screenshots/` (10 captures).
+- v1.1.0 integrity reports: `V1_1_0_ENGINEERING_REPORT.md`,
+  `BACKTEST_INTEGRITY_REPORT.md`, `TRADING_PIPELINE_VERIFICATION.md`,
+  `RISK_MANAGEMENT_AUDIT_V1_1.md`, `SECURITY_REVIEW_V1_1.md`,
+  `PERFORMANCE_COMPARISON_V1_1.md`, `V1_1_0_RELEASE_NOTES.md`.
+
+### Verification
+
+- Full suite: **760 passed, 59 warnings in 99.79 s** on Python 3.10.7 / Windows
+  10, with the three subprocess CLI smoke files excluded.
+- `ruff check .` — all checks passed; `compileall` exit 0; import smoke OK.
+- Dependency audit — exit 0; 0 actionable, 93 advisories blocked by Python 3.10
+  (filelock 44, pillow 42, orjson 4 with no patch, soupsieve 3).
+- Browser — 4 Playwright/Chromium tests passed; 9 tabs, keyboard navigation,
+  Socket.IO "Live", zero JS/console errors.
+- Benchmarks (same host, baseline `0463a8f`): feature −36.8%, backtest −35.8%,
+  council −24.3%, risk check −50%; API health +15.5% (noisy 20-sample). See
+  `reports/benchmark_v1_1_0.json`.
 
 ### Changed
 

@@ -1,20 +1,29 @@
 # Final Mission Progress
 
-**Last updated:** 2026-12-13
+**Last updated:** 2026-12-14
 **Branch:** `v1.1.0-engineering` (from `origin/main` `856b07b`)
-**Overall status:** v1.0.0 released; v1.1.0 engineering pass complete locally in
-commit `40649bc` (plus a docs commit recording it), **not published**. Full
-suite **676 passed**; lint, compile and imports green.
+**Overall status:** v1.0.0 released; v1.1.0 is a **release candidate**, not
+published. Code commit `ac224c6`; full suite **760 passed**; lint, compile and
+imports green.
 
-> **v1.1.0 pass (2026-12-13):** audited nine modules, fixed 17 real defects
-> (including four found only by running the live dashboard), added 36
+> **v1.1.0 integrity pass (2026-12-14):** closed the risk-gate bypass, actual-
+> notional check gap, exit-blocking duplicate guard, risk-book drift, missing
+> loss/drawdown state, MTF plumbing gap, backtest same-bar look-ahead, duplicate
+> data bars and WebSocket hot-reconnect loop. Added the required 12-case
+> end-to-end pipeline test, 32 hand-calculated risk tests, 10 orchestrator tests,
+> 8 backtest-integrity tests, 11 data/feed tests, 7 database-recovery tests and
+> 4 real-browser dashboard tests (**84 new tests**). See
+> [`V1_1_0_ENGINEERING_REPORT.md`](V1_1_0_ENGINEERING_REPORT.md) and
+> [`TRADING_PIPELINE_VERIFICATION.md`](TRADING_PIPELINE_VERIFICATION.md).
+>
+> **v1.1.0 earlier pass (2026-12-13):** audited nine modules, fixed 17 real
+> defects (including four found only by running the live dashboard), added 36
 > regression tests, captured genuine screenshots, and wrote
-> [`reports/01`–`reports/20`](reports/). Local commit only — no push, merge,
-> tag, or release was performed. See
+> [`reports/01`–`reports/20`](reports/). See
 > [`reports/20_FINAL_PROGRESS_REPORT.md`](reports/20_FINAL_PROGRESS_REPORT.md).
-> Newly documented high-priority open items: live path uses a 6-expert inline
-> council rather than the 15-agent orchestrator; ML uncertainty heads are
-> untrained; Socket.IO is unauthenticated.
+> Remaining high-priority open items: live path uses a 6-expert inline council
+> rather than the 15-agent orchestrator; ML uncertainty heads are untrained;
+> Socket.IO is unauthenticated. No push, merge, tag, or release was performed.
 
 This is the consolidated status of the 25-phase engineering mission. Phases are
 workstreams, not calendar items. "Done" means the work is implemented and
@@ -189,6 +198,49 @@ docs, community launch plan. **Not published.**
 | Dashboard live run | home + 9 tabs, 0 console/page/network errors |
 | `scripts/benchmark.py` | exit 0, JSON written |
 | mypy targeted | 306 errors (not CI-gated) |
+
+### v1.1.0 integrity pass (2026-12-14)
+
+**Code commit:** `ac224c6` on `v1.1.0-engineering`. **Not pushed or published**
+at report time.
+
+| Check | Result |
+|:--|:--|
+| `pytest` (3 smoke files excluded) | **760 passed, 59 warnings in 99.79 s** |
+| New tests | **84** across 7 files |
+| Required E2E | **12 passed** |
+| Risk + E2E after final hardening | 44 passed in 7.19 s |
+| Browser | 4 passed in 22.55 s; 9 tabs, 0 JS/console errors |
+| `ruff check .` | All checks passed |
+| `compileall` / import smoke | exit 0 / OK |
+| Dependency audit | exit 0; 0 actionable, 93 blocked on Python 3.10 |
+| Benchmarks | `reports/benchmark_v1_1_0.json` vs `reports/benchmark_baseline_0463a8f.json` |
+| Remote CI for `ac224c6` | **Not yet verified** |
+| Docker runtime | Not run locally (CLI absent) |
+| Release/tag/merge | **Not performed** |
+
+### Changed code in this pass
+
+`risk_manager.py`, `trading_orchestrator.py`, `order_executor.py`,
+`monitoring_system/execution_engine.py`, `backtester.py`, `council_v2.py`,
+`data_collector.py`, `ws_streamer.py`, `pytest.ini`.
+
+### Added tests in this pass
+
+`tests/integration/test_complete_trading_pipeline.py`,
+`tests/unit/test_risk_gate.py`, `tests/unit/test_trading_orchestrator.py`,
+`tests/unit/test_backtest_integrity.py`,
+`tests/unit/test_data_feed_resilience.py`,
+`tests/unit/test_db_recovery.py`,
+`tests/browser/test_dashboard_browser.py`.
+
+### Added reports in this pass
+
+`V1_1_0_ENGINEERING_REPORT.md`, `BACKTEST_INTEGRITY_REPORT.md`,
+`TRADING_PIPELINE_VERIFICATION.md`, `RISK_MANAGEMENT_AUDIT_V1_1.md`,
+`SECURITY_REVIEW_V1_1.md`, `PERFORMANCE_COMPARISON_V1_1.md`,
+`V1_1_0_RELEASE_NOTES.md`, updated `REMAINING_ISSUES.md` and
+`reports/19_REMAINING_ISSUES.md`.
 
 ### Changed code
 
