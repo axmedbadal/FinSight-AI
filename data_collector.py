@@ -1492,6 +1492,18 @@ class DataCollector:
         # Sort by index (timestamp)
         df = df.sort_index()
 
+        # Duplicate timestamps arrive when REST pagination overlaps or a stream
+        # reconnects and replays the last candle. Keep the latest revision:
+        # duplicated bars would double-count volume and skew every indicator.
+        if isinstance(df.index, pd.DatetimeIndex):
+            duplicate_mask = df.index.duplicated(keep='last')
+            if duplicate_mask.any():
+                duplicate_count = int(duplicate_mask.sum())
+                logger.warning(
+                    f"Found {duplicate_count} duplicate timestamps from {source}"
+                )
+                df = df[~duplicate_mask]
+
         final_count = len(df)
         if initial_count != final_count:
             logger.info(f"Data validation for {source}: {initial_count} -> {final_count} rows ({initial_count - final_count} removed)")

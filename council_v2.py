@@ -207,6 +207,7 @@ class CouncilOrchestrator:
         regime: str,
         sentiment: float = 0.0,
         market_data: Any = None,
+        tf_directions: dict[str, str] | None = None,
     ) -> CouncilSignal:
         """
         Full council evaluation: all agents → gate → committee → council.
@@ -229,7 +230,14 @@ class CouncilOrchestrator:
 
         self._current_symbol = symbol
         self._current_timeframe = timeframe
-        meta_prob = self.meta_labeler_fn() if self.meta_labeler_fn else None
+        try:
+            meta_prob = self.meta_labeler_fn() if self.meta_labeler_fn else None
+        except Exception:
+            # Missing/broken prediction metadata must reject at the gate, not
+            # crash the council or be silently interpreted as a pass.
+            logger.exception("Meta-labeler prediction failed")
+            meta_prob = None
+        tf_dirs = dict(tf_directions or {})
         close = features["close"] if not features.empty else pd.Series()
         high = features["high"] if not features.empty else pd.Series()
         low = features["low"] if not features.empty else pd.Series()
@@ -247,7 +255,18 @@ class CouncilOrchestrator:
                 sig_fn = self._get_signal_fn(agent_name)
                 direction, confidence = sig_fn(close, high, low, volume, features, sentiment, regime)
             except Exception:
-                direction, confidence = "NEUTRAL", 0.0
+                # A crashed agent is NOT the same as an agent that found no
+                # signal. Record it distinctly and log the traceback so the
+                # failure is attributable instead of silently becoming a
+                # neutral vote.
+                logger.exception("Agent %s failed during council evaluation", agent_name)
+                agent_signal_details[agent_name] = {
+                    "direction": "NEUTRAL",
+                    "confidence": 0.0,
+                    "gate_passed": False,
+                    "reason": "agent_error",
+                }
+                continue
 
             if confidence == 0:
                 agent_signal_details[agent_name] = {"direction": "NEUTRAL", "confidence": 0.0, "gate_passed": False, "reason": "no_signal"}
@@ -263,7 +282,7 @@ class CouncilOrchestrator:
                 entry_price=market_data.price,
                 stop_loss_pct=0.02,
                 timeframe=timeframe,
-                tf_directions={},
+                tf_directions=tf_dirs,
                 agent_type=agent_name,
                 confidence=min(confidence, 1.0),
                 confirmations={

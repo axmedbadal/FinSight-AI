@@ -61,6 +61,7 @@ class Position:
     stop_loss: float | None = None
     take_profit: float | None = None
     trailing_stop: float | None = None
+    side: str = "BUY"
 
 
 @dataclass
@@ -71,6 +72,7 @@ class RiskLimits:
     max_geographic_exposure: float = 0.40  # 40% per region
     max_asset_class_exposure: float = 0.60  # 60% per asset class
     max_correlation_exposure: float = 0.30  # 30% in correlated assets
+    max_total_exposure: float = 0.80  # 80% of equity across all open positions
     max_daily_loss: float = 0.02  # 2% daily loss limit
     max_weekly_loss: float = 0.05  # 5% weekly loss limit
     max_drawdown: float = 0.15  # 15% maximum drawdown
@@ -680,6 +682,15 @@ class RiskManager:
         self.risk_metrics_history = []
         self.stop_loss = stop_loss or 0.02
         self.take_profit = take_profit or 0.06
+
+        # Portfolio-level state used by can_open_position(). These defaults make
+        # the gate fail closed only when an actual limit is breached, rather
+        # than because the bookkeeping fields were never initialised.
+        self._peak_portfolio_value = max(float(initial_capital or 0.0), 0.0)
+        self._daily_realized_pnl = 0.0
+        self._weekly_realized_pnl = 0.0
+        self._pnl_day = datetime.now().date()
+        self._pnl_week = datetime.now().isocalendar()[:2]
         
     def add_position(self, position: Position) -> bool:
         """
@@ -726,6 +737,26 @@ class RiskManager:
                 risk_score=1.0,
                 violations=["No signals provided"]
             )
+
+        # Fail closed on invalid portfolio inputs. A non-finite or non-positive
+        # portfolio value makes every downstream sizing/limit calculation
+        # meaningless, so it must reject rather than silently approve.
+        try:
+            portfolio_value = float(portfolio_value)
+        except (TypeError, ValueError):
+            return RiskCheck(
+                approved=False,
+                recommended_size=0.0,
+                risk_score=1.0,
+                violations=["Invalid portfolio value"]
+            )
+        if not np.isfinite(portfolio_value) or portfolio_value <= 0:
+            return RiskCheck(
+                approved=False,
+                recommended_size=0.0,
+                risk_score=1.0,
+                violations=["Invalid portfolio value"]
+            )
         
         # Get the first signal (or strongest signal)
         signal = signals[0] if isinstance(signals, list) else signals
@@ -740,11 +771,57 @@ class RiskManager:
         elif isinstance(signal_strength, bool):
             signal_strength = 1.0 if signal_strength else 0.5
         position_size_frac = getattr(signal, 'position_size', None)
-        if position_size_frac is not None and position_size_frac > 0:
-            recommended_size = position_size_frac * portfolio_value
+        try:
+            strength_mult = float(signal_strength)
+        except (TypeError, ValueError):
+            strength_mult = 0.5
+        if not np.isfinite(strength_mult) or strength_mult <= 0:
+            strength_mult = 0.5
+
+        try:
+            frac = float(position_size_frac) if position_size_frac is not None else None
+        except (TypeError, ValueError):
+            frac = float('nan')
+        if frac is not None and not np.isfinite(frac):
+            # An explicitly provided but non-numeric/non-finite size is corrupt
+            # risk information: reject instead of guessing a fallback size.
+            violations = ["Invalid position size"]
+            self._log_rejected_signal(
+                signal=signal,
+                reason='; '.join(violations),
+                risk_score=1.0,
+            )
+            return RiskCheck(
+                approved=False,
+                recommended_size=0.0,
+                risk_score=1.0,
+                violations=violations,
+            )
+        if frac is not None and frac > 0:
+            recommended_size = frac * portfolio_value
         else:
-            base_size = self.risk_limits.max_position_size * portfolio_value
-            recommended_size = base_size * signal_strength
+            try:
+                max_frac = float(self.risk_limits.max_position_size)
+            except (TypeError, ValueError):
+                max_frac = float('nan')
+            base_size = max_frac * portfolio_value
+            recommended_size = base_size * strength_mult
+
+        # Fail closed on an unusable size: NaN/inf/zero/negative sizes must never
+        # reach execution as an approved trade.
+        if not np.isfinite(recommended_size) or recommended_size <= 0:
+            violations = ["Invalid position size"]
+            self._log_rejected_signal(
+                signal=signal,
+                reason='; '.join(violations),
+                risk_score=1.0,
+            )
+            return RiskCheck(
+                approved=False,
+                recommended_size=0.0,
+                risk_score=1.0,
+                violations=violations,
+            )
         
         # Check if adding this position would violate risk limits
         # Convert positions dict to Position objects for monitoring
@@ -791,7 +868,332 @@ class RiskManager:
             violations=violations,
             warnings=[] if approved else ["High risk detected"]
         )
-    
+
+    # ------------------------------------------------------------------
+    # Portfolio state and mandatory pre-execution gate
+    # ------------------------------------------------------------------
+
+    def _roll_pnl_windows(self) -> None:
+        """Reset daily/weekly realized PnL counters when the period changes."""
+        today = datetime.now().date()
+        if today != self._pnl_day:
+            self._daily_realized_pnl = 0.0
+            self._pnl_day = today
+        week = datetime.now().isocalendar()[:2]
+        if week != self._pnl_week:
+            self._weekly_realized_pnl = 0.0
+            self._pnl_week = week
+
+    def update_portfolio_value(self, portfolio_value: float) -> None:
+        """Update mark-to-market equity and the high-water mark used for drawdown."""
+        try:
+            value = float(portfolio_value)
+        except (TypeError, ValueError):
+            return
+        if not np.isfinite(value) or value < 0:
+            return
+        self.portfolio_value = value
+        self._peak_portfolio_value = max(self._peak_portfolio_value, value)
+        self.portfolio_monitor.peak_portfolio_value = self._peak_portfolio_value
+
+    def record_realized_pnl(self, pnl: float) -> None:
+        """Record a closed-trade PnL for daily loss, weekly loss and drawdown gates."""
+        try:
+            value = float(pnl)
+        except (TypeError, ValueError):
+            return
+        if not np.isfinite(value):
+            return
+        self._roll_pnl_windows()
+        self._daily_realized_pnl += value
+        self._weekly_realized_pnl += value
+        self.update_portfolio_value(max(0.0, float(self.portfolio_value) + value))
+
+    def open_trade(
+        self,
+        symbol: str,
+        entry_price: float | None = None,
+        quantity: float | None = None,
+        side: str | None = None,
+        **kwargs: Any,
+    ) -> bool:
+        """Register a filled position so the next risk check sees it.
+
+        ``quantity`` follows the executor/paper-engine convention: values up to
+        1.0 are a fraction of portfolio equity, larger values are absolute
+        units. Unusable values are ignored rather than poisoning the book.
+        """
+        try:
+            sym = str(symbol or "").strip()
+            price = float(entry_price)
+            raw_qty = float(quantity)
+        except (TypeError, ValueError):
+            return False
+        if not sym or not np.isfinite(price) or not np.isfinite(raw_qty):
+            return False
+        if price <= 0 or raw_qty <= 0:
+            return False
+
+        equity = float(self.portfolio_value)
+        if not np.isfinite(equity) or equity <= 0:
+            return False
+
+        units = raw_qty if raw_qty > 1.0 else (raw_qty * equity) / price
+        if not np.isfinite(units) or units <= 0:
+            return False
+
+        if any(p.symbol == sym and p.quantity > 0 for p in self.positions):
+            return False
+
+        position = Position(
+            symbol=sym,
+            quantity=units,
+            entry_price=price,
+            current_price=price,
+            sector=str(kwargs.get("sector", "unknown")),
+            geographic_region=str(kwargs.get("geographic_region", "unknown")),
+            asset_class=str(kwargs.get("asset_class", "unknown")),
+            volatility=float(kwargs.get("volatility", 0.2) or 0.2),
+            beta=float(kwargs.get("beta", 1.0) or 1.0),
+            entry_time=datetime.now(),
+            stop_loss=kwargs.get("stop_loss"),
+            take_profit=kwargs.get("take_profit"),
+            side=(str(side or "BUY").upper() if str(side or "BUY").upper() in ("BUY", "SELL") else "BUY"),
+        )
+        self.positions.append(position)
+        self.update_portfolio_value(equity)
+        logger.info("Risk book registered %s %s units at %.6f", sym, side or "BUY", units)
+        return True
+
+    def close_trade(self, symbol: str) -> bool:
+        """Remove a closed position from the risk book."""
+        for i, position in enumerate(self.positions):
+            if position.symbol == symbol:
+                self.positions.pop(i)
+                return True
+        return False
+
+    def sync_open_positions(
+        self,
+        positions: Any,
+        equity: float | None = None,
+    ) -> None:
+        """Reconcile the risk book with the durable broker/paper ledger.
+
+        The executor calls this after a fill so a closed position never keeps
+        consuming exposure (which would eventually block every new trade with a
+        stale "duplicate position"). Malformed rows are skipped rather than
+        poisoning the book; ``equity`` is ignored when non-finite/negative.
+        """
+        rebuilt: list[Position] = []
+        for raw in positions or []:
+            def get(name: str, default: Any = None) -> Any:
+                if isinstance(raw, dict):
+                    return raw.get(name, default)
+                return getattr(raw, name, default)
+
+            try:
+                symbol = str(get("symbol") or "").strip()
+                quantity = float(get("quantity"))
+                entry_price = float(get("entry_price"))
+                current_price = float(get("current_price", entry_price))
+                volatility = float(get("volatility", 0.2) or 0.2)
+                beta = float(get("beta", 1.0) or 1.0)
+                raw_side = str(get("side", get("position_type", "BUY")) or "BUY").upper()
+            except (TypeError, ValueError):
+                continue
+            if not symbol:
+                continue
+            if not all(
+                np.isfinite(v)
+                for v in (quantity, entry_price, current_price, volatility, beta)
+            ):
+                continue
+            if quantity <= 0 or entry_price <= 0 or current_price <= 0:
+                continue
+
+            pos_side = raw_side if raw_side in ("BUY", "SELL") else "BUY"
+            rebuilt.append(
+                Position(
+                    symbol=symbol,
+                    quantity=quantity,
+                    entry_price=entry_price,
+                    current_price=current_price,
+                    sector=str(get("sector", "unknown") or "unknown"),
+                    geographic_region=str(
+                        get("geographic_region", "unknown") or "unknown"
+                    ),
+                    asset_class=str(get("asset_class", "unknown") or "unknown"),
+                    volatility=volatility,
+                    beta=beta,
+                    entry_time=datetime.now(),
+                    stop_loss=get("stop_loss"),
+                    take_profit=get("take_profit"),
+                    side=pos_side,
+                )
+            )
+
+        self.positions = rebuilt
+        if equity is not None:
+            try:
+                value = float(equity)
+            except (TypeError, ValueError):
+                return
+            if np.isfinite(value) and value >= 0:
+                self.update_portfolio_value(value)
+
+    def get_scaled_position_pct(self, symbol: str | None = None) -> float:
+        """Return a conservative size multiplier based on current risk state."""
+        try:
+            equity = float(self.portfolio_value)
+        except (TypeError, ValueError):
+            return 0.0
+        if not np.isfinite(equity) or equity <= 0:
+            return 0.0
+        if self._peak_portfolio_value > 0:
+            drawdown = (self._peak_portfolio_value - equity) / self._peak_portfolio_value
+            if drawdown >= float(self.risk_limits.max_drawdown):
+                return 0.0
+            if drawdown > 0:
+                return max(0.25, 1.0 - drawdown / max(float(self.risk_limits.max_drawdown), 1e-9))
+        return 1.0
+
+    def can_open_position(
+        self,
+        symbol: str,
+        quantity: float | None = None,
+        price: float | None = None,
+        quantity_unit: str = "fraction",
+        side: str | None = None,
+        **kwargs: Any,
+    ) -> tuple[bool, str]:
+        """Fail-closed pre-execution risk gate.
+
+        Returns ``(allowed, reason)``. The method is deliberately total: any
+        malformed input, missing state or unexpected exception rejects the
+        trade instead of allowing it through.
+        """
+        try:
+            sym = str(symbol or "").strip()
+            if not sym:
+                return False, "Invalid symbol"
+
+            equity = float(self.portfolio_value)
+            if not np.isfinite(equity) or equity <= 0:
+                return False, "Invalid portfolio value"
+
+            self._roll_pnl_windows()
+            max_daily_loss = float(self.risk_limits.max_daily_loss)
+            if np.isfinite(max_daily_loss) and max_daily_loss > 0:
+                if self._daily_realized_pnl <= -max_daily_loss * equity:
+                    return False, (
+                        f"Daily loss limit reached: {self._daily_realized_pnl:.2f} <= "
+                        f"{-max_daily_loss * equity:.2f}"
+                    )
+            max_weekly_loss = float(self.risk_limits.max_weekly_loss)
+            if np.isfinite(max_weekly_loss) and max_weekly_loss > 0:
+                if self._weekly_realized_pnl <= -max_weekly_loss * equity:
+                    return False, (
+                        f"Weekly loss limit reached: {self._weekly_realized_pnl:.2f} <= "
+                        f"{-max_weekly_loss * equity:.2f}"
+                    )
+
+            max_drawdown = float(self.risk_limits.max_drawdown)
+            if self._peak_portfolio_value > 0 and np.isfinite(max_drawdown) and max_drawdown > 0:
+                drawdown = (self._peak_portfolio_value - equity) / self._peak_portfolio_value
+                if drawdown >= max_drawdown:
+                    return False, (
+                        f"Drawdown limit reached: {drawdown:.2%} >= {max_drawdown:.2%}"
+                    )
+
+            existing_position = next(
+                (p for p in self.positions if p.symbol == sym and p.quantity > 0),
+                None,
+            )
+            if existing_position is not None:
+                request_side = str(side or "").strip().upper()
+                held_side = str(getattr(existing_position, "side", "BUY") or "BUY").upper()
+                if (
+                    request_side in ("BUY", "SELL")
+                    and request_side != held_side
+                ):
+                    # A reduce/close order releases exposure instead of adding
+                    # it; the duplicate guard must not block the exit path.
+                    return True, ""
+                return False, f"Duplicate open position for {sym}"
+
+            gross_exposure = sum(
+                abs(float(p.quantity) * float(p.current_price))
+                for p in self.positions
+                if np.isfinite(float(p.quantity)) and np.isfinite(float(p.current_price))
+            )
+            if not np.isfinite(gross_exposure):
+                return False, "Invalid existing exposure"
+
+            if quantity is not None:
+                try:
+                    qty = float(quantity)
+                except (TypeError, ValueError):
+                    return False, "Invalid quantity"
+                if not np.isfinite(qty) or qty <= 0:
+                    return False, "Invalid quantity"
+
+                unit = str(quantity_unit or "fraction").lower()
+                if unit not in ("fraction", "units"):
+                    return False, "Invalid quantity unit"
+
+                if price is not None:
+                    try:
+                        px = float(price)
+                    except (TypeError, ValueError):
+                        return False, "Invalid price"
+                    if not np.isfinite(px) or px <= 0:
+                        return False, "Invalid price"
+                else:
+                    px = None
+
+                if unit == "units":
+                    if px is None:
+                        return False, "Price required for unit quantity"
+                    notional = qty * px
+                elif qty > 1.0:
+                    # The paper engine treats a fraction >1 as units.
+                    if px is None:
+                        return False, "Price required for fractional quantity >1"
+                    notional = qty * px
+                else:
+                    notional = qty * equity
+
+                if not np.isfinite(notional) or notional <= 0:
+                    return False, "Invalid order notional"
+
+                # Enforce per-asset sizing when the actual fill size is known.
+                if px is not None and notional / equity > float(self.risk_limits.max_position_size):
+                    return False, (
+                        f"Position size limit exceeded: {notional / equity:.2%} > "
+                        f"{self.risk_limits.max_position_size:.2%}"
+                    )
+
+                max_total = float(self.risk_limits.max_total_exposure)
+                if not np.isfinite(max_total) or max_total <= 0:
+                    return False, "Invalid total exposure limit"
+                if gross_exposure + notional > max_total * equity:
+                    return False, (
+                        f"Portfolio exposure limit exceeded: "
+                        f"{(gross_exposure + notional) / equity:.2%} > {max_total:.2%}"
+                    )
+
+                available = max(0.0, equity - gross_exposure)
+                if notional > available:
+                    return False, (
+                        f"Insufficient available capital: need {notional:.2f}, have {available:.2f}"
+                    )
+
+            return True, ""
+        except Exception as exc:  # fail closed on any unexpected state
+            logger.exception("Risk gate failed closed")
+            return False, f"Risk check failed: {exc}"
+
     def _log_rejected_signal(self, signal: Any, reason: str, risk_score: float):
         """Log a rejected signal to the monitoring database (SQLite or TimescaleDB)."""
         try:

@@ -1,8 +1,29 @@
 # Final Mission Progress
 
-**Last updated:** 2026-12-11
-**Branch:** `main` (released)
-**Overall status:** complete. **`v1.0.0` released**; all CI gates green on `main`.
+**Last updated:** 2026-12-14
+**Branch:** `v1.1.0-engineering` (from `origin/main` `856b07b`)
+**Overall status:** v1.0.0 released; v1.1.0 is a **release candidate**, not
+published. Code commit `ac224c6`; full suite **760 passed**; lint, compile and
+imports green.
+
+> **v1.1.0 integrity pass (2026-12-14):** closed the risk-gate bypass, actual-
+> notional check gap, exit-blocking duplicate guard, risk-book drift, missing
+> loss/drawdown state, MTF plumbing gap, backtest same-bar look-ahead, duplicate
+> data bars and WebSocket hot-reconnect loop. Added the required 12-case
+> end-to-end pipeline test, 32 hand-calculated risk tests, 10 orchestrator tests,
+> 8 backtest-integrity tests, 11 data/feed tests, 7 database-recovery tests and
+> 4 real-browser dashboard tests (**84 new tests**). See
+> [`V1_1_0_ENGINEERING_REPORT.md`](V1_1_0_ENGINEERING_REPORT.md) and
+> [`TRADING_PIPELINE_VERIFICATION.md`](TRADING_PIPELINE_VERIFICATION.md).
+>
+> **v1.1.0 earlier pass (2026-12-13):** audited nine modules, fixed 17 real
+> defects (including four found only by running the live dashboard), added 36
+> regression tests, captured genuine screenshots, and wrote
+> [`reports/01`–`reports/20`](reports/). See
+> [`reports/20_FINAL_PROGRESS_REPORT.md`](reports/20_FINAL_PROGRESS_REPORT.md).
+> Remaining high-priority open items: live path uses a 6-expert inline council
+> rather than the 15-agent orchestrator; ML uncertainty heads are untrained;
+> Socket.IO is unauthenticated. No push, merge, tag, or release was performed.
 
 This is the consolidated status of the 25-phase engineering mission. Phases are
 workstreams, not calendar items. "Done" means the work is implemented and
@@ -138,3 +159,115 @@ No open item is a hidden code failure. Each is a manual or environmental action;
 | `scripts/audit_dependencies.py` (3.10) | Exit 0 — 0 actionable, 97 blocked |
 | `scripts/audit_dependencies.py` (3.11, CI) | Exit 0 — 0 actionable, 4 blocked (`orjson`) |
 | CI (run `48694325524`) | lint, compile, test, smoke-api, security (3.10 + 3.11), docker — all success |
+
+---
+
+## v1.1.0 engineering pass (2026-12-13)
+
+**Scope:** correctness, runtime stability, security coverage, verification,
+docs, community launch plan. **Not published.**
+**Code commit:** `40649bc` (working branch `v1.1.0-engineering`).
+
+### Status
+
+| Area | Status | Evidence |
+|:--|:--:|:--|
+| Baseline | PASS | 640 passed, ruff clean, 20/20 imports |
+| Paper trading | PASS | net realized PnL, cash, rejection semantics; 7 tests |
+| Risk | PASS | fail-closed on invalid portfolio/size; new tests |
+| Backtesting | PASS | short math, entry cost, liquidation, metrics; tests |
+| Signals | PASS | agent exception attribution; tests |
+| Monitoring/DB | PASS | thread-safe connections, schema migration, no live ERRORs |
+| Security | PARTIAL | auth coverage fixed; Socket.IO auth + rate limit open |
+| Dashboard | PASS | 9/9 tabs, 0 browser errors, 10 real screenshots |
+| Performance | PASS | benchmark exit 0; suite 94.42 s warm |
+| CI/CD | PASS | 6 jobs valid; remote CI not run for unpushed branch |
+| Deployment | BLOCKED | Docker CLI absent locally; CI build green |
+| Open-source | PASS | community files, CI, docs, disclaimer |
+| Community launch | NOT EXECUTED | plan in reports/17, no publishing |
+| Release | NOT PUBLISHED | awaiting authorization |
+
+### Final local verification
+
+| Check | Result |
+|:--|:--|
+| `pytest` (3 smoke files excluded) | **676 passed, 59 warnings in 94.42 s** |
+| `ruff check .` | All checks passed |
+| `compileall` + `py_compile` | exit 0 |
+| `scripts/import_smoke.py` | 20/20 core modules |
+| Dashboard live run | home + 9 tabs, 0 console/page/network errors |
+| `scripts/benchmark.py` | exit 0, JSON written |
+| mypy targeted | 306 errors (not CI-gated) |
+
+### v1.1.0 integrity pass (2026-12-14, CI verified 2026-12-15)
+
+**Code commits:** `ac224c6` and `054bcd9` on `v1.1.0-engineering`, pushed to
+PR #17. **Not merged, tagged or published.**
+
+| Check | Result |
+|:--|:--|
+| `pytest` local (3 smoke files excluded) | **763 passed**, 59 warnings |
+| `pytest` CI with live TimescaleDB | **759 passed, 1 skipped** in 9.80 s |
+| New tests | **87** across 8 files |
+| Required E2E | **12 passed** |
+| Risk + E2E after final hardening | 44 passed in 7.19 s |
+| Browser | 4 passed in 22.55 s; 9 tabs, 0 JS/console errors |
+| `ruff check .` | All checks passed |
+| `compileall` / import smoke | exit 0 / OK |
+| Dependency audit | exit 0; 0 actionable, 93 blocked on Python 3.10 |
+| Benchmarks | `reports/benchmark_v1_1_0.json` vs `reports/benchmark_baseline_0463a8f.json` |
+| Remote CI run `49609732408` | lint, compile, test, smoke-api, security (3.10 + 3.11), docker — **all success** |
+| CI-discovered fix | `054bcd9`: SQLite `PRAGMA` inside PostgreSQL DDL transaction rolled back monitoring tables; schema now committed before SQLite-only migration |
+| Docker runtime | CI image build green; `compose up` not run locally (CLI absent) |
+| Release/tag/merge | **Not performed** — awaiting maintainer authorization |
+
+### Changed code in this pass
+
+`risk_manager.py`, `trading_orchestrator.py`, `order_executor.py`,
+`monitoring_system/execution_engine.py`, `backtester.py`, `council_v2.py`,
+`data_collector.py`, `ws_streamer.py`, `pytest.ini`.
+
+### Added tests in this pass
+
+`tests/integration/test_complete_trading_pipeline.py`,
+`tests/unit/test_risk_gate.py`, `tests/unit/test_trading_orchestrator.py`,
+`tests/unit/test_backtest_integrity.py`,
+`tests/unit/test_data_feed_resilience.py`,
+`tests/unit/test_db_recovery.py`,
+`tests/browser/test_dashboard_browser.py`.
+
+### Added reports in this pass
+
+`V1_1_0_ENGINEERING_REPORT.md`, `BACKTEST_INTEGRITY_REPORT.md`,
+`TRADING_PIPELINE_VERIFICATION.md`, `RISK_MANAGEMENT_AUDIT_V1_1.md`,
+`SECURITY_REVIEW_V1_1.md`, `PERFORMANCE_COMPARISON_V1_1.md`,
+`V1_1_0_RELEASE_NOTES.md`, updated `REMAINING_ISSUES.md` and
+`reports/19_REMAINING_ISSUES.md`.
+
+### Changed code
+
+`backtester.py`, `council_v2.py`, `db_layer.py`,
+`monitoring_system/component_integrations.py`,
+`monitoring_system/execution_engine.py`,
+`monitoring_system/monitoring_api.py`,
+`monitoring_system/monitoring_manager.py`, `order_executor.py`,
+`risk_manager.py`, `signal_replay_validator.py`.
+
+### Added tests
+
+`tests/unit/test_council_agent_isolation.py`,
+`test_risk_manager_failclosed.py`, `test_paper_accounting.py`,
+`test_monitoring_runtime_fixes.py`, `test_backup_restore.py`, plus extensions to
+`test_order_executor.py` and `test_monitoring_schema.py`.
+
+### Added docs
+
+`DEPLOYMENT.md`, `reports/01`–`reports/20`, `docs/screenshots/*.png`,
+CHANGELOG v1.1.0, README implementation-status note, updated
+`REMAINING_ISSUES.md`.
+
+### Authorization required
+
+Merge PR #17, tag `v1.1.0`, publish release, upload social preview, and any
+community announcement. None performed. Branch push and CI verification were
+completed; CI run `49609732408` is green on `054bcd9`.

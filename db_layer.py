@@ -729,7 +729,7 @@ def get_sync_connection(db_path: str = "") -> _sqlite3.Connection:
                 return cached
             except Exception:
                 _sync_conn_map.pop(path_key, None)
-        conn = _sqlite3.connect(path, timeout=30.0)
+        conn = _sqlite3.connect(path, timeout=30.0, check_same_thread=False)
         try:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=NORMAL")

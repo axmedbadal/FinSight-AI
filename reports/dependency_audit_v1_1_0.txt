@@ -1,0 +1,30 @@
+Dependency security audit — FinSight AI v1.1.0 engineering pass
+Date: 2026-12-14
+Host: Windows 10 10.0.19045, Python 3.10.7
+Command: python scripts/audit_dependencies.py
+Exit code: 0
+
+Result
+------
+No actionable dependency vulnerabilities: every advisory is either fixed in
+the pinned versions or blocked by the running interpreter.
+
+Actionable fixes available and not installed: 0
+Non-actionable advisories tracked on Python 3.10.7: 93
+
+Blocked advisories by package
+-----------------------------
+filelock   44  patch requires Python >= 3.11
+pillow     42  patch (13.0.0) requires Python >= 3.11
+orjson      4  no patched release published at audit time
+soupsieve   3  patch requires Python >= 3.11
+
+Interpretation
+--------------
+These are not installable on the supported Python 3.10 floor. The CI audit
+runs on Python 3.10 and 3.11; on 3.11 the version markers install the patched
+releases, leaving only the four orjson advisories with no upstream fix.
+No advisory has an available fix that this project failed to apply.
+
+Raw dependency inventory was produced by the same run but is not committed; the
+counts above are the audited result.

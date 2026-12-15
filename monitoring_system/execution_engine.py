@@ -186,17 +186,25 @@ class PaperTradingEngine:
     def get_available_cash(self):
         """Calculate available cash = total equity - sum of open position notionals"""
         conn = self._get_db_connection()
-        cursor = conn.cursor()
         try:
-            cursor.execute("SELECT SUM(entry_price * quantity) FROM paper_positions WHERE status = 'OPEN'")
-            open_notional = cursor.fetchone()[0] or 0.0
-            # Get total equity from last equity snapshot or use portfolio_value
-            cursor.execute("SELECT total_equity FROM paper_equity_history ORDER BY id DESC LIMIT 1")
-            row = cursor.fetchone()
-            total_equity = row[0] if row else self.portfolio_value
-            return total_equity - open_notional
+            return self._available_cash_from_cursor(conn.cursor())
         finally:
             conn.close()
+
+    def _available_cash_from_cursor(self, cursor):
+        """Compute available cash using an existing cursor/connection.
+
+        Used inside ``execute_signal`` so we do not open (and then close) a
+        second connection that may be the same cached connection the caller is
+        still using — closing it mid-transaction used to break the insert.
+        """
+        cursor.execute("SELECT SUM(entry_price * quantity) FROM paper_positions WHERE status = 'OPEN'")
+        open_notional = cursor.fetchone()[0] or 0.0
+        # Get total equity from last equity snapshot or use portfolio_value
+        cursor.execute("SELECT total_equity FROM paper_equity_history ORDER BY id DESC LIMIT 1")
+        row = cursor.fetchone()
+        total_equity = row[0] if row else self.portfolio_value
+        return total_equity - open_notional
 
     def execute_signal(self, symbol, signal_type, price, quantity=0.1, slippage_pct=0.0005, commission_pct=0.001, confidence=0.0, signal_strength=0.0, quantity_unit='fraction'):
         """Simulate order execution based on a signal with slippage and commission.
@@ -314,15 +322,14 @@ class PaperTradingEngine:
                         # just opened (whipsaw protection). Only stop-loss /
                         # take-profit exits bypass this guard via update_unrealized_pnl.
                         try:
-                            from db_layer import get_sync_connection as _gsc
-                            _c = _gsc(self.db_path)
-                            _cur = _c.cursor()
-                            _cur.execute("SELECT opened_at FROM paper_positions WHERE id = ?", (pos_id,))
-                            _row = _cur.fetchone()
-                            _c.close()
+                            from datetime import datetime as _dt
+                            from datetime import timedelta as _td
+                            # Reuse the transaction cursor: opening a second
+                            # connection would return the same cached object and
+                            # closing it would break this transaction.
+                            cursor.execute("SELECT opened_at FROM paper_positions WHERE id = ?", (pos_id,))
+                            _row = cursor.fetchone()
                             if _row and _row[0]:
-                                from datetime import datetime as _dt
-                                from datetime import timedelta as _td
                                 opened_dt = _row[0]
                                 if isinstance(opened_dt, str):
                                     opened_dt = _dt.fromisoformat(opened_dt)
@@ -360,7 +367,8 @@ class PaperTradingEngine:
                         # Deduct exit commission from realized PnL
                         exit_commission = closed_price * pos_qty * commission_pct
                         realized_pnl -= exit_commission
-                        pnl_percent = (closed_price - entry_price) / entry_price if pos_type == 'BUY' else (entry_price - closed_price) / entry_price
+                        entry_notional = entry_price * pos_qty
+                        pnl_percent = (realized_pnl / entry_notional) if entry_notional else 0.0
                         
                         # Close position
                         cursor.execute("""
@@ -369,11 +377,14 @@ class PaperTradingEngine:
                             WHERE id = ?
                         """, (closed_price, realized_pnl, pos_id))
                         
-                        # Record the closing trade (negative PnL = commission cost)
+                        # Record the closing trade. The opening trade row already
+                        # carries -entry_commission, so persisting the net
+                        # realized PnL here makes SUM(realized_pnl) the true net
+                        # result across both legs.
                         cursor.execute("""
                             INSERT INTO paper_trades (symbol, trade_type, price, quantity, realized_pnl, timestamp, position_id, slippage_applied)
                             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        """, (symbol, signal_type, closed_price, pos_qty, -exit_commission, datetime.now().isoformat(), pos_id, adaptive_slippage_pct))
+                        """, (symbol, signal_type, closed_price, pos_qty, realized_pnl, datetime.now().isoformat(), pos_id, adaptive_slippage_pct))
                         
                         # Insert record into trade_performance
                         cursor.execute("""
@@ -404,7 +415,7 @@ class PaperTradingEngine:
                     commission = executed_price * quantity * commission_pct
 
                     # Check available cash before opening
-                    available_cash = self.get_available_cash()
+                    available_cash = self._available_cash_from_cursor(cursor)
                     position_cost = executed_price * quantity + commission
                     if position_cost > available_cash:
                         logger.warning(f"Insufficient cash: need ${position_cost:.2f}, have ${available_cash:.2f}. Rejecting {signal_type} on {symbol}")
@@ -636,35 +647,67 @@ class PaperTradingEngine:
                 conn.close()
 
 
+    def _calculate_equity(self, cursor) -> tuple[float, float]:
+        """Return ``(total_equity, cash)`` from the durable paper ledger.
+
+        Read-only helper shared by ``get_equity`` and
+        ``record_equity_snapshot`` so the risk gate and the dashboard can never
+        disagree about equity.
+        """
+        total_realized = 0.0
+        try:
+            cursor.execute("SELECT SUM(realized_pnl) FROM paper_trades")
+            total_realized = cursor.fetchone()[0] or 0.0
+        except Exception:
+            conn_obj = getattr(cursor, "connection", None)
+            if conn_obj is not None:
+                try:
+                    conn_obj.rollback()
+                except Exception:
+                    pass
+            try:
+                cursor.execute("SELECT SUM(pnl) FROM paper_trades")
+                total_realized = cursor.fetchone()[0] or 0.0
+            except Exception:
+                total_realized = 0.0
+
+        cursor.execute("SELECT SUM(unrealized_pnl) FROM paper_positions WHERE status = 'OPEN'")
+        total_unrealized = cursor.fetchone()[0] or 0.0
+
+        cursor.execute("SELECT SUM(entry_price * quantity) FROM paper_positions WHERE status = 'OPEN'")
+        open_notional = cursor.fetchone()[0] or 0.0
+
+        initial_capital = self.portfolio_value if hasattr(self, 'portfolio_value') else 100000.0
+        total_equity = initial_capital + total_realized + total_unrealized
+        # Cash excludes capital tied up in open positions.
+        cash = initial_capital + total_realized - open_notional
+        return float(total_equity), float(cash)
+
+    def get_equity(self) -> float | None:
+        """Read current paper equity without writing an equity snapshot."""
+        conn = self._get_db_connection()
+        try:
+            total_equity, _ = self._calculate_equity(conn.cursor())
+            return total_equity
+        except Exception as e:
+            logger.error(f"Error calculating equity: {e}")
+            return None
+        finally:
+            conn.close()
+
+
     def record_equity_snapshot(self):
         """Calculate total equity and store it for performance tracking"""
         conn = self._get_db_connection()
         cursor = conn.cursor()
         
         try:
-            # Total Equity = Initial + Realized PnL + Unrealized PnL
-            total_realized = 0.0
-            try:
-                cursor.execute("SELECT SUM(realized_pnl) FROM paper_trades")
-                total_realized = cursor.fetchone()[0] or 0.0
-            except Exception:
-                conn.rollback()
-                try:
-                    cursor.execute("SELECT SUM(pnl) FROM paper_trades")
-                    total_realized = cursor.fetchone()[0] or 0.0
-                except Exception:
-                    total_realized = 0.0
-            
-            cursor.execute("SELECT SUM(unrealized_pnl) FROM paper_positions WHERE status = 'OPEN'")
-            total_unrealized = cursor.fetchone()[0] or 0.0
-            
-            initial_capital = self.portfolio_value if hasattr(self, 'portfolio_value') else 100000.0
-            total_equity = initial_capital + total_realized + total_unrealized
-            
+            total_equity, cash = self._calculate_equity(cursor)
+
             cursor.execute("""
                 INSERT INTO paper_equity_history (total_equity, cash, timestamp)
                 VALUES (?, ?, ?)
-            """, (total_equity, initial_capital + total_realized, datetime.now().isoformat()))
+            """, (total_equity, cash, datetime.now().isoformat()))
             
             conn.commit()
             return total_equity

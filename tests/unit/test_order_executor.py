@@ -215,6 +215,27 @@ class TestPaperEngine:
         assert result.status == "ERROR"
         assert ex.stats.rejected == 1
 
+    def test_engine_false_is_reported_as_rejected(self):
+        class RejectingEngine:
+            def execute_signal(self, **kwargs):
+                return False
+        ex = OrderExecutor(paper_engine=RejectingEngine())
+        result = ex.execute("SOLUSDT", "BUY", 0.7, 0.8, 100.0, atr_value=2.0, regime="SIDEWAYS")
+        assert result is not None
+        assert result.success is False
+        assert result.status == "REJECTED"
+        assert ex.stats.rejected == 1
+        assert ex.stats.filled == 0
+
+    def test_engine_receives_raw_price_to_avoid_double_slippage(self):
+        engine = FakePaperEngine()
+        ex = OrderExecutor(paper_engine=engine, slippage_pct=0.01)
+        result = ex.execute("SOLUSDT", "BUY", 0.7, 0.8, 100.0, atr_value=2.0, regime="SIDEWAYS")
+        # The engine applies its own slippage, so it must get the unadjusted price.
+        assert engine.executed[0]["price"] == pytest.approx(100.0)
+        # The reported estimate still reflects the modelled slippage.
+        assert result.price > 100.0
+
 
 # ---------------------------------------------------------------------------
 # CouncilSignal wrapper

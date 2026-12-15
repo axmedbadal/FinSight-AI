@@ -1,110 +1,174 @@
 # Remaining Issues
 
-**Date:** 2026-12-11
-**Branch:** `engineering/completion-pass`
+**Last updated:** 2026-12-15
+**Branch:** `v1.1.0-engineering`
+**Code commits:** `ac224c6`, `054bcd9`
+**PR:** [#17](https://github.com/axmedbadal/FinSight-AI/pull/17)
+**CI:** run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
+— all jobs green on `054bcd9`.
+**Status:** **no known release blocker for a paper-only build.** Publication is
+still gated on explicit maintainer authorization.
 
-This file lists everything still open after the completion pass. Items are
-grouped by whether they **block a release**, are **deferred engineering work**,
-or are **known limitations** that should stay documented.
+This file supersedes earlier v1.1.0 notes. Items are separated into fixed work,
+open release-process gates, engineering gaps, test caveats and product
+limitations. "Open" means it is not implemented or not verified; it does not
+mean the build is broken.
 
 ---
 
-## 1. Release blockers
+## 1. Release process gates (not defects)
 
-**None.** `v1.0.0` was released on 2026-12-11 after the merge commit
-`6404063` passed the full CI matrix on `main` (run `48744481993`): lint,
-compile, test against TimescaleDB, smoke-api, security on 3.10 and 3.11, and
-the Docker build.
+| Gate | Status |
+|:--|:--|
+| Push `v1.1.0-engineering` | Done; head `054bcd9` |
+| Remote CI on the pushed commit (lint, compile, test, smoke, security, docker) | **Green** — run `49609732408` on `054bcd9` (test job: 759 passed, 1 skipped, live TimescaleDB) |
+| PR #17 review and merge | Open, mergeable; `main` is protected — awaiting review/authorization |
+| Tag `v1.1.0` / GitHub release | Not performed; requires authorization |
+| Social preview upload | Manual GitHub Settings action |
+| Docker runtime smoke (`compose up`) | Not run locally; Docker CLI absent; CI image build green |
 
-### Resolved in this pass
+**Rule:** do not merge, tag, publish, or announce until CI is green and a
+maintainer authorizes it.
 
-| Item | Resolution | Evidence |
+---
+
+## 2. Fixed in this pass
+
+### Pipeline, risk and execution
+
+| Item | Fix | Evidence |
 |:--|:--|:--|
-| Docker build unverified | `docker compose build` passed in CI | run `48694325524`, `docker` job success |
-| Python 3.11+ audit not run | Audited in CI on 3.11.18: 0 actionable, 4 blocked `orjson` (no fix) | `security (3.11)` job success |
-| Social preview missing | `docs/social-preview.png` (1280×640) added with generator | `scripts/make_social_preview.py` |
+| Risk-gate exceptions allowed execution | Fail closed + error recorded | `test_trading_orchestrator.py` |
+| Malformed risk decisions defaulted to allowed | Allowed only for recognized truthy shapes | same |
+| Executor checked a placeholder size | Second check with actual notional | `test_order_executor.py`, E2E |
+| Duplicate guard blocked exits | Side-aware close/reduce path | `test_risk_gate.py`, E2E close |
+| Risk book kept closed positions | Reconciliation from durable ledger | `test_risk_gate.py`, E2E close |
+| Daily/weekly/drawdown state never updated | `record_realized_pnl` + rollover + peak | `test_risk_gate.py` |
+| MTF directions not forwarded | Plumbed to council/gate | `test_trading_orchestrator.py`, E2E |
+| Meta-label exception crashed council | Caught, prediction treated as missing | E2E missing predictions |
+| No end-to-end failure coverage | 12-case E2E pipeline test | `test_complete_trading_pipeline.py` |
 
-> The social card still has to be **uploaded** manually under
-> Settings → General → Social preview; GitHub has no REST API for that field.
+### Backtest, data and database
 
-
----
-
-## 2. Dependency advisories with no installable fix
-
-These are tracked, not hidden. The CI audit gate reports them without failing
-because no installable patch exists for the running interpreter.
-
-**Verified on the recommended interpreter (Python 3.11.18):** 0 actionable,
-**4 blocked advisories, all `orjson`** (no patched release published). The
-Pillow/soupsieve/filelock/tornado advisories are resolved there by the
-version markers.
-
-On the supported floor (Python 3.10.7) the same patched transitive releases are
-not installable, so 97 advisories are reported as blocked:
-
-| Package | Situation | Mitigation |
+| Item | Fix | Evidence |
 |:--|:--|:--|
-| `orjson` | 4 advisories, no upstream patch on any interpreter | Not used directly; wait for upstream. |
-| `pillow` | Patch (`13.0.0`) requires Python ≥3.11 | Marker installs it on 3.11+; on 3.10 there is no fix. |
-| `soupsieve` | Patch requires Python ≥3.11 | Marker installs it on 3.11+; one additional advisory has no released patch. |
-| `filelock` | Patch (`4.3.0`) requires Python ≥3.11 | Marker installs it on 3.11+. |
-| `tornado` | Patch (`6.6.2`) requires Python ≥3.11 | Dev-only (Jupyter); marker installs it on 3.11+. |
+| Same-bar close look-ahead | Next-bar-open default; delay 0 opt-in | `test_backtest_integrity.py` |
+| Costs/drawdown math unverified | Hand-calculated deterministic tests | same |
+| Duplicate OHLCV timestamps | Keep latest revision | `test_data_feed_resilience.py` |
+| Clean-close reconnect hot loop | Backoff on clean closes and errors | same |
+| No read-only paper equity | `get_equity()` shares equity calculation | `test_paper_accounting.py`, E2E |
+| Interrupted DB writes untested | Trigger-injected rollback/retry/restart tests | `test_db_recovery.py` |
+| Dashboard frontend untested | 4 real-Chromium tests, 9 tabs, 0 errors | `test_dashboard_browser.py` |
+| CI found missing monitoring tables on TimescaleDB: SQLite `PRAGMA` inside the PostgreSQL DDL transaction aborted it, so `commit()` silently rolled back the tables | Schema DDL committed first on its own connection; SQLite migration gated to SQLite on a separate connection | `test_monitoring_schema.py` (3 new tests); CI `test` job green |
 
-**Decision:** keep Python 3.10 support, apply the markers, and recommend 3.11+
-in the docs. Revisit dropping 3.10 when the upstream `orjson` fix lands.
+The earlier v1.1.0 commit `40649bc` fixed 17 additional defects in paper
+accounting, risk fail-closed input validation, backtest metrics, monitoring
+runtime/schema, signal agent isolation and backup/restore. Those remain covered
+by the suite.
 
 ---
 
-## 3. Deferred engineering work
+## 3. Open — High
 
-| Priority | Item | Notes |
+| ID | Issue | Why it is deferred |
 |:--|:--|:--|
-| High | Split hub modules | `main.py` (1838 lines), `data_collector.py` (1921), `signal_generator.py` (1832), `adaptive_retraining.py` (1665). |
-| High | Relocate validation scripts | `api_integration_validation.py` (3236), `focused_validation.py` (1029), `validation_test_suite.py` (806) overlap and live in the production root. |
-| Medium | Lazy-import ccxt/sklearn in `signal_generator` | Remaining ~10 s startup is dominated by these imports. |
-| Medium | End-to-end test for council → gate → risk → paper ledger | Uses a mocked feed; no current full-path integration test. |
-| Medium | Type the signal boundary | Replace dict payloads with dataclasses to prevent key drift. |
-| Medium | Add Socket.IO authentication | Current dashboard is a local tool; tokenless same-origin loopback by design. |
-| Low | Unify execution paths | `order_executor.py` vs `monitoring_system/execution_engine.py`. |
-| Low | Dashboard frontend tests | Python API is covered; the static JS/HTML is not. |
-| Low | Batch SQLite writes | Use `executemany` for metric inserts. |
+| ARCH-1 | The live signal path still uses the 6-expert inline council, not the 15-agent `CouncilOrchestrator` + `SignalIntegrityGate` route exercised by the E2E test | Behavior-changing rewiring; needs staged rollout and equivalence tests before v1.2.0 |
+| ML-1 | `uncertainty_heads` are never trained; exported `std` is not calibrated | Needs Gaussian-NLL objective and a retraining study |
+| SEC-1 | Socket.IO connections/events are not token-authenticated | Requires page-side token bootstrap; would break tokenless local mode |
+
+No high-severity **correctness** defect from this pass remains open. These are
+architecture/security design items.
 
 ---
 
-## 4. Test-suite caveats
+## 4. Open — Medium
 
-- Three CLI smoke files are excluded from the default/CI test run:
-  `tests/test_monitor_startup_smoke.py`, `tests/test_other_modes_smoke.py`,
-  `tests/test_trade_mode_smoke.py`. They spawn full subprocesses and may touch
-  the network; they run in the separate `smoke-api` job or via `make test-smoke`.
-- Some ML tests are inherently slow (tens of seconds). They are bounded but
-  still benefit from `--timeout=180` on slower machines.
-- No coverage percentage is claimed; line coverage was not measured in this
-  pass.
+| ID | Issue | Notes |
+|:--|:--|:--|
+| RISK-1 | Sector, geographic, asset-class and correlation limits are not enforced by `can_open_position` | Configuration/analytics exist; pre-trade gate only enforces duplicate, per-asset, total exposure, capital, daily/weekly loss and drawdown |
+| RISK-2 | Opposite-side orders are approved as closes without checking quantity | The paper engine closes only the held quantity; any replacement executor must preserve that clamp |
+| RISK-3 | No margin/borrow model or short locate check | Paper-only limitation |
+| DATA-1 | `ws_streamer` is implemented but not wired; live data is REST-polled | Needs lifecycle/backpressure design |
+| DATA-2 | Feed health defaults to `DEGRADED` until updates occur | Fail-safe, intentional |
+| DATA-3 | No hard gate on candle gaps before signal generation | `DataQualityMonitor` only warns |
+| SIG-1 | A stale feature fetch can still emit a signal | Logged explicitly; fail-closed option deferred |
+| SEC-2 | No HTTP rate limiting | Use a reverse proxy or Flask-Limiter |
+| SEC-3 | No SAST/secret-scanning CI job | Gitleaks/TruffleHog/Bandit/Semgrep are not installed locally |
+| QA-1 | mypy strict config is not CI-gated | Adopt incrementally |
+| DEP-1 | Docker runtime (`compose up`) not verified locally | CI builds the image only |
+| DOC-1 | README/architecture wording must not imply the 15-agent gate is live | Align wording or wire the path |
+| DEP-2 | PostgreSQL/TimescaleDB pipeline E2E not run | Tests force SQLite; CI has a database job |
 
 ---
 
-## 5. Known product limitations (documented, not defects)
+## 5. Open — Low
 
-- **No live trading.** There is no exchange order-placement path. Paper trading
-  is the default and the only execution mode.
-- **No profitability claim.** Backtests and paper results are research outputs,
-  not evidence of future returns.
+| ID | Issue |
+|:--|:--|
+| QA-2 | `meta_labeler.py` timezone `datetime64` deprecation (warnings) |
+| QA-3 | Document the net-realized `pnl_percent` formula in API docs |
+| UI-1 | Some dashboard panels show defaults/placeholders when data is absent |
+| UI-2 | Socket.IO broadcast test coverage is minimal |
+| CI-1 | `docker` job builds but does not start containers |
+| PERF-1 | SQLite writes would benefit from batch `executemany` for metrics |
+| PERF-2 | `/api/monitoring/system-health` was 15.5% slower in one noisy 20-sample benchmark |
+| OSS-1 | Social preview still requires a manual Settings upload |
+| DOC-2 | Old backtest results must not be compared to next-bar-open results without noting the assumption |
+
+---
+
+## 6. Evidence and test caveats
+
+| Check | Result |
+|:--|:--|
+| Full suite (local, 3 CLI smoke files excluded) | **763 passed**, 59 warnings |
+| Full suite (CI, live TimescaleDB) | **759 passed, 1 skipped** in 9.80 s |
+| New tests in this pass | **87** across 8 files |
+| Required E2E | 12 passed |
+| Risk + E2E after final hardening | 44 passed in 7.19 s |
+| Surrounding targeted suite | 98 passed in 11.50 s |
+| Monitoring schema + API subset | 41 passed in 49.85 s |
+| Browser | 4 passed in 22.55 s |
+| Ruff | all checks passed |
+| Compile / import smoke | exit 0 / OK |
+| Dependency audit | exit 0; 0 actionable, 93 blocked on Python 3.10 |
+| Benchmarks | `reports/benchmark_v1_1_0.json` vs baseline `0463a8f` |
+| Remote CI run `49609732408` | lint, compile, test, smoke-api, security (3.10 + 3.11), docker — all success |
+
+Caveats:
+
+- The three CLI smoke files (`test_monitor_startup_smoke.py`,
+  `test_other_modes_smoke.py`, `test_trade_mode_smoke.py`) are excluded from the
+  default run because they spawn subprocesses and may touch the network.
+- Some ML tests are slow; `--timeout=180` is used.
+- No line-coverage percentage is claimed.
+- Browser tests skip automatically if Chromium/Playwright is unavailable.
+- Docker and TimescaleDB runtime behaviour are not load-tested.
+- No live/backtest equivalence or profitability claim is made.
+
+---
+
+## 7. Product limitations (documented, not defects)
+
+- **No live trading.** Paper trading is the only execution mode.
+- **No profitability claim.** Backtests and paper results are research output.
 - **Yahoo Finance is delayed**, not a live feed.
-- **Paper fills do not model order-book depth** or queue position.
+- **Paper fills do not model order-book depth or queue position.**
 - **VaR/CVaR are estimates**, not worst-case bounds.
-- **Docker and TimescaleDB production tuning** are not load-tested.
+- **Short borrow costs/locate availability are not modelled.**
+- **SQLite is single-host**; WAL/busy-timeout are configured but concurrent
+  writer testing is limited.
+- **The dashboard is a local research tool**, not a hardened public service.
 
 ---
 
-## 6. Repository / process notes
+## 8. Repository and process notes
 
-- Branches must be merged via pull request; `main` is protected with
-  `enforce_admins=true`.
-- Obsolete Dependabot PRs (#6–#11, #13, #14) were closed as superseded by the
-  consolidated manifests, so the dependency surface is one file.
+- `main` is protected with `enforce_admins=true`; merge through a pull request.
+- Obsolete Dependabot PRs #6–#11, #13, #14 were closed as superseded by the
+  consolidated manifests.
 - Do not merge or delete the private archive
   `axmedbadal/FinSight-AI-pre-oss-archive` without owner confirmation.
 - The local `.env` may contain a development database password. It is
   git-ignored and was not committed; rotate it if it was ever shared.
+- CI is green; release publication still requires maintainer authorization.

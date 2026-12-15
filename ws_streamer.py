@@ -161,13 +161,21 @@ class BinanceWSStreamer:
         while self._running:
             try:
                 await self._connect_and_listen()
-                delay = self._reconnect_delay
             except asyncio.CancelledError:
                 break
             except Exception:
                 logger.exception("WebSocket error, reconnecting in %.1fs", delay)
-                await asyncio.sleep(delay)
-                delay = min(delay * 2, self._max_reconnect_delay)
+            else:
+                if not self._running:
+                    break
+                # A clean server-side close is still a disconnect. Back off
+                # before reconnecting so an accepting-but-closing endpoint
+                # cannot spin the process in a tight loop.
+                logger.warning("WebSocket closed, reconnecting in %.1fs", delay)
+                delay = self._reconnect_delay
+
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, self._max_reconnect_delay)
 
     async def _connect_and_listen(self):
         streams = []

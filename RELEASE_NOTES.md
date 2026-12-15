@@ -1,5 +1,36 @@
 # Release Notes
 
+## Release candidate: `v1.1.0` (not published)
+
+**Date:** 2026-12-15
+**Branch:** `v1.1.0-engineering`
+**PR:** [#17](https://github.com/axmedbadal/FinSight-AI/pull/17)
+**CI:** run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
+— all jobs green on `054bcd9`.
+**Status:** not merged, tagged, or published. Maintainer authorization is still
+required.
+
+v1.1.0 is a correctness and integrity release for paper trading and research. It
+does not add live exchange execution. The full user-facing notes are in
+[`V1_1_0_RELEASE_NOTES.md`](V1_1_0_RELEASE_NOTES.md).
+
+Key points:
+
+- Risk gate fails closed on exceptions/malformed decisions; the executor checks
+  the actual order notional.
+- Closing trades release risk exposure; the risk book reconciles from the
+  durable paper ledger; daily/weekly/drawdown state is updated from realized PnL.
+- Backtests fill on the **next bar's open** by default. Set
+  `execution_delay_bars=0` only to reproduce legacy same-bar output.
+- Duplicate OHLCV timestamps are removed; WebSocket reconnect backs off after
+  clean closes.
+- CI-discovered fix: monitoring schema DDL is committed before the SQLite-only
+  `PRAGMA` migration, so TimescaleDB/PostgreSQL monitoring tables are created.
+- Required 12-case end-to-end pipeline test added; 87 new tests total.
+- Full suite: **763 passed** locally; **759 passed, 1 skipped** in CI with live
+  TimescaleDB.
+- Dependency audit: 0 actionable, 93 interpreter-blocked advisories on 3.10.
+
 ## Released: `v1.0.0` (2026-12-11)
 
 The codebase is feature-complete and every verification gate is green:

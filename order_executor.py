@@ -144,7 +144,14 @@ class OrderExecutor:
         if self._risk is not None:
             if hasattr(self._risk, 'can_open_position'):
                 try:
-                    risk_result = self._risk.can_open_position(symbol, self._default_qty)
+                    try:
+                        risk_result = self._risk.can_open_position(
+                            symbol, self._default_qty, side=direction
+                        )
+                    except TypeError:
+                        risk_result = self._risk.can_open_position(
+                            symbol, self._default_qty
+                        )
                     # Accept either (allowed, reason) tuple or {"allowed":..,"reason":..} dict
                     if isinstance(risk_result, dict):
                         allowed = risk_result.get("allowed", True)
@@ -194,6 +201,51 @@ class OrderExecutor:
             scaled = self._risk.get_scaled_position_pct(symbol)
             quantity *= max(scaled, 0.01)
 
+        # Second risk pass with the *actual* order notional. The early pass uses
+        # the executor's default fractional size and can only check account-wide
+        # state; this pass enforces per-asset sizing against the final quantity.
+        if self._risk is not None and hasattr(self._risk, "can_open_position"):
+            actual_decision = None
+            try:
+                actual_decision = self._risk.can_open_position(
+                    symbol,
+                    quantity,
+                    price=price_with_slippage,
+                    quantity_unit="fraction",
+                    side=direction,
+                )
+            except TypeError:
+                # Legacy risk managers with the old two-argument signature.
+                actual_decision = None
+            except Exception as exc:
+                self._stats.rejected += 1
+                return OrderResult(
+                    success=False, symbol=symbol, side=direction,
+                    quantity=quantity, price=price_with_slippage,
+                    status="ERROR", reason=f"risk gate error: {exc}",
+                    timestamp=datetime.now(timezone.utc).isoformat(),
+                )
+
+            if actual_decision is not None:
+                if isinstance(actual_decision, dict):
+                    allowed = bool(actual_decision.get("allowed", False))
+                    reason_text = str(actual_decision.get("reason", ""))
+                elif isinstance(actual_decision, tuple):
+                    allowed = bool(actual_decision[0]) if actual_decision else False
+                    reason_text = str(actual_decision[1]) if len(actual_decision) > 1 else ""
+                elif isinstance(actual_decision, bool):
+                    allowed, reason_text = actual_decision, ""
+                else:
+                    allowed, reason_text = False, "unrecognised risk decision"
+                if not allowed:
+                    self._stats.rejected += 1
+                    return OrderResult(
+                        success=False, symbol=symbol, side=direction,
+                        quantity=quantity, price=price_with_slippage,
+                        status="REJECTED", reason=reason_text or "risk gate rejected",
+                        timestamp=datetime.now(timezone.utc).isoformat(),
+                    )
+
         OrderRequest(
             symbol=symbol, side=direction, order_type="MARKET",
             quantity=quantity, price=price_with_slippage,
@@ -201,10 +253,22 @@ class OrderExecutor:
             confidence=confidence, reason=reason,
         )
 
+        equity_before = None
+        if self._engine is not None and self._risk is not None:
+            equity_getter = getattr(self._engine, "get_equity", None)
+            if callable(equity_getter):
+                try:
+                    equity_before = equity_getter()
+                except Exception:
+                    equity_before = None
+
         if self._engine is not None:
             try:
-                self._engine.execute_signal(
-                    symbol=symbol, signal_type=direction, price=price_with_slippage,
+                # Pass the *raw* price: PaperTradingEngine applies its own
+                # adaptive slippage. Passing the already-slipped price would
+                # apply slippage twice.
+                engine_result = self._engine.execute_signal(
+                    symbol=symbol, signal_type=direction, price=price,
                     quantity=quantity, slippage_pct=effective_slippage,
                     commission_pct=self._commission, confidence=confidence,
                     signal_strength=agreement_pct, quantity_unit="fraction",
@@ -217,8 +281,45 @@ class OrderExecutor:
                     status="ERROR", reason=str(e),
                     timestamp=datetime.now(timezone.utc).isoformat(),
                 )
+            # An explicit False means the engine declined the order (risk/cash/
+            # duplicate guard). Never report such an order as FILLED.
+            if engine_result is False:
+                self._stats.rejected += 1
+                return OrderResult(
+                    success=False, symbol=symbol, side=direction,
+                    quantity=quantity, price=price_with_slippage,
+                    status="REJECTED", reason="paper engine rejected order",
+                    timestamp=datetime.now(timezone.utc).isoformat(),
+                )
 
-        if self._risk is not None and hasattr(self._risk, "open_trade"):
+        synced = False
+        if (
+            self._risk is not None
+            and self._engine is not None
+            and hasattr(self._risk, "sync_open_positions")
+        ):
+            position_getter = getattr(self._engine, "get_active_positions", None)
+            if callable(position_getter):
+                try:
+                    positions = position_getter()
+                    equity_after = None
+                    equity_getter = getattr(self._engine, "get_equity", None)
+                    if callable(equity_getter):
+                        equity_after = equity_getter()
+                    if (
+                        equity_before is not None
+                        and equity_after is not None
+                        and hasattr(self._risk, "record_realized_pnl")
+                    ):
+                        realized_delta = float(equity_after) - float(equity_before)
+                        if abs(realized_delta) > 1e-9:
+                            self._risk.record_realized_pnl(realized_delta)
+                    self._risk.sync_open_positions(positions, equity=equity_after)
+                    synced = True
+                except Exception:
+                    logger.exception("Risk book sync failed after fill")
+
+        if not synced and self._risk is not None and hasattr(self._risk, "open_trade"):
             try:
                 self._risk.open_trade(
                     symbol=symbol, entry_price=price_with_slippage,

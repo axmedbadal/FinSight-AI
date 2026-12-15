@@ -483,12 +483,27 @@ class RiskManagerIntegrator(ComponentIntegrator):
             except Exception:
                 pass
 
-            # All realized PnL in chronological order.
-            cursor.execute(
-                "SELECT COALESCE(realized_pnl, pnl, 0), timestamp "
-                "FROM paper_trades WHERE COALESCE(realized_pnl, pnl, 0) != 0 "
-                "ORDER BY timestamp ASC"
-            )
+            # All realized PnL in chronological order. Different schema
+            # generations named this column `realized_pnl` or `pnl`; query the
+            # one that exists instead of COALESCE (which references both and
+            # raises "no such column" on SQLite).
+            try:
+                cursor.execute(
+                    "SELECT COALESCE(realized_pnl, 0), timestamp "
+                    "FROM paper_trades WHERE COALESCE(realized_pnl, 0) != 0 "
+                    "ORDER BY timestamp ASC"
+                )
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                cursor = conn.cursor()
+                cursor.execute(
+                    "SELECT COALESCE(pnl, 0), timestamp "
+                    "FROM paper_trades WHERE COALESCE(pnl, 0) != 0 "
+                    "ORDER BY timestamp ASC"
+                )
             pnl_rows = [(float(p), str(ts)) for p, ts in cursor.fetchall()]
 
             # Open-position unrealized PnL (live mark-to-market).

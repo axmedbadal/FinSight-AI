@@ -4,6 +4,135 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims to
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] — 2026-12-13
+
+Correctness and runtime-stability release. No real-money execution was added;
+paper trading remains the only execution mode. No API routes were removed.
+
+### Fixed — paper trading and accounting
+
+- Closing trades now persist the **net realized PnL** instead of only
+  `-exit_commission`, so `SUM(realized_pnl)`, equity history and the dashboard
+  agree.
+- `pnl_percent` is computed from net realized PnL over entry notional.
+- `get_available_cash` and the minimum-hold guard reuse the active transaction
+  cursor instead of opening and closing a shared cached connection, which used
+  to break inserts (`database is locked`).
+- Equity snapshots subtract open-position notional from cash.
+- `OrderExecutor` reports an engine `False` as `REJECTED` (not filled) and
+  passes the raw price so slippage is not applied twice.
+
+### Fixed — risk
+
+- `RiskManager.check_risk` fails closed on non-numeric/non-finite/non-positive
+  portfolio values, corrupt position sizes, and unusable final sizes. Every
+  rejection is logged with a reason.
+
+### Fixed — backtesting
+
+- Correct short equity and PnL accounting.
+- Entry transaction cost is included in closed-trade PnL.
+- Open positions are liquidated at the end of the test and recorded.
+- Win rate uses closed trades only; Sortino is annualised once; annualised
+  return handles wiped-out equity.
+- Added `expectancy`, `average_win`, `average_loss`, `trade_count`, `exposure`
+  and `average_holding_seconds` metrics.
+
+### Fixed — signals
+
+- Council agent exceptions are logged and attributed as `agent_error` instead of
+  being silently reported as `no_signal`.
+
+### Fixed — monitoring, dashboard and database
+
+- `SignalMonitor` normalises ISO-string and datetime timestamps (no more
+  repeating `'>' not supported between str and datetime`).
+- Portfolio-risk query is schema-aware (`realized_pnl` or `pnl`) instead of
+  failing with `no such column: pnl`.
+- Shared SQLite connections are opened with `check_same_thread=False`; the
+  writer queue no longer closes cached connections.
+- `alerts` schema is complete and older databases are migrated idempotently;
+  `model_performance` and `risk_metrics` tables added.
+- `/admin/*` is covered by the bearer-token guard.
+- Monitoring schema DDL is committed before the SQLite-only legacy `alerts`
+  `PRAGMA` migration (now on its own connection). Previously, on
+  PostgreSQL/TimescaleDB the `PRAGMA` aborted the DDL transaction and the
+  subsequent commit silently rolled back every monitoring table.
+
+### Fixed — execution and risk integrity (2026-12-14)
+
+- `TradingOrchestrator` now fails closed when the risk gate raises or returns a
+  malformed decision; previously execution could continue.
+- `OrderExecutor` runs a second risk pass with the actual order quantity and
+  price, so per-asset and exposure limits are checked against the real notional.
+- The duplicate-position guard no longer blocks an opposite-side reduce/close
+  order; `Position.side` records the held direction.
+- The in-memory risk book is reconciled from the durable paper ledger after
+  every fill, so closed positions stop consuming exposure.
+- Realized PnL now updates daily loss, weekly loss and drawdown state, with
+  period rollover and a high-water mark.
+- `tf_directions` is plumbed from `TradingOrchestrator` to the council and
+  integrity gate.
+- A meta-labeler exception is logged and treated as a missing prediction instead
+  of crashing the council.
+- `PaperTradingEngine.get_equity()` provides read-only equity using the same
+  calculation as snapshots.
+
+### Fixed — backtest integrity
+
+- Backtests now fill on the **next bar's open** by default
+  (`execution_delay_bars=1`), removing same-bar close look-ahead. Legacy
+  same-bar output requires an explicit `execution_delay_bars=0`.
+- Entry/exit/stop/take-profit prices use the execution bar; costs are charged on
+  both legs. Drawdown and equity math are hand-checked by deterministic tests.
+
+### Fixed — data, feed and database
+
+- `DataCollector.validate_data` removes duplicate OHLCV timestamps keeping the
+  latest revision, preventing replay/overlap bars from double-counting volume.
+- `BinanceWSStreamer` backs off after clean server closes as well as transport
+  errors, preventing a reconnect hot loop.
+- Interrupted paper-ledger writes roll back and retry exactly once; a restart
+  sees a clean ledger.
+
+### Added
+
+- Required end-to-end test `tests/integration/test_complete_trading_pipeline.py`
+  (12 cases: success, invalid signal, stale data, missing predictions,
+  insufficient capital, excessive exposure, duplicate signal, engine rejection,
+  DB failure, close/reduce, restart recovery, MTF plumbing).
+- `tests/unit/test_risk_gate.py` (32), `test_trading_orchestrator.py` (10),
+  `test_backtest_integrity.py` (8), `test_data_feed_resilience.py` (11),
+  `test_db_recovery.py` (7), `tests/browser/test_dashboard_browser.py` (4).
+- Regression tests for council isolation, risk fail-closed, paper accounting and
+  backtest metrics, monitoring runtime fixes, `alerts` migration, order
+  executor rejection, and checksum-verified backup/restore.
+- `DEPLOYMENT.md` and `reports/01`–`reports/20`.
+- Genuine dashboard screenshots in `docs/screenshots/` (10 captures).
+- v1.1.0 integrity reports: `V1_1_0_ENGINEERING_REPORT.md`,
+  `BACKTEST_INTEGRITY_REPORT.md`, `TRADING_PIPELINE_VERIFICATION.md`,
+  `RISK_MANAGEMENT_AUDIT_V1_1.md`, `SECURITY_REVIEW_V1_1.md`,
+  `PERFORMANCE_COMPARISON_V1_1.md`, `V1_1_0_RELEASE_NOTES.md`.
+
+### Verification
+
+- Full suite: **760 passed, 59 warnings in 99.79 s** on Python 3.10.7 / Windows
+  10, with the three subprocess CLI smoke files excluded.
+- `ruff check .` — all checks passed; `compileall` exit 0; import smoke OK.
+- Dependency audit — exit 0; 0 actionable, 93 advisories blocked by Python 3.10
+  (filelock 44, pillow 42, orjson 4 with no patch, soupsieve 3).
+- Browser — 4 Playwright/Chromium tests passed; 9 tabs, keyboard navigation,
+  Socket.IO "Live", zero JS/console errors.
+- Benchmarks (same host, baseline `0463a8f`): feature −36.8%, backtest −35.8%,
+  council −24.3%, risk check −50%; API health +15.5% (noisy 20-sample). See
+  `reports/benchmark_v1_1_0.json`.
+
+### Changed
+
+- Documentation now states the live path's 6-expert council, unwired WebSocket
+  streamer, unauthenticated Socket.IO and untrained uncertainty heads as open
+  items rather than implying they are complete.
+
 ## [1.0.0] — 2026-12-11
 
 ### Security

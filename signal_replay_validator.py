@@ -90,7 +90,9 @@ class SignalReplayValidator:
     def _get_conn(self):
         if self._conn is None:
             import sqlite3
-            self._conn = sqlite3.connect(self._db_path, timeout=30.0)
+            self._conn = sqlite3.connect(
+                self._db_path, timeout=30.0, check_same_thread=False
+            )
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA busy_timeout=5000")
         return self._conn

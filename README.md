@@ -301,6 +301,18 @@ and the Docker build. Open follow-ups are tracked in
 
 ## 🤝 Contributing
 
+## Implementation status (v1.1.0)
+
+The **design** is a 15-agent council with a signal integrity gate, meta-labelling
+and hierarchical consensus. In the current **live** signal path, a 6-expert
+council (trend, mean reversion, volatility, prediction, recommendation,
+analysis) produces consensus; the 15-agent `CouncilOrchestrator` is wired through
+`trading_orchestrator.py` but is not yet the default live path. Likewise, the
+WebSocket streamer is implemented but the runtime currently REST-polls, and the
+ML uncertainty heads are not yet trained. These are tracked in
+[`reports/19_REMAINING_ISSUES.md`](reports/19_REMAINING_ISSUES.md) and are not
+claimed as complete. See [`reports/`](reports/) for the full audit.
+
 Contributions of every size are welcome.
 
 - 🐛 **Found a bug?** Open a [bug report](https://github.com/axmedbadal/FinSight-AI/issues/new?template=bug_report.yml).
@@ -313,6 +325,10 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 ---
 
 ## 📄 License
+
+## Contact
+
+Questions, feedback or ideas? Open an [issue](https://github.com/axmedbadal/FinSight-AI/issues) or email the maintainer at **[hollaholla466@gmail.com](mailto:hollaholla466@gmail.com)**. For security reports, please use the private advisory link in [SECURITY.md](SECURITY.md) instead of email or a public issue.
 
 Released under the [MIT License](LICENSE).
 
