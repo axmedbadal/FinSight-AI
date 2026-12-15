@@ -1,10 +1,11 @@
 # 19 — Remaining Issues (v1.1.0 integrity pass)
 
-**Date:** 2026-12-14
+**Date:** 2026-12-15
 **Branch:** `v1.1.0-engineering`
-**Code commit:** `ac224c6`
+**Code commits:** `ac224c6`, `054bcd9`
+**CI:** run `49609732408` — all jobs green on `054bcd9`
 **Canonical list:** [`REMAINING_ISSUES.md`](../REMAINING_ISSUES.md)
-**Status:** no known blocker for a paper-only build; publication gated on CI and
+**Status:** no known blocker for a paper-only build; publication gated on
 maintainer authorization.
 
 ---
@@ -12,8 +13,10 @@ maintainer authorization.
 ## 1. Release blockers
 
 **None for a paper-only release.** All correctness defects found in this pass
-were fixed and regression-tested. The remaining release gates are process
-gates: remote CI on the pushed commit, PR review, merge, tag, and publication.
+were fixed and regression-tested, including a TimescaleDB monitoring-schema
+transaction bug exposed by CI in `054bcd9`. Remote CI is green on `054bcd9`
+(run `49609732408`). The remaining release gates are process gates: PR review,
+maintainer authorization, merge, tag, and publication.
 
 ## 2. Fixed in this pass
 
@@ -32,6 +35,7 @@ gates: remote CI on the pushed commit, PR review, merge, tag, and publication.
 | Database | Interrupted writes were untested | `test_db_recovery.py` |
 | Dashboard | Static frontend had no browser test | `test_dashboard_browser.py` |
 | Pipeline | No full-path success/failure integration test | `test_complete_trading_pipeline.py` (12) |
+| Database | SQLite `PRAGMA` inside PostgreSQL DDL transaction rolled back monitoring tables (CI-discovered) | `test_monitoring_schema.py` (3 new tests) |
 
 The earlier commit `40649bc` fixed 17 additional defects in paper accounting,
 risk input validation, backtest metrics, monitoring runtime/schema, signal agent
@@ -81,16 +85,18 @@ isolation and backup/restore.
 
 | Check | Result |
 |:--|:--|
-| Full suite | **760 passed**, 59 warnings, 99.79 s |
-| New tests | **84** |
+| Full suite (local) | **763 passed**, 59 warnings |
+| Full suite (CI, TimescaleDB) | **759 passed, 1 skipped** in 9.80 s |
+| New tests | **87** across 8 files |
 | E2E | 12 passed |
 | Browser | 4 passed, 9 tabs, 0 JS errors |
 | Ruff / compile / import smoke | green / exit 0 / OK |
 | Dependency audit | 0 actionable, 93 blocked on Python 3.10 |
 | Benchmarks | `reports/benchmark_v1_1_0.json` vs `0463a8f` |
+| Remote CI run `49609732408` | lint, compile, test, smoke-api, security (3.10 + 3.11), docker — all success |
 
 ## 7. Conclusion
 
-The high-severity *defects* are fixed. The remaining high-severity items are
-architecture/security design choices requiring a coordinated release. No tag,
-merge, publish, or deployment was performed.
+The high-severity *defects* are fixed and CI is green. The remaining
+high-severity items are architecture/security design choices requiring a
+coordinated release. No tag, merge, publish, or deployment was performed.

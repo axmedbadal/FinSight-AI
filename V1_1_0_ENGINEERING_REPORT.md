@@ -1,9 +1,12 @@
 # FinSight AI v1.1.0 — Engineering Report
 
-**Date:** 2026-12-14
+**Date:** 2026-12-15
 **Branch:** `v1.1.0-engineering`
-**Code commit:** `ac224c6` (`fix: enforce risk gate integrity and end-to-end pipeline recovery`)
+**Code commits:** `ac224c6` (`fix: enforce risk gate integrity and end-to-end pipeline recovery`),
+`054bcd9` (`fix: commit monitoring schema before sqlite-only PRAGMA migration`)
 **Pull request:** [#17](https://github.com/axmedbadal/FinSight-AI/pull/17)
+**CI:** run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
+— all jobs green on `054bcd9`.
 **Release status:** **not released, not tagged, not merged.** Paper/research only.
 
 ---
@@ -17,15 +20,17 @@ dashboard test, and hand-calculated risk/backtest/database resilience tests.
 
 | Measure | Result |
 |:--|:--|
-| Full test suite | **760 passed**, 59 warnings, 99.79 s |
-| New tests in this pass | **84** (12 E2E, 32 risk, 10 orchestrator, 8 backtest, 11 data/feed, 7 DB, 4 browser) |
+| Full test suite (local) | **763 passed**, 59 warnings |
+| Full test suite (CI, TimescaleDB) | **759 passed, 1 skipped** in 9.80 s |
+| New tests in this pass | **87** (12 E2E, 32 risk, 10 orchestrator, 8 backtest, 11 data/feed, 7 DB, 4 browser, 3 monitoring schema) |
 | Lint | `python -m ruff check .` — all checks passed |
 | Compile | `compileall` on changed modules — exit 0 |
 | Import smoke | changed modules + `monitoring_system.execution_engine` — OK |
 | Benchmarks | `reports/benchmark_v1_1_0.json` (baseline `reports/benchmark_baseline_0463a8f.json`) |
 | Dependency audit | exit 0; 0 actionable, 93 interpreter-blocked advisories |
 | Browser | 9/9 tabs, keyboard navigation, Socket.IO "Live", zero JS/console errors |
-| Deployment | Docker CLI unavailable locally; image build only verified by previous CI |
+| Remote CI | run `49609732408` — lint, compile, test, smoke-api, security (3.10 + 3.11), docker all **success** |
+| Deployment | Docker CLI unavailable locally; **CI image build green**; `compose up` runtime smoke not run |
 
 No live exchange execution was added. There is still no real-money order path,
 and no profitability claim is made.
@@ -50,6 +55,7 @@ These are additional to the 17 defects fixed in the earlier v1.1.0 commit
 | 9 | Medium | Duplicate OHLCV timestamps (REST overlap / stream replay) double-counted volume and skewed indicators | `DataCollector.validate_data` keeps the latest revision per timestamp | `test_data_feed_resilience.py` |
 | 10 | Medium | A clean WebSocket server close reconnected without delay, producing a hot loop | Reconnect backoff now applies to clean closes and errors; capped at 60 s | `test_data_feed_resilience.py` |
 | 11 | Low | No read-only paper equity accessor; risk/dashboard could compute different equity | `PaperTradingEngine.get_equity()` shares `_calculate_equity()` with snapshots | `test_paper_accounting.py`, E2E close test |
+| 12 | High | CI TimescaleDB run exposed missing monitoring tables: the SQLite-only `PRAGMA table_info(alerts)` ran inside the same PostgreSQL transaction as the schema `CREATE TABLE`s. PostgreSQL aborted the transaction, the error was swallowed, and `commit()` silently rolled back every table | Schema DDL is committed on its own connection first; legacy alert migration is gated to SQLite and uses a separate connection | `tests/unit/test_monitoring_schema.py` (3 new tests; CI `test` job green) |
 
 ---
 
@@ -91,7 +97,11 @@ python -m pytest tests/ -q --tb=short --timeout=180 \
   --ignore=tests/test_monitor_startup_smoke.py \
   --ignore=tests/test_other_modes_smoke.py \
   --ignore=tests/test_trade_mode_smoke.py
-=> 760 passed, 59 warnings in 99.79 s
+=> 763 passed, 59 warnings (includes the 3 monitoring-schema regression tests)
+
+# Remote CI on 054bcd9 (run 49609732408):
+# lint, compile, test (TimescaleDB), smoke-api, security (3.10 + 3.11), docker
+=> all success; test job: 759 passed, 1 skipped in 9.80 s
 
 python -m pytest tests/integration/test_complete_trading_pipeline.py \
   tests/unit/test_risk_gate.py tests/unit/test_db_recovery.py \
@@ -115,13 +125,20 @@ python -c "import risk_manager, council_v2, order_executor, ..."
 => import smoke OK
 ```
 
-### Not yet verified at report time
+### Remote CI verification
 
-- **Remote CI for `ac224c6`**: the commit was created locally and the reports
-  were written before the push. CI status must be checked on PR #17 after the
-  push; this report must not be read as claiming a green remote run.
-- **Docker runtime**: the Docker CLI is absent on this machine. The image build
-  was green in an earlier CI run; `docker compose up` was not exercised.
+- **Run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)**
+  on `054bcd9`: `lint`, `compile`, `test` (live TimescaleDB service),
+  `smoke-api`, `security (3.10)`, `security (3.11)` and `docker` all
+  **completed / success**.
+- The first push (`e0df1a2`) failed the TimescaleDB `test` job with 7 monitoring
+  API failures (`relation "metrics" does not exist`). That failure exposed
+  defect #12 above; `054bcd9` fixes it and adds regression tests.
+
+### Still not verified
+
+- **Docker runtime**: the Docker CLI is absent on this machine. CI builds the
+  image; `docker compose up` runtime smoke was not exercised.
 - **Type checking**: mypy is not CI-gated and was not rerun to completion.
 - **Coverage percentage**: not measured.
 
@@ -184,7 +201,14 @@ claimed. See `PERFORMANCE_COMPARISON_V1_1.md`.
 
 ---
 
-## 8. Changed files in `ac224c6`
+## 8. Changed files
+
+### Follow-up fix `054bcd9` (CI-discovered)
+
+- `monitoring_system/monitoring_api.py`
+- `tests/unit/test_monitoring_schema.py`
+
+### Changed files in `ac224c6`
 
 Production code:
 
@@ -223,13 +247,15 @@ fail-open execution path now fails closed, the paper ledger is the source of
 truth for exposure, backtests no longer use same-bar fills by default, and the
 required E2E and browser tests pass locally.
 
-**Release readiness: not yet complete.** Before any `v1.1.0` tag or GitHub
-release:
+**Release readiness: technically verified; publication still requires process
+sign-off.** CI is green on `054bcd9` for all jobs (lint, compile, TimescaleDB
+tests, smoke API, security on 3.10 and 3.11, Docker build), and PR #17 is open
+and mergeable. Before any `v1.1.0` tag or GitHub release:
 
-1. Push `v1.1.0-engineering` and confirm CI (lint, compile, test, smoke, security,
-   docker) on the pushed commit.
-2. Review PR #17 and obtain explicit maintainer authorization to merge/tag/publish.
-3. Keep the known open items (Socket.IO auth, 15-agent live wiring, uncertainty
-   heads, Docker runtime smoke) documented; none is hidden by this report.
+1. Review PR #17 and obtain explicit maintainer authorization to merge, tag and
+   publish.
+2. Keep the known open items (Socket.IO auth, HTTP rate limiting, 15-agent live
+   wiring, uncertainty heads, Docker runtime smoke, Postgres/TimescaleDB
+   application E2E) documented; none is hidden by this report.
 
 No tag, merge, publish, or deployment was performed by this pass.

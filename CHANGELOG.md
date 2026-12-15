@@ -54,6 +54,10 @@ paper trading remains the only execution mode. No API routes were removed.
 - `alerts` schema is complete and older databases are migrated idempotently;
   `model_performance` and `risk_metrics` tables added.
 - `/admin/*` is covered by the bearer-token guard.
+- Monitoring schema DDL is committed before the SQLite-only legacy `alerts`
+  `PRAGMA` migration (now on its own connection). Previously, on
+  PostgreSQL/TimescaleDB the `PRAGMA` aborted the DDL transaction and the
+  subsequent commit silently rolled back every monitoring table.
 
 ### Fixed — execution and risk integrity (2026-12-14)
 

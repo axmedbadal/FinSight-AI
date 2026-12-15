@@ -2,11 +2,13 @@
 
 ## Release candidate: `v1.1.0` (not published)
 
-**Date:** 2026-12-14
+**Date:** 2026-12-15
 **Branch:** `v1.1.0-engineering`
 **PR:** [#17](https://github.com/axmedbadal/FinSight-AI/pull/17)
-**Status:** not merged, tagged, or published. Remote CI and maintainer
-authorization are still required.
+**CI:** run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
+— all jobs green on `054bcd9`.
+**Status:** not merged, tagged, or published. Maintainer authorization is still
+required.
 
 v1.1.0 is a correctness and integrity release for paper trading and research. It
 does not add live exchange execution. The full user-facing notes are in
@@ -22,8 +24,11 @@ Key points:
   `execution_delay_bars=0` only to reproduce legacy same-bar output.
 - Duplicate OHLCV timestamps are removed; WebSocket reconnect backs off after
   clean closes.
-- Required 12-case end-to-end pipeline test added; 84 new tests total.
-- Full suite: **760 passed**, 59 warnings in 99.79 s.
+- CI-discovered fix: monitoring schema DDL is committed before the SQLite-only
+  `PRAGMA` migration, so TimescaleDB/PostgreSQL monitoring tables are created.
+- Required 12-case end-to-end pipeline test added; 87 new tests total.
+- Full suite: **763 passed** locally; **759 passed, 1 skipped** in CI with live
+  TimescaleDB.
 - Dependency audit: 0 actionable, 93 interpreter-blocked advisories on 3.10.
 
 ## Released: `v1.0.0` (2026-12-11)

@@ -1,11 +1,13 @@
 # Remaining Issues
 
-**Last updated:** 2026-12-14
+**Last updated:** 2026-12-15
 **Branch:** `v1.1.0-engineering`
-**Code commit:** `ac224c6`
+**Code commits:** `ac224c6`, `054bcd9`
 **PR:** [#17](https://github.com/axmedbadal/FinSight-AI/pull/17)
+**CI:** run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
+— all jobs green on `054bcd9`.
 **Status:** **no known release blocker for a paper-only build.** Publication is
-still gated on remote CI and explicit maintainer authorization.
+still gated on explicit maintainer authorization.
 
 This file supersedes earlier v1.1.0 notes. Items are separated into fixed work,
 open release-process gates, engineering gaps, test caveats and product
@@ -18,12 +20,12 @@ mean the build is broken.
 
 | Gate | Status |
 |:--|:--|
-| Push `v1.1.0-engineering` | Not performed at report time |
-| Remote CI on the pushed commit (lint, compile, test, smoke, security, docker) | Not yet verified for `ac224c6` |
-| PR #17 review and merge | Open; `main` is protected |
+| Push `v1.1.0-engineering` | Done; head `054bcd9` |
+| Remote CI on the pushed commit (lint, compile, test, smoke, security, docker) | **Green** — run `49609732408` on `054bcd9` (test job: 759 passed, 1 skipped, live TimescaleDB) |
+| PR #17 review and merge | Open, mergeable; `main` is protected — awaiting review/authorization |
 | Tag `v1.1.0` / GitHub release | Not performed; requires authorization |
 | Social preview upload | Manual GitHub Settings action |
-| Docker runtime smoke (`compose up`) | Not run locally; Docker CLI absent |
+| Docker runtime smoke (`compose up`) | Not run locally; Docker CLI absent; CI image build green |
 
 **Rule:** do not merge, tag, publish, or announce until CI is green and a
 maintainer authorizes it.
@@ -57,6 +59,7 @@ maintainer authorizes it.
 | No read-only paper equity | `get_equity()` shares equity calculation | `test_paper_accounting.py`, E2E |
 | Interrupted DB writes untested | Trigger-injected rollback/retry/restart tests | `test_db_recovery.py` |
 | Dashboard frontend untested | 4 real-Chromium tests, 9 tabs, 0 errors | `test_dashboard_browser.py` |
+| CI found missing monitoring tables on TimescaleDB: SQLite `PRAGMA` inside the PostgreSQL DDL transaction aborted it, so `commit()` silently rolled back the tables | Schema DDL committed first on its own connection; SQLite migration gated to SQLite on a separate connection | `test_monitoring_schema.py` (3 new tests); CI `test` job green |
 
 The earlier v1.1.0 commit `40649bc` fixed 17 additional defects in paper
 accounting, risk fail-closed input validation, backtest metrics, monitoring
@@ -118,16 +121,19 @@ architecture/security design items.
 
 | Check | Result |
 |:--|:--|
-| Full suite (3 CLI smoke files excluded) | **760 passed**, 59 warnings in 99.79 s |
-| New tests in this pass | **84** |
+| Full suite (local, 3 CLI smoke files excluded) | **763 passed**, 59 warnings |
+| Full suite (CI, live TimescaleDB) | **759 passed, 1 skipped** in 9.80 s |
+| New tests in this pass | **87** across 8 files |
 | Required E2E | 12 passed |
 | Risk + E2E after final hardening | 44 passed in 7.19 s |
 | Surrounding targeted suite | 98 passed in 11.50 s |
+| Monitoring schema + API subset | 41 passed in 49.85 s |
 | Browser | 4 passed in 22.55 s |
 | Ruff | all checks passed |
 | Compile / import smoke | exit 0 / OK |
 | Dependency audit | exit 0; 0 actionable, 93 blocked on Python 3.10 |
 | Benchmarks | `reports/benchmark_v1_1_0.json` vs baseline `0463a8f` |
+| Remote CI run `49609732408` | lint, compile, test, smoke-api, security (3.10 + 3.11), docker — all success |
 
 Caveats:
 
@@ -165,4 +171,4 @@ Caveats:
   `axmedbadal/FinSight-AI-pre-oss-archive` without owner confirmation.
 - The local `.env` may contain a development database password. It is
   git-ignored and was not committed; rotate it if it was ever shared.
-- Release publication requires CI verification and maintainer authorization.
+- CI is green; release publication still requires maintainer authorization.

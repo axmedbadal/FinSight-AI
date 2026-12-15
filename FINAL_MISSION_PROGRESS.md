@@ -199,15 +199,16 @@ docs, community launch plan. **Not published.**
 | `scripts/benchmark.py` | exit 0, JSON written |
 | mypy targeted | 306 errors (not CI-gated) |
 
-### v1.1.0 integrity pass (2026-12-14)
+### v1.1.0 integrity pass (2026-12-14, CI verified 2026-12-15)
 
-**Code commit:** `ac224c6` on `v1.1.0-engineering`. **Not pushed or published**
-at report time.
+**Code commits:** `ac224c6` and `054bcd9` on `v1.1.0-engineering`, pushed to
+PR #17. **Not merged, tagged or published.**
 
 | Check | Result |
 |:--|:--|
-| `pytest` (3 smoke files excluded) | **760 passed, 59 warnings in 99.79 s** |
-| New tests | **84** across 7 files |
+| `pytest` local (3 smoke files excluded) | **763 passed**, 59 warnings |
+| `pytest` CI with live TimescaleDB | **759 passed, 1 skipped** in 9.80 s |
+| New tests | **87** across 8 files |
 | Required E2E | **12 passed** |
 | Risk + E2E after final hardening | 44 passed in 7.19 s |
 | Browser | 4 passed in 22.55 s; 9 tabs, 0 JS/console errors |
@@ -215,9 +216,10 @@ at report time.
 | `compileall` / import smoke | exit 0 / OK |
 | Dependency audit | exit 0; 0 actionable, 93 blocked on Python 3.10 |
 | Benchmarks | `reports/benchmark_v1_1_0.json` vs `reports/benchmark_baseline_0463a8f.json` |
-| Remote CI for `ac224c6` | **Not yet verified** |
-| Docker runtime | Not run locally (CLI absent) |
-| Release/tag/merge | **Not performed** |
+| Remote CI run `49609732408` | lint, compile, test, smoke-api, security (3.10 + 3.11), docker — **all success** |
+| CI-discovered fix | `054bcd9`: SQLite `PRAGMA` inside PostgreSQL DDL transaction rolled back monitoring tables; schema now committed before SQLite-only migration |
+| Docker runtime | CI image build green; `compose up` not run locally (CLI absent) |
+| Release/tag/merge | **Not performed** — awaiting maintainer authorization |
 
 ### Changed code in this pass
 
@@ -266,5 +268,6 @@ CHANGELOG v1.1.0, README implementation-status note, updated
 
 ### Authorization required
 
-Push `v1.1.0-engineering`, open/merge PR, tag `v1.1.0`, publish release, upload
-social preview, and any community announcement. None performed.
+Merge PR #17, tag `v1.1.0`, publish release, upload social preview, and any
+community announcement. None performed. Branch push and CI verification were
+completed; CI run `49609732408` is green on `054bcd9`.

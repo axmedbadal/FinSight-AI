@@ -1,13 +1,16 @@
 # FinSight AI v1.1.0 — Release Notes
 
-**Status:** **release candidate, not published.**
+**Status:** **release candidate, CI green, not published.**
 **Branch:** `v1.1.0-engineering`
-**Code commit:** `ac224c6`
+**Code commits:** `ac224c6`, `054bcd9`
 **Pull request:** [#17](https://github.com/axmedbadal/FinSight-AI/pull/17)
-**Date:** 2026-12-14
+**CI:** run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
+— all jobs green (lint, compile, test with TimescaleDB, smoke-api, security
+3.10/3.11, docker).
+**Date:** 2026-12-15
 
 > No tag, merge, GitHub release, package publication or deployment has been
-> performed. A maintainer must confirm CI and authorize publication first.
+> performed. A maintainer must authorize publication first.
 
 ---
 
@@ -55,9 +58,13 @@ profitability claim.
 
 ### Verification
 
-- **84 new tests**: 12 end-to-end pipeline, 32 risk-gate, 10 orchestrator,
-  8 backtest-integrity, 11 data/feed, 7 database-recovery, 4 real-browser.
-- Full suite: **760 passed**, 59 warnings in 99.79 s.
+- **87 new tests**: 12 end-to-end pipeline, 32 risk-gate, 10 orchestrator,
+  8 backtest-integrity, 11 data/feed, 7 database-recovery, 4 real-browser,
+  3 monitoring-schema.
+- Full suite: **763 passed** locally; **759 passed, 1 skipped** in CI against a
+  live TimescaleDB service.
+- CI-discovered fix: monitoring schema DDL is committed before the SQLite-only
+  `PRAGMA` migration, fixing missing tables on PostgreSQL/TimescaleDB.
 - Required E2E test: `tests/integration/test_complete_trading_pipeline.py`
   (12 passed).
 - Dashboard: all 9 tabs, keyboard navigation and Socket.IO "Live" indicator
@@ -107,8 +114,8 @@ These are documented, not release blockers for a paper-only build:
   E2E test.
 - ML uncertainty heads are untrained; exported standard deviations are not
   calibrated.
-- Docker runtime (`compose up`) was not exercised locally; CI built the image
-  in an earlier run.
+- Docker runtime (`compose up`) was not exercised locally; CI builds the image
+  on every push to the PR.
 - No SAST/secret-scanning CI job; local pattern scans found no committed
   secrets.
 - mypy is not CI-gated.
@@ -135,7 +142,7 @@ See `REMAINING_ISSUES.md` and `reports/19_REMAINING_ISSUES.md` for the full list
 
 ## Publication checklist
 
-- [ ] Push `v1.1.0-engineering` and confirm CI on the pushed commit.
+- [x] Push `v1.1.0-engineering` and confirm CI on the pushed commit (run `49609732408`, green on `054bcd9`).
 - [ ] Review PR #17 and obtain explicit maintainer authorization.
 - [ ] Merge via PR only; `main` is protected.
 - [ ] Tag `v1.1.0` and publish GitHub release notes.
