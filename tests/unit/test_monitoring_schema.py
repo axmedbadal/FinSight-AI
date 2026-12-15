@@ -75,3 +75,120 @@ def test_ensure_schema_creates_complete_alerts_table(tmp_path, monkeypatch):
 
     assert {"acknowledged", "acknowledged_by", "acknowledged_at", "escalation_level"} <= alert_cols
     assert {"model_performance", "risk_metrics"} <= tables
+
+
+class _TransactionAbortingConnection:
+    """Connection that models psycopg2 transaction semantics.
+
+    A statement error aborts the transaction, so the following ``commit()``
+    discards everything executed since the last commit. This is exactly how CI
+    lost the monitoring tables: a SQLite-only ``PRAGMA`` ran in the same
+    transaction as the ``CREATE TABLE`` statements.
+    """
+
+    def __init__(self):
+        self.statements = []
+        self.committed_statements = []
+        self._pending = []
+        self._aborted = False
+
+    def cursor(self):
+        return self
+
+    def execute(self, sql):
+        self.statements.append(sql)
+        if "PRAGMA" in sql.upper():
+            self._aborted = True
+            raise RuntimeError('syntax error at or near "PRAGMA"')
+        self._pending.append(sql)
+
+    def fetchall(self):
+        return []
+
+    def commit(self):
+        if not self._aborted:
+            self.committed_statements.extend(self._pending)
+        self._pending.clear()
+        self._aborted = False
+
+    def close(self):
+        pass
+
+
+def _committed_tables(fake):
+    return " ".join(fake.committed_statements)
+
+
+def test_ensure_schema_never_runs_sqlite_pragma_on_postgres(monkeypatch):
+    """PostgreSQL must not receive PRAGMA: it aborts the DDL transaction."""
+    import monitoring_system.monitoring_api as api
+
+    fake = _TransactionAbortingConnection()
+    monkeypatch.setattr(api, "_get_backend", lambda: "timescaledb")
+    monkeypatch.setattr(db_layer, "get_backend_name", lambda: "timescaledb")
+    monkeypatch.setattr(api, "_get_db_connection", lambda *a, **k: fake)
+
+    assert api._ensure_monitoring_schema() is True
+
+    assert not any("PRAGMA" in sql.upper() for sql in fake.statements)
+    committed = _committed_tables(fake)
+    for table in ("metrics", "alerts", "signal_performance", "system_health"):
+        assert f"CREATE TABLE IF NOT EXISTS {table}" in committed
+
+
+def test_pragma_failure_cannot_roll_back_committed_schema(monkeypatch):
+    """Even if a PRAGMA fails, the schema DDL must already be committed."""
+    import monitoring_system.monitoring_api as api
+
+    fake = _TransactionAbortingConnection()
+    monkeypatch.setattr(api, "_get_backend", lambda: "sqlite")
+    monkeypatch.setattr(db_layer, "get_backend_name", lambda: "sqlite")
+    monkeypatch.setattr(api, "_get_db_connection", lambda *a, **k: fake)
+
+    assert api._ensure_monitoring_schema() is True
+
+    committed = _committed_tables(fake)
+    assert "CREATE TABLE IF NOT EXISTS metrics" in committed
+    assert "CREATE TABLE IF NOT EXISTS alerts" in committed
+
+
+def test_legacy_sqlite_alert_table_is_migrated(tmp_path, monkeypatch):
+    """Old SQLite databases get the alert columns added without data loss."""
+    import sqlite3
+
+    import monitoring_system.monitoring_api as api
+
+    db_file = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db_file)
+    try:
+        conn.execute(
+            "CREATE TABLE alerts ("
+            "id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT, "
+            "severity TEXT, category TEXT, timestamp DATETIME NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO alerts (id, title, severity, timestamp) "
+            "VALUES ('health_1', 'legacy alert', 'warning', '2024-01-01 00:00:00')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    monkeypatch.setattr(api, "_get_backend", lambda: "sqlite")
+    monkeypatch.setattr(db_layer, "get_backend_name", lambda: "sqlite")
+    monkeypatch.setattr(
+        api, "_get_db_connection", lambda *a, **k: sqlite3.connect(db_file)
+    )
+
+    assert api._ensure_monitoring_schema() is True
+
+    conn = sqlite3.connect(db_file)
+    try:
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(alerts)").fetchall()}
+        rows = conn.execute("SELECT id, title FROM alerts").fetchall()
+    finally:
+        conn.close()
+
+    assert {"acknowledged", "acknowledged_by", "acknowledged_at", "escalation_level",
+            "resolved", "metadata"} <= cols
+    assert rows == [("health_1", "legacy alert")]

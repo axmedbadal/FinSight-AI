@@ -151,6 +151,32 @@ _ALERT_MIGRATION_COLUMNS = {
 }
 
 
+def _migrate_legacy_alert_columns():
+    """Add columns that older SQLite ``alerts`` tables are missing.
+
+    ``PRAGMA`` is SQLite-only. It must run on its own connection *after* the
+    schema DDL has been committed: on PostgreSQL a failing statement aborts the
+    surrounding transaction, and the later ``commit()`` then silently discards
+    every table created in it. PostgreSQL has its own migration path in
+    ``monitoring_manager``.
+    """
+    if _get_backend() != 'sqlite':
+        return
+    conn = _get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("PRAGMA table_info(alerts)")
+        existing_alert_cols = {row[1] for row in cursor.fetchall()}
+        if not existing_alert_cols:
+            return
+        for col, col_ddl in _ALERT_MIGRATION_COLUMNS.items():
+            if col not in existing_alert_cols:
+                cursor.execute(f"ALTER TABLE alerts ADD COLUMN {col} {col_ddl}")
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def _ensure_monitoring_schema():
     """Create the monitoring tables if the database is empty.
 
@@ -164,24 +190,16 @@ def _ensure_monitoring_schema():
             cursor = conn.cursor()
             for ddl in _MONITORING_SCHEMA:
                 cursor.execute(_pg_ddl(ddl))
-
-            # Legacy databases may predate columns later added to `alerts`.
-            # CREATE TABLE IF NOT EXISTS cannot alter them, so add missing
-            # columns explicitly. SQLite-only; PostgreSQL has its own migration
-            # path in monitoring_manager.
-            try:
-                cursor.execute("PRAGMA table_info(alerts)")
-                existing_alert_cols = {row[1] for row in cursor.fetchall()}
-                if existing_alert_cols:
-                    for col, col_ddl in _ALERT_MIGRATION_COLUMNS.items():
-                        if col not in existing_alert_cols:
-                            cursor.execute(f"ALTER TABLE alerts ADD COLUMN {col} {col_ddl}")
-            except Exception:
-                pass  # non-SQLite backend
-
+            # Commit the schema before touching backend-specific metadata so a
+            # failed PRAGMA can never roll the CREATE TABLEs back.
             conn.commit()
         finally:
             conn.close()
+
+        try:
+            _migrate_legacy_alert_columns()
+        except Exception as exc:  # legacy migration is best-effort
+            logger.warning("Could not migrate legacy alert columns: %s", exc)
         return True
     except Exception as exc:  # pragma: no cover - depends on local DB state
         logger.warning("Could not initialize monitoring schema: %s", exc)
