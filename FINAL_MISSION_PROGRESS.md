@@ -1,10 +1,10 @@
 # Final Mission Progress
 
-**Last updated:** 2026-12-14
-**Branch:** `v1.1.0-engineering` (from `origin/main` `856b07b`)
-**Overall status:** v1.0.0 released; v1.1.0 is a **release candidate**, not
-published. Code commit `ac224c6`; full suite **760 passed**; lint, compile and
-imports green.
+**Last updated:** 2026-12-16
+**Branch:** `main` (v1.1.0 merged as `2c3616e`)
+**Overall status:** v1.0.0 and **v1.1.0 released**. v1.1.0 tag points at
+`2c3616e`; PR CI run `49609732408` and post-merge `main` run `49623853743` are
+green. Local full suite **763 passed**; lint, compile and imports green.
 
 > **v1.1.0 integrity pass (2026-12-14):** closed the risk-gate bypass, actual-
 > notional check gap, exit-blocking duplicate guard, risk-book drift, missing
@@ -165,7 +165,7 @@ No open item is a hidden code failure. Each is a manual or environmental action;
 ## v1.1.0 engineering pass (2026-12-13)
 
 **Scope:** correctness, runtime stability, security coverage, verification,
-docs, community launch plan. **Not published.**
+docs, community launch plan. **Released 2026-12-15 as v1.1.0.**
 **Code commit:** `40649bc` (working branch `v1.1.0-engineering`).
 
 ### Status
@@ -181,11 +181,11 @@ docs, community launch plan. **Not published.**
 | Security | PARTIAL | auth coverage fixed; Socket.IO auth + rate limit open |
 | Dashboard | PASS | 9/9 tabs, 0 browser errors, 10 real screenshots |
 | Performance | PASS | benchmark exit 0; suite 94.42 s warm |
-| CI/CD | PASS | 6 jobs valid; remote CI not run for unpushed branch |
-| Deployment | BLOCKED | Docker CLI absent locally; CI build green |
+| CI/CD | PASS | 6 jobs valid; PR and post-merge `main` runs green |
+| Deployment | PARTIAL | Docker CLI absent locally; CI image build green |
 | Open-source | PASS | community files, CI, docs, disclaimer |
-| Community launch | NOT EXECUTED | plan in reports/17, no publishing |
-| Release | NOT PUBLISHED | awaiting authorization |
+| Community launch | NOT EXECUTED | plan in reports/17; release published, no announcement |
+| Release | PUBLISHED | v1.1.0, tag `v1.1.0` → `2c3616e`, 2026-12-15 |
 
 ### Final local verification
 
@@ -201,8 +201,8 @@ docs, community launch plan. **Not published.**
 
 ### v1.1.0 integrity pass (2026-12-14, CI verified 2026-12-15)
 
-**Code commits:** `ac224c6` and `054bcd9` on `v1.1.0-engineering`, pushed to
-PR #17. **Not merged, tagged or published.**
+**Code commits:** `ac224c6` and `054bcd9` on `v1.1.0-engineering`, merged via
+PR #17 as `2c3616e`. **Tagged `v1.1.0` and published 2026-12-15.**
 
 | Check | Result |
 |:--|:--|
@@ -217,9 +217,10 @@ PR #17. **Not merged, tagged or published.**
 | Dependency audit | exit 0; 0 actionable, 93 blocked on Python 3.10 |
 | Benchmarks | `reports/benchmark_v1_1_0.json` vs `reports/benchmark_baseline_0463a8f.json` |
 | Remote CI run `49609732408` | lint, compile, test, smoke-api, security (3.10 + 3.11), docker — **all success** |
+| Post-merge `main` CI run `49623853743` | all jobs **success** |
 | CI-discovered fix | `054bcd9`: SQLite `PRAGMA` inside PostgreSQL DDL transaction rolled back monitoring tables; schema now committed before SQLite-only migration |
 | Docker runtime | CI image build green; `compose up` not run locally (CLI absent) |
-| Release/tag/merge | **Not performed** — awaiting maintainer authorization |
+| Release/tag/merge | **Published** — PR #17 merged as `2c3616e`; tag `v1.1.0`; [GitHub release](https://github.com/axmedbadal/FinSight-AI/releases/tag/v1.1.0) |
 
 ### Changed code in this pass
 
@@ -266,8 +267,9 @@ PR #17. **Not merged, tagged or published.**
 CHANGELOG v1.1.0, README implementation-status note, updated
 `REMAINING_ISSUES.md`.
 
-### Authorization required
+### Completed release actions
 
-Merge PR #17, tag `v1.1.0`, publish release, upload social preview, and any
-community announcement. None performed. Branch push and CI verification were
-completed; CI run `49609732408` is green on `054bcd9`.
+PR #17 merged, tag `v1.1.0` created and pushed, GitHub release published, and
+CI verified on both the PR head and post-merge `main`. Remaining manual step:
+upload `docs/social-preview.png` in repository Settings (GitHub has no API for
+that field). Community announcement was not performed.

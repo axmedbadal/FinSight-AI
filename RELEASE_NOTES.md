@@ -1,14 +1,14 @@
 # Release Notes
 
-## Release candidate: `v1.1.0` (not published)
+## Released: `v1.1.0` (2026-12-15)
 
-**Date:** 2026-12-15
-**Branch:** `v1.1.0-engineering`
+**Branch:** `v1.1.0-engineering` (merged into `main`)
 **PR:** [#17](https://github.com/axmedbadal/FinSight-AI/pull/17)
-**CI:** run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
-— all jobs green on `054bcd9`.
-**Status:** not merged, tagged, or published. Maintainer authorization is still
-required.
+**CI:** PR run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
+and post-merge `main` run [`49623853743`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49623853743)
+— all jobs green.
+**Release:** [FinSight AI v1.1.0](https://github.com/axmedbadal/FinSight-AI/releases/tag/v1.1.0)
+(tag `v1.1.0` → merge commit `2c3616e`).
 
 v1.1.0 is a correctness and integrity release for paper trading and research. It
 does not add live exchange execution. The full user-facing notes are in
@@ -57,7 +57,7 @@ matrix on `main`. Release:
 - SQLite by default; TimescaleDB/PostgreSQL optional with migration scripts.
 - Docker Compose deployment with a bundled TimescaleDB service.
 
-## What changed in this release candidate
+## What changed in this release
 
 See [CHANGELOG.md](CHANGELOG.md). The most important items:
 

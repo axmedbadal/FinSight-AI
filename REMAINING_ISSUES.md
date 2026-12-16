@@ -4,10 +4,13 @@
 **Branch:** `v1.1.0-engineering`
 **Code commits:** `ac224c6`, `054bcd9`
 **PR:** [#17](https://github.com/axmedbadal/FinSight-AI/pull/17)
-**CI:** run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
-— all jobs green on `054bcd9`.
-**Status:** **no known release blocker for a paper-only build.** Publication is
-still gated on explicit maintainer authorization.
+**CI:** PR run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
+and post-merge `main` run [`49623853743`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49623853743)
+— all jobs green.
+**Release:** [v1.1.0](https://github.com/axmedbadal/FinSight-AI/releases/tag/v1.1.0)
+published 2026-12-15 (tag → merge commit `2c3616e`).
+**Status:** **no known release blocker for a paper-only build.** v1.1.0 is
+released; the remaining items are documented engineering/security gaps.
 
 This file supersedes earlier v1.1.0 notes. Items are separated into fixed work,
 open release-process gates, engineering gaps, test caveats and product
@@ -20,15 +23,15 @@ mean the build is broken.
 
 | Gate | Status |
 |:--|:--|
-| Push `v1.1.0-engineering` | Done; head `054bcd9` |
-| Remote CI on the pushed commit (lint, compile, test, smoke, security, docker) | **Green** — run `49609732408` on `054bcd9` (test job: 759 passed, 1 skipped, live TimescaleDB) |
-| PR #17 review and merge | Open, mergeable; `main` is protected — awaiting review/authorization |
-| Tag `v1.1.0` / GitHub release | Not performed; requires authorization |
-| Social preview upload | Manual GitHub Settings action |
+| Push `v1.1.0-engineering` | Done; final PR head `6e98642` |
+| Remote CI on the pushed commit (lint, compile, test, smoke, security, docker) | **Green** — PR run `49609732408`; post-merge `main` run `49623853743` (test job: 759 passed, 1 skipped, live TimescaleDB) |
+| PR #17 review and merge | **Merged** 2026-12-15 as `2c3616e` |
+| Tag `v1.1.0` / GitHub release | **Published** — [release](https://github.com/axmedbadal/FinSight-AI/releases/tag/v1.1.0) |
+| Social preview upload | Manual GitHub Settings action (only unfinished process step) |
 | Docker runtime smoke (`compose up`) | Not run locally; Docker CLI absent; CI image build green |
 
-**Rule:** do not merge, tag, publish, or announce until CI is green and a
-maintainer authorizes it.
+**Rule (satisfied for v1.1.0):** CI was green and the maintainer authorized
+the merge, tag and release. Apply the same rule to future releases.
 
 ---
 
