@@ -1,12 +1,12 @@
 # 19 — Remaining Issues (v1.1.0 integrity pass)
 
 **Date:** 2026-12-15
-**Branch:** `v1.1.0-engineering`
-**Code commits:** `ac224c6`, `054bcd9`
-**CI:** run `49609732408` — all jobs green on `054bcd9`
+**Branch:** `main` (merged from `v1.1.0-engineering`)
+**Code commits:** `ac224c6`, `054bcd9`; merge commit `2c3616e`
+**CI:** PR run `49609732408` and post-merge `main` run `49623853743` — all jobs green
+**Release:** [v1.1.0](https://github.com/axmedbadal/FinSight-AI/releases/tag/v1.1.0) published 2026-12-15
 **Canonical list:** [`REMAINING_ISSUES.md`](../REMAINING_ISSUES.md)
-**Status:** no known blocker for a paper-only build; publication gated on
-maintainer authorization.
+**Status:** no known blocker for a paper-only build; v1.1.0 is released.
 
 ---
 
@@ -14,9 +14,10 @@ maintainer authorization.
 
 **None for a paper-only release.** All correctness defects found in this pass
 were fixed and regression-tested, including a TimescaleDB monitoring-schema
-transaction bug exposed by CI in `054bcd9`. Remote CI is green on `054bcd9`
-(run `49609732408`). The remaining release gates are process gates: PR review,
-maintainer authorization, merge, tag, and publication.
+transaction bug exposed by CI in `054bcd9`. Remote CI is green on the PR head
+and post-merge `main` (runs `49609732408` and `49623853743`). PR #17 was merged
+as `2c3616e`, tag `v1.1.0` was pushed, and the GitHub release was published on
+2026-12-15.
 
 ## 2. Fixed in this pass
 
@@ -98,5 +99,6 @@ isolation and backup/restore.
 ## 7. Conclusion
 
 The high-severity *defects* are fixed and CI is green. The remaining
-high-severity items are architecture/security design choices requiring a
-coordinated release. No tag, merge, publish, or deployment was performed.
+high-severity items are architecture/security design choices for a future
+release. v1.1.0 was merged, tagged and published on 2026-12-15; no deployment
+was performed.

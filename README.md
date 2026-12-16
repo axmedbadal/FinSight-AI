@@ -279,7 +279,7 @@ FinSight-AI/
 | [`API.md`](API.md) | Dashboard REST and Socket.IO reference |
 | [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) | Common failures and fixes |
 | [`ROADMAP.md`](ROADMAP.md) | Verified work and current priorities |
-| [`CHANGELOG.md`](CHANGELOG.md) / [`RELEASE_NOTES.md`](RELEASE_NOTES.md) | Changes and release candidate status |
+| [`CHANGELOG.md`](CHANGELOG.md) / [`RELEASE_NOTES.md`](RELEASE_NOTES.md) | Changes and release history |
 | [`FINSIGHT_AI_LIVING_DOC.md`](FINSIGHT_AI_LIVING_DOC.md) | Historical architecture overview |
 | [`SYSTEM_REPORT.md`](SYSTEM_REPORT.md) | Historical system status report |
 | [`AUDIT_HANDOFF.md`](AUDIT_HANDOFF.md) | Audit log of fixes and remaining backlog |

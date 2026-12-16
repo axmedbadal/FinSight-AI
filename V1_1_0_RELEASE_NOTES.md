@@ -1,16 +1,16 @@
 # FinSight AI v1.1.0 — Release Notes
 
-**Status:** **release candidate, CI green, not published.**
-**Branch:** `v1.1.0-engineering`
-**Code commits:** `ac224c6`, `054bcd9`
+**Status:** **released 2026-12-15.**
+**Branch:** `v1.1.0-engineering` (merged into `main`)
+**Code commits:** `ac224c6`, `054bcd9`; merge commit `2c3616e`
 **Pull request:** [#17](https://github.com/axmedbadal/FinSight-AI/pull/17)
-**CI:** run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
+**CI:** PR run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
+and post-merge `main` run [`49623853743`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49623853743)
 — all jobs green (lint, compile, test with TimescaleDB, smoke-api, security
 3.10/3.11, docker).
+**Release:** [FinSight AI v1.1.0](https://github.com/axmedbadal/FinSight-AI/releases/tag/v1.1.0)
+(tag `v1.1.0` → merge commit `2c3616e`).
 **Date:** 2026-12-15
-
-> No tag, merge, GitHub release, package publication or deployment has been
-> performed. A maintainer must authorize publication first.
 
 ---
 
@@ -143,10 +143,11 @@ See `REMAINING_ISSUES.md` and `reports/19_REMAINING_ISSUES.md` for the full list
 ## Publication checklist
 
 - [x] Push `v1.1.0-engineering` and confirm CI on the pushed commit (run `49609732408`, green on `054bcd9`).
-- [ ] Review PR #17 and obtain explicit maintainer authorization.
-- [ ] Merge via PR only; `main` is protected.
-- [ ] Tag `v1.1.0` and publish GitHub release notes.
+- [x] Review PR #17 and obtain explicit maintainer authorization.
+- [x] Merge via PR only; `main` is protected (merge commit `2c3616e`).
+- [x] Tag `v1.1.0` and publish GitHub release notes.
 - [ ] Upload the social preview manually (GitHub has no API for that field).
 - [ ] Announce only after the above are complete.
 
-Until every box is checked, treat v1.1.0 as a **release candidate**.
+v1.1.0 is **published**. The social preview upload remains a manual GitHub
+Settings action; it does not affect the release.

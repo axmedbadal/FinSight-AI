@@ -5,9 +5,11 @@
 **Code commits:** `ac224c6` (`fix: enforce risk gate integrity and end-to-end pipeline recovery`),
 `054bcd9` (`fix: commit monitoring schema before sqlite-only PRAGMA migration`)
 **Pull request:** [#17](https://github.com/axmedbadal/FinSight-AI/pull/17)
-**CI:** run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
-— all jobs green on `054bcd9`.
-**Release status:** **not released, not tagged, not merged.** Paper/research only.
+**CI:** PR run [`49609732408`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49609732408)
+and post-merge `main` run [`49623853743`](https://github.com/axmedbadal/FinSight-AI/actions/runs/49623853743)
+— all jobs green.
+**Release status:** **v1.1.0 released 2026-12-15** — [GitHub release](https://github.com/axmedbadal/FinSight-AI/releases/tag/v1.1.0),
+tag `v1.1.0` → merge commit `2c3616e`. Paper/research only.
 
 ---
 
@@ -247,15 +249,14 @@ fail-open execution path now fails closed, the paper ledger is the source of
 truth for exposure, backtests no longer use same-bar fills by default, and the
 required E2E and browser tests pass locally.
 
-**Release readiness: technically verified; publication still requires process
-sign-off.** CI is green on `054bcd9` for all jobs (lint, compile, TimescaleDB
-tests, smoke API, security on 3.10 and 3.11, Docker build), and PR #17 is open
-and mergeable. Before any `v1.1.0` tag or GitHub release:
+**Released: v1.1.0 (2026-12-15).** PR #17 was merged as `2c3616e` after explicit
+maintainer authorization. CI is green on the PR head and on the post-merge
+`main` commit for all jobs (lint, compile, TimescaleDB tests, smoke API,
+security on 3.10 and 3.11, Docker build). Tag `v1.1.0` points at `2c3616e` and
+the GitHub release is published:
+<https://github.com/axmedbadal/FinSight-AI/releases/tag/v1.1.0>.
 
-1. Review PR #17 and obtain explicit maintainer authorization to merge, tag and
-   publish.
-2. Keep the known open items (Socket.IO auth, HTTP rate limiting, 15-agent live
-   wiring, uncertainty heads, Docker runtime smoke, Postgres/TimescaleDB
-   application E2E) documented; none is hidden by this report.
-
-No tag, merge, publish, or deployment was performed by this pass.
+Known open items remain documented and are not hidden: Socket.IO auth, HTTP
+rate limiting, 15-agent live wiring, uncertainty heads, Docker runtime smoke,
+and Postgres/TimescaleDB application E2E. The only unfinished release-process
+step is the manual social-preview upload in GitHub Settings.
