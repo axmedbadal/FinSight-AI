@@ -768,7 +768,7 @@ class DataBackupManager:
         """Generate unique backup ID."""
         # Create hash from source path and timestamp
         content = f"{source_path}_{datetime.now().timestamp()}"
-        return hashlib.md5(content.encode()).hexdigest()[:12]
+        return hashlib.md5(content.encode(), usedforsecurity=False).hexdigest()[:12]
     
     def _estimate_data_size(self, data: Any) -> int:
         """Estimate size of data object."""
@@ -799,7 +799,7 @@ class DataBackupManager:
         """Calculate checksum of backup file."""
         import hashlib
         
-        hash_md5 = hashlib.md5()
+        hash_md5 = hashlib.md5(usedforsecurity=False)
         with open(file_path, "rb") as f:
             for chunk in iter(lambda: f.read(4096), b""):
                 hash_md5.update(chunk)

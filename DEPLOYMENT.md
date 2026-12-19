@@ -63,10 +63,14 @@ database with a default password.
 
 ### Health check
 
-The image health check calls
-`http://localhost:5000/api/monitoring/components/status`. A `200` means the API
-is serving. If you set `FINAPI_TOKEN`, either add the bearer header to the
-health check or keep health checks on the internal network.
+The image health check calls `http://localhost:5000/healthz`, a minimal
+unauthenticated liveness endpoint that returns `{"status": "ok"}` and exposes
+no portfolio, signal or configuration data. It is deliberately outside the
+authenticated `/api/` and `/admin/` route prefixes, so it continues to work
+with `FINAPI_TOKEN` set. The legacy
+`http://localhost:5000/api/monitoring/components/status` endpoint requires a
+bearer token (or a same-origin loopback dashboard request) and should not be
+used for container health checks.
 
 ## 4. Production notes
 

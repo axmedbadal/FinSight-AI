@@ -2792,7 +2792,10 @@ class ValidationSuite:
             logger.info("Testing data integrity...")
             
             integrity_test_data = {
-                'original_checksum': hashlib.md5(json.dumps(test_data, sort_keys=True).encode()).hexdigest(),
+                'original_checksum': hashlib.md5(
+                    json.dumps(test_data, sort_keys=True).encode(),
+                    usedforsecurity=False,
+                ).hexdigest(),
                 'timestamp': datetime.now().isoformat()
             }
             
