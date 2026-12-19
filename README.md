@@ -236,7 +236,10 @@ ruff check .       # lint
 
 The full suite excludes `tests/test_*_smoke.py`, which spawn complete CLI subprocesses and use live data feeds; run them separately with `make test-smoke`.
 
-CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, a compile check, the test suite against a TimescaleDB service container, the API smoke tests and a Docker build on every push and pull request.
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs lint, an
+incremental strict mypy gate, a compile check, the test suite against a
+TimescaleDB service container, the API smoke tests, dependency auditing,
+Bandit/secret scanning and a Docker build plus compose runtime `/healthz` smoke check on every push and pull request.
 
 ---
 
@@ -281,7 +284,13 @@ FinSight-AI/
 | [`ROADMAP.md`](ROADMAP.md) | Verified work and current priorities |
 | [`CHANGELOG.md`](CHANGELOG.md) / [`RELEASE_NOTES.md`](RELEASE_NOTES.md) | Changes and release history |
 | [`FINSIGHT_AI_LIVING_DOC.md`](FINSIGHT_AI_LIVING_DOC.md) | Historical architecture overview |
-| [`SYSTEM_REPORT.md`](SYSTEM_REPORT.md) | Historical system status report |
+| [`SYSTEM_REPORT.md`](SYSTEM_REPORT.md) | v1.2.0 system status report |
+| [`V1_2_0_ENGINEERING_AUDIT.md`](V1_2_0_ENGINEERING_AUDIT.md) | PR #20 52-package audit, phases, commits and readiness |
+| [`SECURITY_AUDIT.md`](SECURITY_AUDIT.md) | v1.2.0 security audit and dependency findings |
+| [`TEST_VERIFICATION_REPORT.md`](TEST_VERIFICATION_REPORT.md) | Final tests, static checks and verification limits |
+| [`UPDATED_REMAINING_ISSUES.md`](UPDATED_REMAINING_ISSUES.md) | Open release gates and outstanding risks |
+| [`FINAL_VERIFICATION_REPORT.md`](FINAL_VERIFICATION_REPORT.md) | v1.2.0 verification evidence and limits |
+| [`V1_2_0_RELEASE_NOTES.md`](V1_2_0_RELEASE_NOTES.md) | Draft v1.2.0 release notes (not released) |
 | [`AUDIT_HANDOFF.md`](AUDIT_HANDOFF.md) | Audit log of fixes and remaining backlog |
 | [`SECURITY.md`](SECURITY.md) | Reporting vulnerabilities privately |
 | [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Community standards |
@@ -290,28 +299,53 @@ FinSight-AI/
 
 ### Release status
 
-**`v1.0.0` is released** — see the
-[release notes](https://github.com/axmedbadal/FinSight-AI/releases/tag/v1.0.0).
-Every verification gate is green in CI: lint, compile, tests against
-TimescaleDB, API smoke tests, the dependency audit on Python 3.10 **and** 3.11,
-and the Docker build. Open follow-ups are tracked in
-[`REMAINING_ISSUES.md`](REMAINING_ISSUES.md).
+**Latest published release: `v1.1.0`** — see the
+[release notes](https://github.com/axmedbadal/FinSight-AI/releases/tag/v1.1.0).
+The v1.1.0 tag and prior `v1.0.0` release remain the stable published
+baselines.
+
+The **v1.2.0 engineering changes on branch `v1.2.0-engineering` are committed
+locally (7 code commits `ec6c4a1` through `87a7829`, plus the documentation
+commit) but remain unreviewed, unmerged and unreleased**. The branch has not
+been pushed, no pull request, merge, tag or release exists for v1.2.0, and
+remote CI has not run on these commits. PR #20 dependency review, local
+verification evidence and open items are recorded in
+[`V1_2_0_ENGINEERING_AUDIT.md`](V1_2_0_ENGINEERING_AUDIT.md),
+[`TEST_VERIFICATION_REPORT.md`](TEST_VERIFICATION_REPORT.md),
+[`SECURITY_AUDIT.md`](SECURITY_AUDIT.md) and
+[`UPDATED_REMAINING_ISSUES.md`](UPDATED_REMAINING_ISSUES.md).
+
+---
+
+## Implementation status (v1.2.0 engineering branch)
+
+The v1.2.0 work wires the **design** into the default live signal path: signals
+now route through the 15-agent `CouncilOrchestrator` and mandatory
+`SignalIntegrityGate`, with a stale/gapped-candle gate before signal generation
+and fail-closed `HOLD` behaviour when the council or a calibrated meta-labeler
+is unavailable. The legacy 6-agent path is available only through the explicit
+`council_v2_enabled=false` opt-out.
+
+Other v1.2.0 work includes Binance WebSocket startup with REST fallback and
+fail-safe feed health, enforced concentration/correlation risk limits and an
+optional circuit-breaker gate, Gaussian-NLL training for uncertainty heads with
+chronological out-of-sample validation, CVaR/buy-and-hold/execution-assumption
+backtest reporting, batched monitoring writes, authenticated Socket.IO with
+HTTP rate limiting, dashboard missing-data placeholders, and an incremental
+strict mypy gate.
+
+**Important limits:** paper trading only; no real orders; no profitability
+claim. Untrained or uncalibrated ML predictions are not trustworthy and the
+integrity gate rejects them until a trained, calibrated meta-labeler is
+available. v1.2.0 has not been run against live network feeds, local Docker or
+local PostgreSQL/TimescaleDB, and its CI workflow has not run remotely. See
+[`REMAINING_ISSUES.md`](REMAINING_ISSUES.md) and
+[`FINAL_VERIFICATION_REPORT.md`](FINAL_VERIFICATION_REPORT.md) for the exact
+evidence and open items.
 
 ---
 
 ## 🤝 Contributing
-
-## Implementation status (v1.1.0)
-
-The **design** is a 15-agent council with a signal integrity gate, meta-labelling
-and hierarchical consensus. In the current **live** signal path, a 6-expert
-council (trend, mean reversion, volatility, prediction, recommendation,
-analysis) produces consensus; the 15-agent `CouncilOrchestrator` is wired through
-`trading_orchestrator.py` but is not yet the default live path. Likewise, the
-WebSocket streamer is implemented but the runtime currently REST-polls, and the
-ML uncertainty heads are not yet trained. These are tracked in
-[`reports/19_REMAINING_ISSUES.md`](reports/19_REMAINING_ISSUES.md) and are not
-claimed as complete. See [`reports/`](reports/) for the full audit.
 
 Contributions of every size are welcome.
 

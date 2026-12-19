@@ -4,6 +4,90 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project aims to
 follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - v1.2.0 engineering (not released)
+
+Draft engineering changes on branch `v1.2.0-engineering` (base `3858115`),
+committed locally in 7 code commits: `ec6c4a1`, `7bee834`, `a1d45a7`,
+`35469a0`, `e1ccfa9`, `d468d1c`, `87a7829`. Not pushed, reviewed, merged,
+tagged or released. Latest published release remains `1.1.0`.
+
+### Added
+
+- Hard pre-signal candle integrity gate (freshness, future timestamps,
+  duplicates, ordering, gaps) and removal of stale feature-CSV fallback
+  (DATA-3 / SIG-1).
+- Binance WebSocket lifecycle wiring with rolling live CSVs, REST fallback and
+  fail-safe feed health transitions (`DEGRADED` until a live WS event,
+  `STALE` on REST failure) (DATA-1 / DATA-2).
+- Pre-trade sector, geographic, asset-class and correlation exposure limits;
+  optional fail-closed circuit breaker; `main.py` no longer fabricates a mock
+  risk approval (RISK-1 / RISK-2).
+- Gaussian-NLL uncertainty-head training, chronological out-of-sample guards,
+  calibration metrics (Brier/ECE) and chronological heterogeneous-ensemble
+  meta/calibration split (ML-1).
+- Backtest CVaR 95/99, buy-and-hold baseline, execution-assumption metadata and
+  execution comparison API with comparability caveat (DOC-2).
+- Authenticated Socket.IO connections/events, in-memory per-client HTTP rate
+  limiter with 429/`Retry-After`, Bandit high/high and detect-secrets CI jobs,
+  incremental strict mypy CI job, and `scripts/check_secrets_scan.py`
+  (SEC-1 / SEC-2 / SEC-3 / QA-1).
+- Minimal unauthenticated `GET /healthz` liveness endpoint for Docker/CI
+  health checks; `Dockerfile` and `DEPLOYMENT.md` updated.
+- Batched monitoring metric writes using grouped `executemany` with per-item
+  fallback (PERF-1).
+- Dashboard explicit missing-data placeholders, non-finite equity filtering and
+  auth-aware token bootstrapping for REST/Socket.IO (UI-1 / UI-2).
+- Tests for live council integration, candle/data feed resilience, risk gate,
+  ML uncertainty, backtest integrity, monitoring batch writes, security
+  hardening, `/healthz`, and marker-aware requirements parsing.
+- Python-version markers so Python 3.10 keeps compatible pandas 2.x/NumPy
+  `<2.4` ranges while Python 3.11+ selects reviewed pandas 3.1.2/NumPy 2.4.6
+  ranges after auditing Dependabot PR #20 (PR not merged).
+- CI `docker` job now starts the compose stack and polls `/healthz` before
+  teardown; adopted `actions/upload-artifact@v7` from PR #19.
+
+### Changed
+
+- Default live signal path now uses the 15-agent `CouncilOrchestrator` plus
+  mandatory `SignalIntegrityGate`, failing closed to `HOLD`/confidence 0 when
+  the council or a trained/calibrated meta-labeler is unavailable; legacy
+  6-agent path requires explicit `council_v2_enabled=false` (ARCH-1).
+- Paper closes on stop-loss/take-profit/max-hold now persist net realized PnL
+  and documented `pnl_percent`; timezone normalization fixed for meta-labeler
+  datetime conversion (QA-2 / QA-3).
+- README, API, backtesting, deployment and verification/audit reports updated
+  with explicit implemented/verified vs unverified status.
+
+### Fixed
+
+- `SignalIntegrityGate.validate` missing-attribute path now constructs a valid
+  `CheckResult` (`null_attribute`) instead of raising `TypeError`.
+- Docker healthcheck no longer calls the now-authenticated
+  `/api/monitoring/components/status` without credentials (would report
+  unhealthy after SEC-1).
+- Five high-severity Bandit findings fixed (non-cryptographic MD5 marked
+  `usedforsecurity=False`; Jinja2 environment uses `autoescape=True`).
+
+### Verification (local, Python 3.10.7)
+
+- Full pytest suite (3 CLI smoke files excluded): **870 passed, 8 warnings in
+  382.43 s (0:06:22)**; baseline on `3858115`: 759 passed, 4 skipped.
+- `ruff check .`: all checks passed; `py_compile main.py` and `compileall` exit
+  0; `scripts/import_smoke.py`: 20 core modules imported.
+- Incremental strict mypy: success on 3 gated modules.
+- Bandit high/high: exit 0, 0 high findings; secret scan clean (0 findings).
+- Dependency audit after marker edits: exit 0, 277 resolved dependencies, 0
+  actionable advisories, 93 Python-3.10-blocked advisories (filelock 44,
+  pillow 42, soupsieve 3, tornado 4).
+
+### Not verified / open
+
+- Remote GitHub Actions CI on these commits; local Docker runtime and
+  PostgreSQL/TimescaleDB E2E; Python 3.11 install/import/audit; live exchange
+  feeds; production-trained/calibrated ML model and real-data validation;
+  controlled PERF-1 benchmark. See `UPDATED_REMAINING_ISSUES.md` and
+  `TEST_VERIFICATION_REPORT.md`. Paper trading only; no profitability claim.
+
 ## [1.1.0] — 2026-12-13
 
 Correctness and runtime-stability release. No real-money execution was added;
