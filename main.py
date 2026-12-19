@@ -165,6 +165,9 @@ class SystemConfig:
     test_mode: bool = False
     dry_run: bool = False
     enable_yahoo_finance: bool = True
+    # DATA-1: start Binance WebSocket streamer in runtime modes (REST remains
+    # the automatic fallback whenever the stream is unavailable or stale).
+    enable_ws_streamer: bool = True
 
     # Paths
     data_dir: str = "data"
@@ -311,11 +314,26 @@ class SystemOrchestrator:
             # Initialize risk manager
             if RiskManager is not None:
                 self.logger.info("Initializing Risk Manager...")
+                circuit_breaker = None
+                try:
+                    from circuit_breakers import CircuitBreaker
+                    from config_schema import CircuitBreakerConfig
+                    cb_overrides = dict(self.config.circuit_breakers or {})
+                    valid_fields = set(CircuitBreakerConfig.model_fields.keys())
+                    cb_cfg = CircuitBreakerConfig(
+                        **{k: v for k, v in cb_overrides.items() if k in valid_fields}
+                    )
+                    circuit_breaker = CircuitBreaker(cb_cfg)
+                except Exception as cb_err:
+                    # Optional breaker wiring must not prevent risk manager
+                    # startup, but log the degraded configuration clearly.
+                    self.logger.warning(f"Circuit breaker not initialised: {cb_err}")
                 self.risk_manager = RiskManager(
                     initial_capital=self.config.initial_capital,
                     max_position_size=self.config.max_position_size,
                     stop_loss=self.config.stop_loss,
-                    take_profit=self.config.take_profit
+                    take_profit=self.config.take_profit,
+                    circuit_breaker=circuit_breaker,
                 )
             else:
                 self.logger.warning("RiskManager not available, skipping initialization")
@@ -456,11 +474,48 @@ class SystemOrchestrator:
                 except Exception as e:
                     self.logger.error(f"Error seeding features for {symbol}: {e}")
 
+    async def _start_ws_streaming(self) -> bool:
+        """Start the Binance WebSocket streamer for crypto symbols (DATA-1).
+
+        Failures are non-fatal: DataCollector continues REST polling and marks
+        the ``binance_ws`` feed DEGRADED/STALE until a live candle arrives.
+        """
+        if not getattr(self.config, "enable_ws_streamer", True):
+            self.logger.info("WebSocket streaming disabled by config; using REST polling")
+            return False
+        if self.data_collector is None:
+            return False
+        crypto_symbols = [
+            s for s in self.config.symbols
+            if "USDT" in s.upper() or s in getattr(self.data_collector, "crypto_symbols", [])
+        ]
+        if not crypto_symbols:
+            return False
+        try:
+            started = await self.data_collector.start_ws_streamer(
+                symbols=crypto_symbols,
+                timeframes=list(self.config.timeframes),
+            )
+            if started:
+                self.logger.info(
+                    "WebSocket streamer active for %d crypto symbols; REST fallback ready",
+                    len(crypto_symbols),
+                )
+            else:
+                self.logger.warning(
+                    "WebSocket streamer unavailable; continuing with REST polling"
+                )
+            return bool(started)
+        except Exception as e:
+            self.logger.warning(f"WebSocket startup failed ({e}); continuing with REST polling")
+            return False
+
     async def collect_data(self):
         """Data collection operation"""
         self.logger.info("Starting data collection mode...")
         
         try:
+            await self._start_ws_streaming()
             # Collect historical data
             for symbol in self.config.symbols:
                 self.logger.info(f"Collecting data for {symbol}")
@@ -493,6 +548,18 @@ class SystemOrchestrator:
                     for symbol in self.config.symbols:
                         if not self.running:
                             break
+                        # DATA-1: when the WebSocket stream is fresh for every
+                        # configured timeframe, skip the REST refresh; otherwise
+                        # fall back to REST polling for this symbol.
+                        try:
+                            ws_fresh = all(
+                                self.data_collector.has_fresh_ws_data(symbol, tf)
+                                for tf in self.config.timeframes
+                            )
+                        except Exception:
+                            ws_fresh = False
+                        if ws_fresh:
+                            continue
                         try:
                             await self.data_collector.collect_symbol_data(
                                 symbol=symbol,
@@ -603,6 +670,8 @@ class SystemOrchestrator:
         self.logger.info("Starting trading simulation...")
         
         try:
+            self.logger.info("Starting trading simulation...")
+            await self._start_ws_streaming()
             portfolio_value = self.config.initial_capital
             positions = {}
             trades = []
@@ -681,21 +750,12 @@ class SystemOrchestrator:
                                 signals, portfolio_value, positions
                             )
                         else:
-                            # Create a mock risk check if risk manager is not available
-                            try:
-                                from risk_manager import RiskCheck
-                                risk_check = RiskCheck(
-                                    approved=True,
-                                    recommended_size=portfolio_value * 0.1,
-                                    risk_score=0.5
-                                )
-                            except ImportError:
-                                # Fallback to a simple dict if RiskCheck is not available
-                                risk_check = type('RiskCheck', (), {
-                                    'approved': True,
-                                    'recommended_size': portfolio_value * 0.1,
-                                    'risk_score': 0.5
-                                })()
+                            # RISK fail-closed: absence of RiskManager is never
+                            # treated as approval.
+                            self.logger.error(
+                                "RiskManager unavailable for %s — refusing to execute paper trade",
+                                symbol,
+                            )
                         
                         if risk_check and risk_check.approved:
                             # Execute trade via PaperTradingEngine

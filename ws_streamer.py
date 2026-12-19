@@ -95,6 +95,7 @@ class BinanceWSStreamer:
         reconnect_delay: float = 1.0,
         max_reconnect_delay: float = 60.0,
         on_candle: Callable | None = None,
+        on_status: Callable[[str, str], None] | None = None,
     ):
         self.symbols = symbols
         self.timeframes = timeframes
@@ -102,6 +103,7 @@ class BinanceWSStreamer:
         self._reconnect_delay = reconnect_delay
         self._max_reconnect_delay = max_reconnect_delay
         self._on_candle = on_candle
+        self._on_status = on_status
 
         self._streams: dict[str, StreamState] = {}
         for sym in symbols:
@@ -152,9 +154,19 @@ class BinanceWSStreamer:
                 await self._task
             except asyncio.CancelledError:
                 pass
+            self._task = None
         if self._ws:
             await self._ws.close()
             self._ws = None
+        self._notify_status("DISCONNECTED", "stopped")
+
+    def _notify_status(self, status: str, detail: str = "") -> None:
+        if not self._on_status:
+            return
+        try:
+            self._on_status(status, detail)
+        except Exception:
+            logger.exception("on_status callback failed for %s (%s)", status, detail)
 
     async def _run(self):
         delay = self._reconnect_delay
@@ -163,7 +175,8 @@ class BinanceWSStreamer:
                 await self._connect_and_listen()
             except asyncio.CancelledError:
                 break
-            except Exception:
+            except Exception as exc:
+                self._notify_status("DEGRADED", f"error:{type(exc).__name__}")
                 logger.exception("WebSocket error, reconnecting in %.1fs", delay)
             else:
                 if not self._running:
@@ -171,6 +184,7 @@ class BinanceWSStreamer:
                 # A clean server-side close is still a disconnect. Back off
                 # before reconnecting so an accepting-but-closing endpoint
                 # cannot spin the process in a tight loop.
+                self._notify_status("DEGRADED", "closed")
                 logger.warning("WebSocket closed, reconnecting in %.1fs", delay)
                 delay = self._reconnect_delay
 
@@ -186,6 +200,7 @@ class BinanceWSStreamer:
         url = build_multi_stream_url(streams)
         async with websockets.connect(url, ping_interval=20, ping_timeout=10) as ws:
             self._ws = ws
+            self._notify_status("LIVE", f"streams={len(streams)}")
             logger.info("Connected to Binance WebSocket: %d streams", len(streams))
             async for raw in ws:
                 if not self._running:

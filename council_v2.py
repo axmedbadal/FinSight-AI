@@ -9,8 +9,9 @@ Includes agent auto-disable based on trailing performance.
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
@@ -26,6 +27,10 @@ from signal_integrity_gate import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Sentinel distinguishing "meta probability not supplied" from an explicit
+# ``None`` (which must fail closed at the gate).
+_META_UNSET: Any = object()
 
 
 class Committee(str, Enum):
@@ -88,6 +93,13 @@ class CouncilSignal:
     rejected_agents: list[str]
     timestamp: str = ""
     diversity: dict[str, Any] | None = None
+    # Per-agent attribution: agent_name -> {direction, confidence,
+    # gate_passed, reason, ...}. Populated for every council member.
+    agent_signals: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Snapshot of cumulative gate counters at evaluation time.
+    gate_stats: dict[str, int] = field(default_factory=dict)
+    meta_prob: float | None = None
+    regime: str = ""
 
 
 def _rsi_signal(close: pd.Series) -> tuple[str, float]:
@@ -164,6 +176,24 @@ class CouncilOrchestrator:
         self._gate_stats = {"total": 0, "passed": 0, "rejected": 0}
         self._hcm = HierarchicalConsensusManager()
         self.diversity_tracker = EnsembleDiversityTracker()
+        self._tls = threading.local()
+        self._stats_lock = threading.Lock()
+
+    @property
+    def _current_symbol(self) -> str:
+        return getattr(self._tls, "symbol", "UNKNOWN")
+
+    @_current_symbol.setter
+    def _current_symbol(self, value: str) -> None:
+        self._tls.symbol = value
+
+    @property
+    def _current_timeframe(self) -> str:
+        return getattr(self._tls, "timeframe", "1h")
+
+    @_current_timeframe.setter
+    def _current_timeframe(self, value: str) -> None:
+        self._tls.timeframe = value
 
     def _init_agents(self):
         for name in REGIME_PERMISSIONS:
@@ -208,9 +238,14 @@ class CouncilOrchestrator:
         sentiment: float = 0.0,
         market_data: Any = None,
         tf_directions: dict[str, str] | None = None,
+        meta_prob: float | None | object = _META_UNSET,
     ) -> CouncilSignal:
         """
         Full council evaluation: all agents → gate → committee → council.
+
+        ``meta_prob`` may be supplied directly (per-call, thread-safe). When
+        omitted, the configured ``meta_labeler_fn`` is consulted. Passing an
+        explicit ``None`` means "no calibrated meta-label" and fails closed.
         """
 
         class _MarketData:
@@ -222,21 +257,44 @@ class CouncilOrchestrator:
         if market_data is None:
             atr_val = _atr_volatility(features["high"], features["low"], features["close"]) if not features.empty else 0
             last_close = float(features["close"].iloc[-1]) if not features.empty else 0
+            ts = datetime.now(timezone.utc)
+            # Prefer the actual observation time carried by the feature frame
+            # so the gate's freshness check validates the data, not the clock.
+            if not features.empty:
+                try:
+                    if isinstance(features.index, pd.DatetimeIndex):
+                        ts = features.index[-1].to_pydatetime()
+                    elif "timestamp" in features.columns:
+                        ts = pd.Timestamp(features["timestamp"].iloc[-1]).to_pydatetime()
+                    if ts.tzinfo is None:
+                        ts = ts.replace(tzinfo=timezone.utc)
+                    else:
+                        ts = ts.astimezone(timezone.utc)
+                except Exception:
+                    ts = datetime.now(timezone.utc)
             market_data = _MarketData(
-                ts=datetime.now(timezone.utc),
+                ts=ts,
                 atr_val=atr_val,
                 price=last_close,
             )
 
+        if meta_prob is _META_UNSET:
+            try:
+                meta_prob = self.meta_labeler_fn() if self.meta_labeler_fn else None
+            except Exception:
+                # Missing/broken prediction metadata must reject at the gate,
+                # not crash the council or be silently interpreted as a pass.
+                logger.exception("Meta-labeler prediction failed")
+                meta_prob = None
+        elif meta_prob is not None:
+            try:
+                meta_prob = float(meta_prob)
+            except (TypeError, ValueError):
+                meta_prob = None
+
+        # Mutable per-thread context (seasonality/pairs agents read these).
         self._current_symbol = symbol
         self._current_timeframe = timeframe
-        try:
-            meta_prob = self.meta_labeler_fn() if self.meta_labeler_fn else None
-        except Exception:
-            # Missing/broken prediction metadata must reject at the gate, not
-            # crash the council or be silently interpreted as a pass.
-            logger.exception("Meta-labeler prediction failed")
-            meta_prob = None
         tf_dirs = dict(tf_directions or {})
         close = features["close"] if not features.empty else pd.Series()
         high = features["high"] if not features.empty else pd.Series()
@@ -247,8 +305,10 @@ class CouncilOrchestrator:
         validated: dict[str, tuple[str, float]] = {}
         passed_count = 0
         rejected_list = []
+        round_total = 0
+        round_rejected = 0
 
-        for agent_name in self.active_agents:
+        for agent_name in list(self.active_agents):
             perf = self.agents[agent_name]
 
             try:
@@ -292,7 +352,7 @@ class CouncilOrchestrator:
             )
 
             validation = self.gate.validate(signal_attrs, market_data, regime, meta_prob)
-            self._gate_stats["total"] += 1
+            round_total += 1
             perf.last_signal_at = datetime.now(timezone.utc).isoformat()
             perf.total_signals += 1
 
@@ -305,21 +365,35 @@ class CouncilOrchestrator:
                     ofi_score=0.0, funding_rate=0.0,
                 )
                 validated[agent_name] = (direction, adj_conf)
-                agent_signal_details[agent_name] = {"direction": direction, "confidence": adj_conf, "gate_passed": True, "alpha_filters": alpha_meta}
+                agent_signal_details[agent_name] = {
+                    "direction": direction,
+                    "confidence": adj_conf,
+                    "gate_passed": True,
+                    "reason": "",
+                    "alpha_filters": alpha_meta,
+                }
             else:
                 perf.rejected_gate += 1
+                round_rejected += 1
                 rejected_list.append(agent_name)
-                agent_signal_details[agent_name] = {"direction": direction, "confidence": confidence, "gate_passed": False, "reason": validation.rejected_by}
-                self._gate_stats["rejected"] += 1
+                agent_signal_details[agent_name] = {
+                    "direction": direction,
+                    "confidence": confidence,
+                    "gate_passed": False,
+                    "reason": validation.rejected_by,
+                }
                 continue
-
-            self._gate_stats["passed"] += 1
 
         self._evaluate_auto_disable()
 
         diversity_snapshot = self.diversity_tracker.record(agent_signal_details)
 
         result = self._hcm.aggregate(validated, {})
+        with self._stats_lock:
+            self._gate_stats["total"] += round_total
+            self._gate_stats["passed"] += passed_count
+            self._gate_stats["rejected"] += round_rejected
+            gate_stats_snapshot = dict(self._gate_stats)
         council = CouncilSignal(
             symbol=symbol,
             direction=result.direction,
@@ -336,6 +410,10 @@ class CouncilOrchestrator:
                 "herding": diversity_snapshot.herding,
                 "direction_counts": diversity_snapshot.direction_counts,
             },
+            agent_signals=agent_signal_details,
+            gate_stats=gate_stats_snapshot,
+            meta_prob=meta_prob,
+            regime=regime,
         )
         return council
 

@@ -203,6 +203,12 @@ class DataCollector:
         self._yahoo_consecutive_failures = 0
         self._yahoo_circuit_open_until = 0.0
         self._ws_streamer = ws_streamer
+        # DATA-1/DATA-2: WebSocket lifecycle + REST fallback state. Feed health
+        # defaults to DEGRADED in FeedHealthManager until a WS/LIVE or REST
+        # outcome explicitly updates it (fail-safe).
+        self.ws_rest_fallback_active = False
+        self._ws_user_callback: Callable | None = None
+        self._last_ws_candle: dict[str, float] = {}
         """
         Initialize the DataCollector with configuration and predefined symbol sets.
 
@@ -1954,14 +1960,17 @@ class DataCollector:
                     else:
                         limit = 500
 
+                    started_at = time.monotonic()
                     data = await self.fetch_binance_klines(symbol, binance_interval, limit=limit)
                     if data is not None and len(data) > 0:
+                        self._report_rest_outcome(True, time.monotonic() - started_at, symbol, binance_interval)
                         filename = f"{symbol}_{binance_interval}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
                         filepath = self.save_data(data, filename, 'crypto')
                         if filepath:
                             saved_files.append(str(filepath))
                             self._prune_old_snapshots(symbol, binance_interval)
                     else:
+                        self._report_rest_outcome(False, time.monotonic() - started_at, symbol, binance_interval)
                         logger.warning(f"Binance fetch failed for {symbol}. Falling back to Yahoo Finance.")
                         yahoo_symbol = f"{symbol.replace('USDT', '')}-USD"
                         period_map = {30: '1mo', 90: '3mo', 180: '6mo', 365: '1y', 730: '2y'}
@@ -2039,13 +2048,22 @@ class DataCollector:
             is_crypto = 'USDT' in symbol.upper() or symbol.upper() in [s.upper() for s in self.crypto_symbols]
 
             if is_crypto:
+                # DATA-1: prefer a fresh candle from the live WebSocket stream;
+                # fall back to REST polling only when the stream is unavailable
+                # or stale.
+                live_frame = self.get_live_ws_data(symbol, "1h")
+                if live_frame is not None and not live_frame.empty:
+                    return live_frame
                 # Get latest ticker data
+                started_at = time.monotonic()
                 ticker = await self.fetch_binance_ticker(symbol)
                 if ticker:
                     # Also get recent klines
                     data = await self.fetch_binance_klines(symbol, '1h', limit=1)
+                    self._report_rest_outcome(data is not None and len(data) > 0, time.monotonic() - started_at, symbol, '1h')
                     return data
                 else:
+                    self._report_rest_outcome(False, time.monotonic() - started_at, symbol, '1h')
                     logger.warning(f"Binance ticker failed for {symbol}. Falling back to Yahoo quote.")
                     yahoo_symbol = f"{symbol.replace('USDT', '')}-USD"
                     quotes = await self.fetch_yahoo_quote([yahoo_symbol])
@@ -2191,26 +2209,152 @@ class DataCollector:
         """Convert JSON string to price dictionaries"""
         return json.loads(json_str)
 
-    async def start_ws_streamer(self, symbols: list[str] | None = None, timeframes: list[str] | None = None, on_candle: Callable | None = None) -> None:
-        """Start WebSocket streaming via ws_streamer if configured."""
-        if self._ws_streamer is not None:
-            logger.info("WebSocket streamer already provided, starting...")
+    # ─── DATA-1/DATA-2: WebSocket lifecycle, REST fallback, feed health ───
+
+    @staticmethod
+    def _report_feed_health(name: str, status: str, last_message: str | None = None, latency_ms: int = 0) -> None:
+        try:
+            from feed_health import get_feed_health
+            get_feed_health().update_feed(name, status, last_message=last_message, latency_ms=latency_ms)
+        except Exception:
+            logger.debug("Feed health update failed for %s", name, exc_info=True)
+
+    def _handle_ws_status(self, status: str, detail: str = "") -> None:
+        if status == "LIVE":
+            self.ws_rest_fallback_active = False
+            self._report_feed_health("binance_ws", "LIVE", last_message=f"ws:{detail}" if detail else None)
+        else:
+            self.ws_rest_fallback_active = True
+            self._report_feed_health("binance_ws", "DEGRADED", last_message=f"ws:{status}:{detail}" if detail else f"ws:{status}")
+
+    def _handle_ws_candle(self, candle: dict) -> None:
+        symbol = str(candle.get("symbol", ""))
+        timeframe = str(candle.get("timeframe", ""))
+        self._last_ws_candle[f"{symbol}_{timeframe}"] = time.monotonic()
+        self.ws_rest_fallback_active = False
+        self._report_feed_health("binance_ws", "LIVE", last_message=f"candle:{symbol}_{timeframe}")
+        # Persist a per-stream live rolling CSV for diagnostics/consumers.
+        try:
+            out = self.data_dir / f"ws_live_{symbol}_{timeframe}.csv"
+            row = {
+                "timestamp": candle["timestamp"].isoformat() if hasattr(candle["timestamp"], "isoformat") else candle["timestamp"],
+                "open": candle.get("open"), "high": candle.get("high"),
+                "low": candle.get("low"), "close": candle.get("close"),
+                "volume": candle.get("volume"),
+            }
+            if out.exists():
+                df = pd.read_csv(out)
+                df = pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+                df = df.drop_duplicates(subset=["timestamp"], keep="last").tail(500)
+            else:
+                df = pd.DataFrame([row])
+            df.to_csv(out, index=False)
+        except Exception:
+            logger.debug("Could not persist live WS candle for %s_%s", symbol, timeframe, exc_info=True)
+        if self._ws_user_callback:
+            try:
+                self._ws_user_callback(candle)
+            except Exception:
+                logger.exception("User on_candle callback failed")
+
+    def _report_rest_outcome(self, ok: bool, elapsed: float, symbol: str = "", timeframe: str = "") -> None:
+        """Update feed health for a REST attempt.
+
+        A successful REST poll while the WebSocket is inactive is reported as
+        DEGRADED (WS unavailable, REST fallback working), never LIVE.
+        """
+        latency_ms = int(max(0.0, elapsed) * 1000)
+        ws_live = False
+        try:
+            ws_live = bool(self._ws_streamer is not None and getattr(self._ws_streamer, "is_connected", False))
+        except Exception:
+            ws_live = False
+        if ws_live:
+            self.ws_rest_fallback_active = False
             return
+        if ok:
+            self.ws_rest_fallback_active = True
+            self._report_feed_health(
+                "binance_ws", "DEGRADED",
+                last_message=f"rest_fallback:{symbol}_{timeframe}",
+                latency_ms=latency_ms,
+            )
+        else:
+            self.ws_rest_fallback_active = True
+            self._report_feed_health(
+                "binance_ws", "STALE",
+                last_message=f"rest_failed:{symbol}_{timeframe}",
+                latency_ms=latency_ms,
+            )
+
+    def get_live_ws_data(self, symbol: str, timeframe: str = "1h") -> pd.DataFrame | None:
+        """Return a one-row OHLCV frame from a fresh WS candle, if present."""
+        streamer = self._ws_streamer
+        if streamer is None:
+            return None
+        try:
+            candle = streamer.get_candle(symbol, timeframe)
+        except Exception:
+            candle = None
+        if not candle:
+            return None
+        try:
+            return pd.DataFrame([{
+                "timestamp": candle["timestamp"],
+                "open": candle["open"],
+                "high": candle["high"],
+                "low": candle["low"],
+                "close": candle["close"],
+                "volume": candle["volume"],
+            }])
+        except Exception:
+            return None
+
+    def has_fresh_ws_data(self, symbol: str, timeframe: str) -> bool:
+        return self.get_live_ws_data(symbol, timeframe) is not None
+
+    async def start_ws_streamer(self, symbols: list[str] | None = None, timeframes: list[str] | None = None, on_candle: Callable | None = None) -> bool:
+        """Start WebSocket streaming; REST polling remains the fallback.
+
+        Returns True when a streamer was started/exists, False when WS startup
+        failed and callers should continue with REST polling.
+        """
+        self._ws_user_callback = on_candle
+        if self._ws_streamer is not None:
+            logger.info("WebSocket streamer already provided, ensuring it is running")
+            try:
+                already_running = bool(getattr(self._ws_streamer, "_running", False))
+                if not already_running:
+                    await self._ws_streamer.start()
+                return True
+            except Exception as e:
+                self.ws_rest_fallback_active = True
+                self._report_feed_health("binance_ws", "DEGRADED", last_message=f"ws_start_failed:{type(e).__name__}")
+                logger.error("Failed to start provided WebSocket streamer: %s", str(e))
+                return False
         try:
             from ws_streamer import BinanceWSStreamer
             self._ws_streamer = BinanceWSStreamer(
                 symbols=symbols or self.crypto_symbols,
                 timeframes=timeframes or ["5m", "15m", "1h", "4h", "1d"],
                 csv_dir=str(self.data_dir),
-                on_candle=on_candle,
+                on_candle=self._handle_ws_candle,
+                on_status=self._handle_ws_status,
             )
             await self._ws_streamer.start()
             logger.info("WebSocket streaming started for %d pairs x %d timeframes",
                         len(symbols or self.crypto_symbols), len(timeframes or ["5m", "15m", "1h", "4h", "1d"]))
+            return True
         except ImportError:
-            logger.warning("ws_streamer module not available — falling back to REST polling")
+            self.ws_rest_fallback_active = True
+            self._report_feed_health("binance_ws", "DEGRADED", last_message="ws_module_unavailable")
+            logger.warning("ws_streamer module not available - falling back to REST polling")
+            return False
         except Exception as e:
-            logger.error("Failed to start WebSocket streamer: %s", str(e))
+            self.ws_rest_fallback_active = True
+            self._report_feed_health("binance_ws", "DEGRADED", last_message=f"ws_start_failed:{type(e).__name__}")
+            logger.error("Failed to start WebSocket streamer: %s - falling back to REST polling", str(e))
+            return False
 
     async def cleanup(self) -> None:
         """Cleanup resources"""
@@ -2219,6 +2363,7 @@ class DataCollector:
                 await self._ws_streamer.stop()
             except Exception:
                 pass
+            self._report_feed_health("binance_ws", "DEGRADED", last_message="streamer_stopped")
         await self.close_session()
         logger.info("DataCollector cleanup completed")
 
