@@ -25,6 +25,25 @@ def _parse_requirements(path: Path) -> list[Requirement]:
     return requirements
 
 
+def _selected_requirements(
+    requirements: list[Requirement], python_version: str
+) -> list[Requirement]:
+    """Evaluate environment markers for a concrete Python version."""
+    from packaging.markers import default_environment
+
+    major_minor = ".".join(python_version.split(".")[:2])
+    environment = default_environment()
+    environment.update(
+        python_version=major_minor,
+        python_full_version=python_version,
+    )
+    return [
+        req
+        for req in requirements
+        if req.marker is None or req.marker.evaluate(environment)
+    ]
+
+
 def _by_name(requirements: list[Requirement]) -> dict[str, Requirement]:
     return {req.name.lower(): req for req in requirements}
 
@@ -39,10 +58,45 @@ def test_dev_requirements_parse():
     assert parsed, "requirements-dev.txt should contain packages"
 
 
-def test_no_duplicate_runtime_packages():
-    names = [req.name.lower() for req in _parse_requirements(ROOT / "requirements.txt")]
+@pytest.mark.parametrize("python_version", ["3.10.7", "3.11.9", "3.12.9"])
+def test_markers_select_one_spec_per_package(python_version: str):
+    selected = _selected_requirements(
+        _parse_requirements(ROOT / "requirements.txt"), python_version
+    )
+    names = [req.name.lower() for req in selected]
     duplicates = sorted({name for name in names if names.count(name) > 1})
-    assert not duplicates, f"duplicate runtime requirements: {duplicates}"
+    assert not duplicates, (
+        f"overlapping markers select duplicate requirements on Python "
+        f"{python_version}: {duplicates}"
+    )
+
+
+def test_pandas_3_is_not_selected_on_python_310():
+    from packaging.version import Version
+
+    reql = _by_name(
+        _selected_requirements(
+            _parse_requirements(ROOT / "requirements.txt"), "3.10.7"
+        )
+    )
+    pandas_req = reql["pandas"]
+    assert Version("2.3.0") in pandas_req.specifier
+    assert Version("3.0.0") not in pandas_req.specifier
+    assert Version("3.1.2") not in pandas_req.specifier
+    numpy_req = reql["numpy"]
+    assert Version("2.4.6") not in numpy_req.specifier
+
+
+def test_reviewed_pandas_3_available_on_python_311():
+    from packaging.version import Version
+
+    reql = _by_name(
+        _selected_requirements(
+            _parse_requirements(ROOT / "requirements.txt"), "3.11.9"
+        )
+    )
+    assert Version("3.1.2") in reql["pandas"].specifier
+    assert Version("2.4.6") in reql["numpy"].specifier
 
 
 SECURITY_FLOORS = {

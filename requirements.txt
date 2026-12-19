@@ -15,8 +15,14 @@
 # Python 3.10+.
 
 # Core data processing
-pandas>=2.3.0,<3.0.0
-numpy>=1.26.0,<2.4.0
+# Python 3.10 and 3.11 are both supported. Some Dependabot PR #20 bumps
+# (pandas 3.1.2, NumPy 2.4.6, ...) require Python >=3.11; keep the 3.10
+# compatible generation pinned there and allow the reviewed newer generation
+# on 3.11+. PyPI metadata is the source of truth for these markers.
+pandas>=2.3.0,<3.0.0; python_version < "3.11"
+pandas>=3.1.2,<4.0.0; python_version >= "3.11"
+numpy>=1.26.0,<2.4.0; python_version < "3.11"
+numpy>=2.4.6,<2.5.0; python_version >= "3.11"
 yfinance>=0.2.0
 aiohttp>=3.8.0,<4.0.0
 requests>=2.33.0,<3.0.0
