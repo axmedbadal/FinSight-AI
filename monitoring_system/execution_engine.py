@@ -603,7 +603,11 @@ class PaperTradingEngine:
                         # Deduct exit commission from realized PnL
                         exit_commission = closed_price * quantity * commission_pct
                         realized_pnl -= exit_commission
-                        pnl_percent = (closed_price - entry_price) / entry_price if pos_type == 'BUY' else (entry_price - closed_price) / entry_price
+                        entry_notional = entry_price * quantity
+                        # Net-realized return on entry notional, matching the
+                        # opposite-signal close path. The opening leg's entry
+                        # commission is recorded separately in paper_trades.
+                        pnl_percent = (realized_pnl / entry_notional) if entry_notional else 0.0
                         
                         cursor.execute("""
                             UPDATE paper_positions 
@@ -611,11 +615,14 @@ class PaperTradingEngine:
                             WHERE id = ?
                         """, (closed_price, realized_pnl, pos_id))
                         
-                        # Record the closing trade (negative PnL = commission cost)
+                        # Record the closing trade with the net realized PnL
+                        # (price move minus exit commission); the opening row
+                        # already carries -entry_commission, so
+                        # SUM(realized_pnl) is the true net result.
                         cursor.execute("""
                             INSERT INTO paper_trades (symbol, trade_type, price, quantity, realized_pnl, timestamp, position_id, slippage_applied)
                             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        """, (symbol, 'SELL' if pos_type == 'BUY' else 'BUY', closed_price, quantity, -exit_commission, datetime.now().isoformat(), pos_id, exit_slippage_pct))
+                        """, (symbol, 'SELL' if pos_type == 'BUY' else 'BUY', closed_price, quantity, realized_pnl, datetime.now().isoformat(), pos_id, exit_slippage_pct))
                         
                         # Insert record into trade_performance
                         cursor.execute("""

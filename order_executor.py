@@ -313,7 +313,11 @@ class OrderExecutor:
                     ):
                         realized_delta = float(equity_after) - float(equity_before)
                         if abs(realized_delta) > 1e-9:
-                            self._risk.record_realized_pnl(realized_delta)
+                            try:
+                                self._risk.record_realized_pnl(realized_delta, symbol=symbol)
+                            except TypeError:
+                                # Backward-compatible risk manager signature.
+                                self._risk.record_realized_pnl(realized_delta)
                     self._risk.sync_open_positions(positions, equity=equity_after)
                     synced = True
                 except Exception:

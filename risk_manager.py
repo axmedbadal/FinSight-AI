@@ -661,7 +661,8 @@ class RiskManager:
     """Main Risk Manager class coordinating all risk management components"""
     
     def __init__(self, risk_limits: RiskLimits = None, initial_capital: float = 1000000.0, 
-                 max_position_size: float | None = None, stop_loss: float | None = None, take_profit: float | None = None):
+                 max_position_size: float | None = None, stop_loss: float | None = None, take_profit: float | None = None,
+                 circuit_breaker: Any | None = None):
         # Create risk limits with provided parameters
         if risk_limits is None:
             risk_limits = RiskLimits()
@@ -675,6 +676,9 @@ class RiskManager:
         self.stop_loss_manager = StopLossManager()
         self.market_risk_calculator = MarketRiskCalculator()
         self.portfolio_monitor = PortfolioRiskMonitor(self.risk_limits)
+        # Optional circuit breaker gate. When supplied it is evaluated before
+        # opening a new position and fails closed on errors/halted state.
+        self.circuit_breaker = circuit_breaker
         
         self.positions: list[Position] = []
         self.portfolio_value = initial_capital
@@ -896,7 +900,7 @@ class RiskManager:
         self._peak_portfolio_value = max(self._peak_portfolio_value, value)
         self.portfolio_monitor.peak_portfolio_value = self._peak_portfolio_value
 
-    def record_realized_pnl(self, pnl: float) -> None:
+    def record_realized_pnl(self, pnl: float, symbol: str = "") -> None:
         """Record a closed-trade PnL for daily loss, weekly loss and drawdown gates."""
         try:
             value = float(pnl)
@@ -907,7 +911,15 @@ class RiskManager:
         self._roll_pnl_windows()
         self._daily_realized_pnl += value
         self._weekly_realized_pnl += value
-        self.update_portfolio_value(max(0.0, float(self.portfolio_value) + value))
+        previous_equity = float(self.portfolio_value)
+        self.update_portfolio_value(max(0.0, previous_equity + value))
+        if self.circuit_breaker is not None and previous_equity > 0:
+            try:
+                self.circuit_breaker.record_trade(
+                    str(symbol or "UNKNOWN"), value / previous_equity
+                )
+            except Exception:
+                logger.exception("Circuit breaker failed to record realized PnL")
 
     def open_trade(
         self,
@@ -950,9 +962,16 @@ class RiskManager:
             quantity=units,
             entry_price=price,
             current_price=price,
-            sector=str(kwargs.get("sector", "unknown")),
-            geographic_region=str(kwargs.get("geographic_region", "unknown")),
-            asset_class=str(kwargs.get("asset_class", "unknown")),
+            sector=str(kwargs.get("sector") or ("crypto" if sym.upper().endswith("USDT") else "unknown")),
+            geographic_region=str(
+                kwargs.get("geographic_region")
+                or kwargs.get("region")
+                or ("global" if sym.upper().endswith("USDT") else "unknown")
+            ),
+            asset_class=str(
+                kwargs.get("asset_class")
+                or ("crypto" if sym.upper().endswith("USDT") else "unknown")
+            ),
             volatility=float(kwargs.get("volatility", 0.2) or 0.2),
             beta=float(kwargs.get("beta", 1.0) or 1.0),
             entry_time=datetime.now(),
@@ -1122,6 +1141,25 @@ class RiskManager:
                     return True, ""
                 return False, f"Duplicate open position for {sym}"
 
+            # Optional circuit breaker gate (fail-closed): a supplied breaker
+            # that is halted or errors blocks new exposure. Opposite-side
+            # closes above are never blocked by this gate.
+            if self.circuit_breaker is not None:
+                try:
+                    if not bool(self.circuit_breaker.can_trade()):
+                        reasons: list[str] = []
+                        try:
+                            reasons = list(self.circuit_breaker.get_halt_reasons())
+                        except Exception:
+                            reasons = []
+                        return False, (
+                            "Circuit breaker halted"
+                            + (f": {', '.join(reasons)}" if reasons else "")
+                        )
+                except Exception as exc:
+                    logger.exception("Circuit breaker evaluation failed; rejecting trade")
+                    return False, f"Circuit breaker evaluation failed: {exc}"
+
             gross_exposure = sum(
                 abs(float(p.quantity) * float(p.current_price))
                 for p in self.positions
@@ -1187,6 +1225,96 @@ class RiskManager:
                 if notional > available:
                     return False, (
                         f"Insufficient available capital: need {notional:.2f}, have {available:.2f}"
+                    )
+
+                # RISK-1: portfolio concentration limits. These were configured
+                # and reported by analytics but previously not enforced by the
+                # pre-trade gate. Default classification is crypto for USDT
+                # pairs; callers may pass explicit sector/geographic_region/
+                # asset_class/correlations for other instruments.
+                is_crypto = sym.upper().endswith("USDT")
+                sector = str(kwargs.get("sector") or ("crypto" if is_crypto else "unknown"))
+                region = str(
+                    kwargs.get("geographic_region")
+                    or kwargs.get("region")
+                    or ("global" if is_crypto else "unknown")
+                )
+                asset_class = str(kwargs.get("asset_class") or ("crypto" if is_crypto else "unknown"))
+
+                def _exposure_for(attr: str, target: str) -> float:
+                    total = 0.0
+                    for p in self.positions:
+                        if str(getattr(p, attr, "unknown")) != target:
+                            continue
+                        try:
+                            q = float(p.quantity)
+                            px = float(p.current_price)
+                        except (TypeError, ValueError):
+                            raise ValueError(f"invalid position state for {p.symbol}")
+                        if not np.isfinite(q) or not np.isfinite(px):
+                            raise ValueError(f"non-finite position state for {p.symbol}")
+                        total += abs(q * px)
+                    return total
+
+                concentration_checks = (
+                    ("sector", sector, "max_sector_exposure", "Sector exposure limit exceeded"),
+                    ("geographic_region", region, "max_geographic_exposure", "Geographic exposure limit exceeded"),
+                    ("asset_class", asset_class, "max_asset_class_exposure", "Asset class exposure limit exceeded"),
+                )
+                for attr, target, limit_name, label in concentration_checks:
+                    max_frac = float(getattr(self.risk_limits, limit_name))
+                    if not np.isfinite(max_frac) or max_frac <= 0:
+                        return False, f"Invalid {attr} exposure limit"
+                    combined = _exposure_for(attr, target) + notional
+                    if combined > max_frac * equity:
+                        return False, (
+                            f"{label} for {target}: {combined / equity:.2%} > {max_frac:.2%}"
+                        )
+
+                # Correlation exposure: sum notional of existing positions whose
+                # correlation to the proposed symbol is at or above threshold.
+                # Explicit ``correlations`` wins; otherwise crypto pairs are
+                # conservatively assumed highly correlated (0.8) and same-sector
+                # non-crypto names 0.5.
+                correlations = kwargs.get("correlations") or {}
+                if not isinstance(correlations, dict):
+                    return False, "Invalid correlations mapping"
+                threshold = float(kwargs.get("correlation_threshold", 0.7))
+                if not np.isfinite(threshold) or threshold < 0 or threshold > 1:
+                    return False, "Invalid correlation threshold"
+                max_corr = float(self.risk_limits.max_correlation_exposure)
+                if not np.isfinite(max_corr) or max_corr <= 0:
+                    return False, "Invalid correlation exposure limit"
+                correlated_exposure = 0.0
+                for p in self.positions:
+                    raw_corr = correlations.get(p.symbol)
+                    if raw_corr is None:
+                        same_crypto = is_crypto and str(getattr(p, "asset_class", "")) == "crypto"
+                        same_sector = (
+                            sector not in ("unknown", "")
+                            and str(getattr(p, "sector", "")) == sector
+                        )
+                        corr = 0.8 if same_crypto else (0.5 if same_sector else 0.0)
+                    else:
+                        try:
+                            corr = abs(float(raw_corr))
+                        except (TypeError, ValueError):
+                            return False, f"Invalid correlation for {p.symbol}"
+                        if not np.isfinite(corr):
+                            return False, f"Invalid correlation for {p.symbol}"
+                    if corr >= threshold:
+                        try:
+                            q = float(p.quantity)
+                            px = float(p.current_price)
+                        except (TypeError, ValueError):
+                            return False, f"Invalid position state for {p.symbol}"
+                        if not np.isfinite(q) or not np.isfinite(px):
+                            return False, f"Non-finite position state for {p.symbol}"
+                        correlated_exposure += abs(q * px)
+                if correlated_exposure + notional > max_corr * equity:
+                    return False, (
+                        f"Correlation exposure limit exceeded: "
+                        f"{(correlated_exposure + notional) / equity:.2%} > {max_corr:.2%}"
                     )
 
             return True, ""

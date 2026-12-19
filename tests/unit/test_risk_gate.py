@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import pytest
 
+from circuit_breakers import CircuitBreaker
+from config_schema import CircuitBreakerConfig
 from risk_manager import RiskLimits, RiskManager
 
 
@@ -241,3 +243,293 @@ class TestCanOpenPosition:
 class TestRiskLimitDefaults:
     def test_total_exposure_default_is_conservative(self) -> None:
         assert RiskLimits().max_total_exposure == pytest.approx(0.80)
+
+
+def _relax_concentration(manager: RiskManager) -> None:
+    """Raise every limit so a single concentration rule can be isolated."""
+    manager.risk_limits.max_position_size = 1.0
+    manager.risk_limits.max_total_exposure = 1.0
+    manager.risk_limits.max_sector_exposure = 1.0
+    manager.risk_limits.max_geographic_exposure = 1.0
+    manager.risk_limits.max_asset_class_exposure = 1.0
+    manager.risk_limits.max_correlation_exposure = 1.0
+
+
+@pytest.mark.unit
+class TestPortfolioConcentrationLimits:
+    """RISK-1: sector/geographic/asset-class/correlation limits are enforced."""
+
+    def test_sector_limit_is_enforced(self, manager: RiskManager) -> None:
+        _relax_concentration(manager)
+        manager.risk_limits.max_sector_exposure = 0.10
+        assert manager.open_trade("ETHUSDT", 100.0, 0.06, "BUY") is True
+
+        allowed, reason = manager.can_open_position(
+            "BTCUSDT", 0.06, price=100.0, quantity_unit="fraction"
+        )
+
+        assert allowed is False
+        assert "Sector exposure limit exceeded" in reason
+        assert "crypto" in reason
+
+    def test_sector_limit_allows_a_different_sector(self, manager: RiskManager) -> None:
+        _relax_concentration(manager)
+        manager.risk_limits.max_sector_exposure = 0.10
+        assert (
+            manager.open_trade("ETHUSDT", 100.0, 0.06, "BUY", sector="defi") is True
+        )
+
+        allowed, reason = manager.can_open_position(
+            "BTCUSDT", 0.06, price=100.0, sector="layer1"
+        )
+
+        assert allowed is True, reason
+
+    def test_geographic_limit_is_enforced(self, manager: RiskManager) -> None:
+        _relax_concentration(manager)
+        manager.risk_limits.max_geographic_exposure = 0.10
+        assert manager.open_trade("ETHUSDT", 100.0, 0.06, "BUY") is True
+
+        allowed, reason = manager.can_open_position(
+            "BTCUSDT", 0.06, price=100.0
+        )
+
+        assert allowed is False
+        assert "Geographic exposure limit exceeded" in reason
+        assert "global" in reason
+
+    def test_asset_class_limit_is_enforced(self, manager: RiskManager) -> None:
+        _relax_concentration(manager)
+        manager.risk_limits.max_asset_class_exposure = 0.10
+        assert manager.open_trade("ETHUSDT", 100.0, 0.06, "BUY") is True
+
+        allowed, reason = manager.can_open_position(
+            "BTCUSDT", 0.06, price=100.0
+        )
+
+        assert allowed is False
+        assert "Asset class exposure limit exceeded" in reason
+        assert "crypto" in reason
+
+    def test_crypto_correlation_limit_is_enforced(self, manager: RiskManager) -> None:
+        _relax_concentration(manager)
+        manager.risk_limits.max_correlation_exposure = 0.10
+        assert manager.open_trade("ETHUSDT", 100.0, 0.06, "BUY") is True
+
+        allowed, reason = manager.can_open_position(
+            "BTCUSDT", 0.06, price=100.0
+        )
+
+        assert allowed is False
+        assert "Correlation exposure limit exceeded" in reason
+
+    def test_crypto_correlation_within_limit_is_allowed(
+        self, manager: RiskManager
+    ) -> None:
+        _relax_concentration(manager)
+        manager.risk_limits.max_correlation_exposure = 0.30
+        assert manager.open_trade("ETHUSDT", 100.0, 0.08, "BUY") is True
+
+        allowed, reason = manager.can_open_position(
+            "BTCUSDT", 0.06, price=100.0
+        )
+
+        assert allowed is True, reason
+
+    def test_explicit_low_correlation_allows(self, manager: RiskManager) -> None:
+        _relax_concentration(manager)
+        manager.risk_limits.max_correlation_exposure = 0.10
+        assert manager.open_trade("ETHUSDT", 100.0, 0.06, "BUY") is True
+
+        allowed, reason = manager.can_open_position(
+            "BTCUSDT",
+            0.06,
+            price=100.0,
+            correlations={"ETHUSDT": 0.1},
+        )
+
+        assert allowed is True, reason
+
+    def test_explicit_high_correlation_rejects(self, manager: RiskManager) -> None:
+        _relax_concentration(manager)
+        manager.risk_limits.max_correlation_exposure = 0.10
+        assert manager.open_trade("ETHUSDT", 100.0, 0.06, "BUY") is True
+
+        allowed, reason = manager.can_open_position(
+            "BTCUSDT",
+            0.06,
+            price=100.0,
+            correlations={"ETHUSDT": 0.95},
+        )
+
+        assert allowed is False
+        assert "Correlation exposure limit exceeded" in reason
+
+    def test_invalid_correlations_mapping_fails_closed(
+        self, manager: RiskManager
+    ) -> None:
+        _relax_concentration(manager)
+
+        allowed, reason = manager.can_open_position(
+            "BTCUSDT", 0.06, price=100.0, correlations="not-a-mapping"
+        )
+
+        assert allowed is False
+        assert "Invalid correlations mapping" in reason
+
+    @pytest.mark.parametrize("threshold", [-0.1, 1.5, float("nan")])
+    def test_invalid_correlation_threshold_fails_closed(
+        self, manager: RiskManager, threshold: float
+    ) -> None:
+        _relax_concentration(manager)
+
+        allowed, reason = manager.can_open_position(
+            "BTCUSDT", 0.06, price=100.0, correlation_threshold=threshold
+        )
+
+        assert allowed is False
+        assert "Invalid correlation threshold" in reason
+
+    def test_invalid_concentration_limit_fails_closed(
+        self, manager: RiskManager
+    ) -> None:
+        _relax_concentration(manager)
+        manager.risk_limits.max_sector_exposure = 0.0
+
+        allowed, reason = manager.can_open_position(
+            "BTCUSDT", 0.06, price=100.0
+        )
+
+        assert allowed is False
+        assert "Invalid sector exposure limit" in reason
+
+    def test_open_trade_defaults_crypto_classification(
+        self, manager: RiskManager
+    ) -> None:
+        assert manager.open_trade("BTCUSDT", 100.0, 0.01, "BUY") is True
+
+        position = manager.positions[0]
+        assert position.sector == "crypto"
+        assert position.geographic_region == "global"
+        assert position.asset_class == "crypto"
+
+    def test_open_trade_preserves_explicit_classification(
+        self, manager: RiskManager
+    ) -> None:
+        assert (
+            manager.open_trade(
+                "AAPL",
+                150.0,
+                0.01,
+                "BUY",
+                sector="technology",
+                geographic_region="us",
+                asset_class="equity",
+            )
+            is True
+        )
+
+        position = manager.positions[0]
+        assert position.sector == "technology"
+        assert position.geographic_region == "us"
+        assert position.asset_class == "equity"
+
+
+class _StubBreaker:
+    def __init__(
+        self,
+        can_trade: bool = True,
+        reasons: list[str] | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self._can_trade = can_trade
+        self._reasons = list(reasons or [])
+        self._error = error
+        self.recorded: list[tuple[str, float]] = []
+
+    def can_trade(self) -> bool:
+        if self._error is not None:
+            raise self._error
+        return self._can_trade
+
+    def get_halt_reasons(self) -> list[str]:
+        return list(self._reasons)
+
+    def record_trade(self, symbol: str, pnl_pct: float) -> None:
+        self.recorded.append((symbol, pnl_pct))
+
+
+@pytest.mark.unit
+class TestCircuitBreakerIntegration:
+    """RISK-2: a supplied breaker is fail-closed for new exposure only."""
+
+    def test_halted_breaker_rejects_new_position(self) -> None:
+        breaker = _StubBreaker(can_trade=False, reasons=["daily_loss"])
+        manager = RiskManager(initial_capital=100_000.0, circuit_breaker=breaker)
+
+        allowed, reason = manager.can_open_position("BTCUSDT", 0.01, price=100.0)
+
+        assert allowed is False
+        assert "Circuit breaker halted" in reason
+        assert "daily_loss" in reason
+
+    def test_breaker_error_fails_closed(self) -> None:
+        breaker = _StubBreaker(error=RuntimeError("breaker unavailable"))
+        manager = RiskManager(initial_capital=100_000.0, circuit_breaker=breaker)
+
+        allowed, reason = manager.can_open_position("BTCUSDT", 0.01, price=100.0)
+
+        assert allowed is False
+        assert "Circuit breaker evaluation failed" in reason
+
+    def test_active_breaker_allows_new_position(self) -> None:
+        breaker = _StubBreaker()
+        manager = RiskManager(initial_capital=100_000.0, circuit_breaker=breaker)
+
+        allowed, reason = manager.can_open_position("BTCUSDT", 0.01, price=100.0)
+
+        assert allowed is True, reason
+
+    def test_opposite_side_close_bypasses_halted_breaker(self) -> None:
+        breaker = _StubBreaker(can_trade=False)
+        manager = RiskManager(initial_capital=100_000.0, circuit_breaker=breaker)
+        assert manager.open_trade("BTCUSDT", 100.0, 0.01, "SELL") is True
+
+        allowed, reason = manager.can_open_position(
+            "BTCUSDT", 0.01, price=100.0, side="BUY"
+        )
+
+        assert allowed is True, reason
+
+    def test_record_realized_pnl_forwards_percentage_to_breaker(self) -> None:
+        breaker = _StubBreaker()
+        manager = RiskManager(initial_capital=100_000.0, circuit_breaker=breaker)
+
+        manager.record_realized_pnl(-1_000.0, symbol="BTCUSDT")
+
+        assert breaker.recorded == [("BTCUSDT", pytest.approx(-0.01))]
+        assert manager.portfolio_value == pytest.approx(99_000.0)
+
+    def test_record_realized_pnl_ignores_non_finite(self) -> None:
+        breaker = _StubBreaker()
+        manager = RiskManager(initial_capital=100_000.0, circuit_breaker=breaker)
+
+        manager.record_realized_pnl(float("nan"), symbol="BTCUSDT")
+
+        assert breaker.recorded == []
+        assert manager.portfolio_value == pytest.approx(100_000.0)
+
+    def test_real_breaker_halts_after_daily_loss(self) -> None:
+        breaker = CircuitBreaker(CircuitBreakerConfig(daily_loss_halt_pct=0.01))
+        manager = RiskManager(initial_capital=100_000.0, circuit_breaker=breaker)
+        manager.risk_limits.max_daily_loss = 1.0
+        manager.risk_limits.max_weekly_loss = 1.0
+        manager.risk_limits.max_drawdown = 1.0
+
+        manager.record_realized_pnl(-2_000.0, symbol="BTCUSDT")
+
+        allowed, reason = manager.can_open_position("BTCUSDT", 0.01, price=100.0)
+
+        assert allowed is False
+        assert "Circuit breaker halted" in reason
+        assert "daily_loss" in reason

@@ -69,6 +69,28 @@ exchange data.
 | GET | `/api/trading/journal` | Trade journal |
 | GET | `/api/trading/explain?symbol=` | Explain a position/trade |
 
+### Realized PnL and `pnl_percent`
+
+`paper_trades.realized_pnl` is the net cash result of each leg. The opening
+leg records `-entry_commission`; the closing leg records the price gain/loss
+minus the exit commission. Summing both legs therefore gives the net result
+after **both** commissions.
+
+`trade_performance.pnl_percent` is the **net-realized return on entry
+notional**, not a gross price move:
+
+```text
+pnl_percent = realized_pnl / entry_notional
+entry_notional = entry_price * quantity
+realized_pnl = gross_price_pnl - exit_commission
+```
+
+The entry commission is stored on the opening leg, so `pnl_percent` plus the
+opening-leg commission reproduces the full round-trip result. This applies to
+both exit paths (opposite signal and stop-loss/take-profit/max-hold). Older
+pre-v1.1.0 rows may have been written with a gross formula and should not be
+mixed with current results without noting the difference.
+
 ### Webhook (paper only)
 
 `POST /api/webhook/tradingview`
