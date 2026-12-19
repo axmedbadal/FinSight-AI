@@ -48,6 +48,28 @@ The adaptive model in `slippage_model.py` overrides the legacy fixed slippage
 when enabled, so results reflect pair/regime-dependent costs more realistically
 than a flat assumption.
 
+## Execution assumptions and comparability (v1.2.0)
+
+The default execution model is **next-bar-open** (`execution_delay_bars=1`):
+a signal computed from a completed bar is filled at the next bar's open. The
+older same-bar-close fill is available only as an explicit legacy opt-in:
+
+```python
+BacktestConfig(execution_delay_bars=1)  # default: next-bar-open
+BacktestConfig(execution_delay_bars=0)  # legacy same-bar-close (look-ahead)
+```
+
+**Do not compare results across the two assumptions without stating which one
+was used.** Legacy results fill at the signal bar's close and are optimistic
+relative to next-bar-open results. Serialized backtest output and
+`PerformanceMetrics.execution_assumption` record `next_bar_open` or
+`same_bar_close_legacy`, and `Backtester.compare_execution_assumptions(data,
+strategy)` runs both and returns their metrics plus finite deltas.
+
+`Backtester.buy_and_hold_baseline(data)` returns a simple close-to-close passive
+reference (no fees, slippage, dividends or taxes). It is context only, not a
+claim that the baseline or strategy is achievable or profitable.
+
 ## Metrics
 
 `calculate_performance_metrics()` returns a `PerformanceMetrics` object. The
@@ -69,6 +91,12 @@ available measures include:
 14. Trade frequency
 15. Fee impact
 16. Slippage impact
+17. VaR 95 / VaR 99 and CVaR 95 / CVaR 99 (left-tail per-bar return estimates)
+18. Execution assumption (`next_bar_open` or `same_bar_close_legacy`)
+
+`metrics_to_dict(metrics)` serializes a `PerformanceMetrics` object for report
+JSON. CVaR is the mean return at or beyond the corresponding VaR quantile; it
+is an empirical tail estimate on the backtest sample, not a worst-case bound.
 
 Not every metric is meaningful for every dataset. A short sample, a strategy
 with very few trades, or missing benchmark data can make annualised return,
@@ -92,6 +120,7 @@ when the inputs are thin.
 Before trusting a result, confirm:
 
 - Signals are generated on close and filled on the **next** bar (no look-ahead).
+  If you use `execution_delay_bars=0`, label the result as legacy.
 - Features are computed only from data available at the decision time.
 - Train/validation/test splits are chronological, not random.
 - Parameters were chosen on in-sample data and checked out-of-sample.
@@ -114,6 +143,8 @@ not generate charts do not pay the pyplot startup cost.
 - Simulated fills do not model order-book depth or queue position.
 - The AI strategy's historical inputs may differ from live availability.
 - Past simulated performance does not predict future results.
+- Old same-bar-close results must not be mixed with next-bar-open results
+  without noting the execution assumption.
 
 See [PERFORMANCE_BENCHMARK_REPORT.md](PERFORMANCE_BENCHMARK_REPORT.md) for
 measured backtest runtime on the reference machine.

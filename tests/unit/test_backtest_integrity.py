@@ -170,6 +170,61 @@ class TestEquityAndDrawdownMath:
         assert len(result["equity_curve"]) == len(data)
         assert np.isfinite(result["equity_curve"]).all()
 
+    def test_var_and_cvar_are_tail_measures(self) -> None:
+        backtester = Backtester(BacktestConfig(initial_capital=100.0))
+        backtester.portfolio_value = pd.Series(
+            [100.0, 95.0, 105.0, 90.0, 110.0, 85.0, 100.0, 115.0, 80.0, 120.0]
+        )
+        backtester.trades = pd.DataFrame()
+        backtester._exposed_bars = 0
+        backtester._holding_periods = []
+        backtester._bar_count = len(backtester.portfolio_value)
+
+        metrics = backtester.calculate_performance_metrics()
+        returns = backtester.portfolio_value.pct_change().fillna(0.0)
+        tail_95 = returns[returns <= np.percentile(returns, 5)]
+        tail_99 = returns[returns <= np.percentile(returns, 1)]
+
+        assert metrics.cvar_95 == pytest.approx(float(tail_95.mean()))
+        assert metrics.cvar_99 == pytest.approx(float(tail_99.mean()))
+        assert metrics.cvar_95 <= metrics.var_95
+        assert metrics.cvar_99 <= metrics.cvar_95
+        assert metrics.execution_assumption == "next_bar_open"
+
+    def test_compare_execution_assumptions_reports_both_and_caveat(self) -> None:
+        data = _prices()
+        backtester = Backtester(
+            BacktestConfig(initial_capital=100_000.0, execution_delay_bars=1)
+        )
+        comparison = backtester.compare_execution_assumptions(
+            data, ScriptedStrategy(2, 4)
+        )
+
+        assert set(comparison) >= {
+            "legacy_same_bar_close",
+            "next_bar_open",
+            "delta_next_minus_legacy",
+            "buy_and_hold_baseline",
+            "caveat",
+        }
+        legacy = comparison["legacy_same_bar_close"]
+        nxt = comparison["next_bar_open"]
+        assert legacy["execution_assumption"] == "same_bar_close_legacy"
+        assert nxt["execution_assumption"] == "next_bar_open"
+        assert comparison["execution_delay_bars"] == {
+            "legacy": 0,
+            "next_bar_open": 1,
+        }
+        assert legacy["total_return"] != pytest.approx(nxt["total_return"])
+        assert comparison["delta_next_minus_legacy"]["total_return"] == pytest.approx(
+            nxt["total_return"] - legacy["total_return"]
+        )
+        assert "not directly comparable" in comparison["caveat"]
+        # Buy-and-hold close-to-close baseline: 100.5 -> 107.5.
+        assert comparison["buy_and_hold_baseline"]["total_return"] == pytest.approx(
+            107.5 / 100.5 - 1.0
+        )
+
     def test_walk_forward_requires_chronological_windows(self) -> None:
         index = pd.date_range("2024-01-01", periods=500, freq="D", tz="UTC")
         close = 100.0 + np.cumsum(np.sin(np.arange(len(index)) / 7.0))
