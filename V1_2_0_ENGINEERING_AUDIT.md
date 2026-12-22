@@ -114,8 +114,15 @@ All 52 PR #20 package updates were reviewed against PyPI release metadata
 | yfinance | `>=1.8.0` | unspecified | Metadata-compatible; not bumped in this pass |
 
 Note: `Flask-CORS` and `tqdm` have target/lower bounds supporting Python 3.10;
-the table's support column records the published target metadata. No package
-was installed from PR #20 targets locally except the marker-gated ranges.
+the table's support column records the published target metadata. In the
+original 2026-12-19 audit the shared Python 3.10.7 environment retained its
+pre-existing versions and was not recreated from the edited requirements. The
+2026-12-21 hardening pass verified fresh `uv` environments from the edited
+manifests: Python 3.11.15 resolved the latest allowed generation (including
+`pandas 3.1.2`, `numpy 2.4.6`, `torch 2.16.0+cpu`, `transformers 5.27.1` and
+`soupsieve 4.1.6`), while Python 3.10.20 resolved the Python-3.10-compatible
+generation (`pandas 2.3.3`, `numpy 2.2.6`, `soupsieve 2.10`, etc.). Both clean
+environments are recorded in `PYTHON_311_CI_VERIFICATION.md`.
 
 ### 2.3 PR #19 and CI workflow changes
 
@@ -123,9 +130,9 @@ was installed from PR #20 targets locally except the marker-gated ranges.
   `dffc56b98ff8fa7487a76c4aa0157209708990c8`) had all remote checks successful;
   adopted in the `security` and `sast` upload steps.
 - CI now has jobs: `lint`, `typecheck` (incremental strict mypy), `compile`,
-  `test` (TimescaleDB service, existing matrix), `smoke-api`, `security`
-  (dependency audit on Python 3.10 and 3.11), `sast` (Bandit high/high plus
-  detect-secrets script gate) and `docker`.
+  `test` (TimescaleDB service; Python 3.10 only in this audit snapshot),
+  `smoke-api`, `security` (dependency audit on Python 3.10 and 3.11), `sast`
+  (Bandit high/high plus detect-secrets script gate) and `docker`.
 - `docker` now depends on `typecheck`, builds images, runs `docker compose up
   -d`, polls `http://localhost:5000/healthz` for up to 60 s, dumps logs on
   failure and always tears down with `docker compose down -v`.
@@ -209,3 +216,60 @@ release/tag/merge:
    modify `main` directly.
 
 See `UPDATED_REMAINING_ISSUES.md` for the complete backlog.
+
+---
+
+## 6. Post-audit dependency/CI hardening (2026-12-21)
+
+Follow-up branch: `v1.2.0-deps-ci-hardening` (created from
+`v1.2.0-engineering` at `99db06b`; `origin/main` remains `3858115`).
+
+- **SoupSieve marker corrected.** The 2026-12-19 reports described
+  `soupsieve>=4.1.4,<5.0.0; python_version >= "3.11"` as installing patched
+  floors on Python 3.11+. That was inaccurate: every SoupSieve 4.1.4+ release
+  requires Python `>=3.11.5`. The marker is now
+  `python_full_version >= "3.11.5"` (PEP 508 `python_version` is only `3.11`
+  on 3.11.x, so the brief's literal `python_version >= "3.11.5"` target would
+  be false on every Python 3.11 release).
+- **Residual gap documented.** Python 3.11.0–3.11.4 cannot install patched
+  SoupSieve; BeautifulSoup4 resolves SoupSieve 3.0.1 there, which predates the
+  3.0.2 fixes. Python 3.10 remains on SoupSieve 2.10 with no installable fix.
+- **CI test coverage expanded.** The `test` job now runs a Python
+  `["3.10", "3.11.9"]` matrix with the same TimescaleDB service, dependency
+  install, `pip check`, import smoke and test command. The `security` matrix
+  uses the same `3.11.9` patch release.
+- **PR #20 review completed.** 12 unmarked target floors require Python
+  >=3.11 and break 3.10; 2 are marker-gated (`filelock`, `soupsieve`); 38 are
+  metadata-compatible. PR #20 was not merged. Full 52-row assessment is in
+  `DEPENDENCY_COMPATIBILITY_REPORT.md`.
+- **Regression test added.** `tests/test_requirements_parse.py` now asserts the
+  patched SoupSieve floor is selected only on Python 3.11.5+ and uses
+  `python_full_version`.
+- **Clean-environment verification completed (2026-12-21):**
+  - Python 3.11.15 (`uv` venv, 275 packages): `pip check` -> `No broken
+    requirements found.`; import smoke 20 modules; `py_compile` and
+    `compileall` exit 0; Ruff `All checks passed!`; requirements regression
+    tests `24 passed`; full pytest `867 passed, 1 skipped, 35 warnings in
+    138.38s`; dependency audit exit 0, 273 resolved dependencies, 0
+    advisories.
+  - Python 3.10.20 (`uv` venv, 279 packages): `pip check` -> `No broken
+    requirements found.`; import smoke 20 modules; `py_compile` and
+    `compileall` exit 0; Ruff `All checks passed!`; requirements regression
+    tests `24 passed`; full pytest `867 passed, 1 skipped, 4 warnings in
+    175.96s`; dependency audit exit 0, 277 resolved dependencies, 0
+    actionable, 96 blocked advisories (`filelock 44`, `pillow 43`,
+    `soupsieve 3`, `tornado 4`, `transformers 1`, `lightgbm 1`).
+  - The single skipped test on both interpreters is the optional Playwright
+    browser module (`Playwright is not installed`).
+- **Fresh-install compatibility fix:** `Flask-SocketIO 5.7.3` /
+  `python-socketio 5.20.0` returns a disconnected test client from
+  `socketio.test_client()` on rejected handshakes instead of raising
+  `ConnectionRefusedError`. `tests/unit/test_security_hardening.py` now uses
+  `_assert_socket_connect_rejected()` to accept both behaviors and assert the
+  client is disconnected and `get_received()` raises; server-side
+  authentication rejection is unchanged.
+- **Not run / remaining blockers:** remote CI, Docker build/runtime `/healthz`
+  smoke and local PostgreSQL/TimescaleDB E2E remain not run; release remains
+  blocked until those pass on pushed commits and maintainer review completes.
+- Verification results for the new branch are recorded in
+  `PYTHON_311_CI_VERIFICATION.md`. Remote CI and Docker runtime remain not run.

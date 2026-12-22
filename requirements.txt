@@ -86,9 +86,14 @@ vaderSentiment>=3.3.2,<4.0.0
 statsmodels>=0.14.0,<0.15.0
 
 # Transitive security hardening. The patched releases of these packages
-# require Python >=3.11; on Python 3.10 no installable fix exists yet, so the
-# markers keep 3.10 installs working while 3.11+ deployments get the fixes.
+# require Python >=3.11 (soupsieve >=3.11.5); on Python 3.10 no installable
+# fix exists yet, so the markers keep 3.10 installs working while patched
+# 3.11.5+ deployments get the fixes. python_full_version is required for the
+# 3.11.5 boundary because PEP 508 python_version is only "3.11" on 3.11.x.
+# Python 3.11.0-3.11.4 cannot install the patched soupsieve floor;
+# BeautifulSoup4 will resolve soupsieve 3.0.1 there, which predates the
+# 3.0.2 fixes.
 # See SECURITY.md and REMAINING_ISSUES.md.
 pillow>=13.0.0,<14.0.0; python_version >= "3.11"
-soupsieve>=4.1.4,<5.0.0; python_version >= "3.11"
+soupsieve>=4.1.4,<5.0.0; python_full_version >= "3.11.5"
 filelock>=4.3.0,<5.0.0; python_version >= "3.11"

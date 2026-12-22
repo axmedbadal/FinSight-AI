@@ -97,26 +97,19 @@ class TestSocketIOAuth:
             client.disconnect()
 
     def test_local_cross_origin_connect_rejected(self):
-        with pytest.raises(ConnectionRefusedError):
-            monitoring_api.socketio.test_client(
-                monitoring_api.app,
-                headers={"Origin": "http://evil.example"},
-            )
+        _assert_socket_connect_rejected(
+            headers={"Origin": "http://evil.example"},
+        )
 
     def test_network_mode_requires_valid_token(self, monkeypatch):
         monkeypatch.setattr(monitoring_api, "_TOKEN_FROM_ENV", True)
 
-        with pytest.raises(ConnectionRefusedError):
-            monitoring_api.socketio.test_client(
-                monitoring_api.app,
-                headers={"Origin": "http://localhost"},
-            )
-
-        with pytest.raises(ConnectionRefusedError):
-            monitoring_api.socketio.test_client(
-                monitoring_api.app,
-                auth={"token": "wrong-token"},
-            )
+        _assert_socket_connect_rejected(
+            headers={"Origin": "http://localhost"},
+        )
+        _assert_socket_connect_rejected(
+            auth={"token": "wrong-token"},
+        )
 
         good = monitoring_api.socketio.test_client(
             monitoring_api.app,
@@ -136,6 +129,24 @@ class TestSocketIOAuth:
             assert client.is_connected() is True
         finally:
             client.disconnect()
+
+
+def _assert_socket_connect_rejected(**client_kwargs) -> None:
+    """A rejected Socket.IO handshake must leave the client disconnected.
+
+    Older python-socketio releases raised ``ConnectionRefusedError`` from
+    ``test_client()``; newer releases return a disconnected test client.
+    Both outcomes represent a rejected connection.
+    """
+    try:
+        client = monitoring_api.socketio.test_client(
+            monitoring_api.app, **client_kwargs
+        )
+    except ConnectionRefusedError:
+        return
+    assert client.is_connected() is False
+    with pytest.raises(RuntimeError, match="not connected"):
+        client.get_received()
 
 
 def _local_socket_client():

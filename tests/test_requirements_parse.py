@@ -99,6 +99,27 @@ def test_reviewed_pandas_3_available_on_python_311():
     assert Version("2.4.6") in reql["numpy"].specifier
 
 
+def test_patched_soupsieve_floor_selected_only_on_3115_plus():
+    """PEP 508 python_version is only major.minor; patch gating needs full version."""
+    from packaging.version import Version
+
+    parsed = _parse_requirements(ROOT / "requirements.txt")
+    floor = _by_name(parsed)["soupsieve"]
+    assert Version("4.1.4") in floor.specifier
+    assert floor.marker is not None
+    assert "python_full_version" in str(floor.marker)
+    assert "python_version" not in str(floor.marker)
+
+    def selected(python_version: str) -> dict[str, Requirement]:
+        return _by_name(_selected_requirements(parsed, python_version))
+
+    assert "soupsieve" not in selected("3.10.7")
+    assert "soupsieve" not in selected("3.11.4")
+    assert "soupsieve" in selected("3.11.5")
+    assert "soupsieve" in selected("3.11.9")
+    assert "soupsieve" in selected("3.12.9")
+
+
 SECURITY_FLOORS = {
     "torch": "2.13.0",
     "transformers": "5.10.0",
