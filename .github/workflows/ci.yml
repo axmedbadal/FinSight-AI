@@ -95,14 +95,20 @@ jobs:
 
   smoke-api:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Exercise the standalone API smoke tests on both supported interpreters.
+        python-version: ["3.10", "3.11.9"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.10"
+          python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pip check
       - run: |
           pytest tests/test_monitoring_api_endpoints.py tests/test_monitor_startup_smoke.py \
             -q --tb=short --timeout=120
@@ -190,6 +196,19 @@ jobs:
           echo "dashboard did not become healthy in 60s" >&2
           docker compose logs --tail=200
           exit 1
+        env:
+          DB_PASSWORD: ci-test-password
+      - name: Verify PostgreSQL backend connectivity
+        run: |
+          docker compose exec -T finsight python -c "
+          import db_layer
+          conn = db_layer.get_sync_connection()
+          assert db_layer.get_backend_name() == 'timescaledb', db_layer.get_backend_name()
+          cur = conn.cursor()
+          cur.execute('SELECT 1')
+          assert cur.fetchone()[0] == 1
+          print('PostgreSQL backend verified')
+          "
         env:
           DB_PASSWORD: ci-test-password
       - name: Stop stack

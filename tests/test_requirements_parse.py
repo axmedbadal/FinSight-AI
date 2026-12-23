@@ -58,7 +58,7 @@ def test_dev_requirements_parse():
     assert parsed, "requirements-dev.txt should contain packages"
 
 
-@pytest.mark.parametrize("python_version", ["3.10.7", "3.11.9", "3.12.9"])
+@pytest.mark.parametrize("python_version", ["3.10.7", "3.11.4", "3.11.9", "3.12.9"])
 def test_markers_select_one_spec_per_package(python_version: str):
     selected = _selected_requirements(
         _parse_requirements(ROOT / "requirements.txt"), python_version
@@ -99,8 +99,13 @@ def test_reviewed_pandas_3_available_on_python_311():
     assert Version("2.4.6") in reql["numpy"].specifier
 
 
-def test_patched_soupsieve_floor_selected_only_on_3115_plus():
-    """PEP 508 python_version is only major.minor; patch gating needs full version."""
+def test_patched_soupsieve_floor_selected_on_311_and_fails_closed_below_3115():
+    """PEP 508 python_version is only major.minor; patch gating needs full version.
+
+    soupsieve 4.x requires Python >=3.11.5. Selecting the patched floor on all
+    Python >=3.11 deliberately makes resolution fail on 3.11.0-3.11.4 instead
+    of allowing pip to fall back to the vulnerable soupsieve 3.0.1 release.
+    """
     from packaging.version import Version
 
     parsed = _parse_requirements(ROOT / "requirements.txt")
@@ -114,10 +119,16 @@ def test_patched_soupsieve_floor_selected_only_on_3115_plus():
         return _by_name(_selected_requirements(parsed, python_version))
 
     assert "soupsieve" not in selected("3.10.7")
-    assert "soupsieve" not in selected("3.11.4")
-    assert "soupsieve" in selected("3.11.5")
-    assert "soupsieve" in selected("3.11.9")
-    assert "soupsieve" in selected("3.12.9")
+    for python_version in ("3.11.0", "3.11.4", "3.11.5", "3.11.9", "3.12.9"):
+        req = selected(python_version)["soupsieve"]
+        assert req.marker is not None and req.marker.evaluate(
+            {
+                "python_version": ".".join(python_version.split(".")[:2]),
+                "python_full_version": python_version,
+            }
+        )
+        assert Version("4.1.4") in req.specifier
+        assert Version("3.0.1") not in req.specifier
 
 
 SECURITY_FLOORS = {

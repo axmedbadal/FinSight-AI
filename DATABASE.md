@@ -54,15 +54,29 @@ onchain_metrics, provider_health
 
 ### Migrating existing SQLite data
 
-Two scripts are provided. Both read `data/monitoring.db` and require
-`DATABASE_URL`:
+> **Not production-ready as of 2026-12-24 validation.** Controlled tests
+> against plain PostgreSQL 12.2 found:
+> - `migrate_to_timescaledb.py` creates schema, attempts hypertable creation,
+>   reads row counts and runs a benchmark, but **does not insert SQLite rows**
+>   despite its docstring. Target `alerts`/`signal_performance` stayed empty and
+>   the script still exited 0. Hypertable creation fails with warnings when the
+>   TimescaleDB extension is absent.
+> - `migrate_to_postgres.py` silently `SKIP`s tables whose SQLite types do not
+>   match its own schema (`alerts` TEXT id into SERIAL, `signal_performance`
+>   integer `executed` into boolean), still exits 0 and prints `COMPLETE`.
+>   Its target schema also differs from the application's `alerts.id TEXT`
+>   schema.
+> - Neither script supports CLI flags (`--help` executes migration/benchmark).
+>
+> Do not rely on either script for production data migration until they are
+> fixed and tested against the real TimescaleDB image and a backup/restore
+> rehearsal. The two legacy scripts are:
 
 ```bash
-# TimescaleDB (creates schema, migrates data, converts hypertables,
-# then runs a concurrent write benchmark)
+# TimescaleDB schema + benchmark (does NOT migrate rows in current code)
 python migrate_to_timescaledb.py
 
-# PostgreSQL only
+# PostgreSQL migration (currently skips incompatible tables)
 python migrate_to_postgres.py
 ```
 

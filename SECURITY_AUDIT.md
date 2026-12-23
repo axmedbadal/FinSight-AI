@@ -1,5 +1,21 @@
 # Security Audit - v1.2.0 Engineering Branch
 
+> **Superseding verification note (2026-12-24):** This file retains the
+> 2026-12-21 snapshot; later remediation changed the SoupSieve marker to fail
+> closed on Python 3.11.0-3.11.4, moved the Docker base to Python 3.11.9, and
+> re-ran audits/tests. Authoritative current results:
+> - Python 3.11.15 audit: exit 0, 273 resolved, **2 blocked no-fix advisories**
+>   (`pillow 13.0.0` CVE-2026-137940, `lightgbm 4.7.0` CVE-2026-92786), not 0.
+> - Python 3.10.20 audit: exit 0, 277 resolved, 0 actionable, 96 blocked.
+> - Python 3.11.0-3.11.4 now fail requirements resolution instead of resolving
+>   vulnerable SoupSieve 3.0.1; Python 3.10 still resolves blocked SoupSieve 2.10.
+> - Full suites: 868 passed, 1 skipped on both; requirements tests 25 passed;
+>   smoke-api 33 passed, 2 skipped on both; targeted security/auth 20 passed.
+> - Plain PostgreSQL 12.2 checks and migration-script defects are documented in
+>   `DOCKER_TIMESCALEDB_VERIFICATION.md`; Docker/TimescaleDB/remote CI remain
+>   **NOT RUN**. See `SECURITY_REMEDIATION_REPORT.md` and
+>   `V1_2_0_RELEASE_BLOCKER_REPORT.md`.
+
 **Date:** 2026-12-19; dependency/CI hardening update 2026-12-21
 **Branch:** `v1.2.0-deps-ci-hardening` (from `v1.2.0-engineering` at `99db06b`; `origin/main`/`main` remain `3858115`; original audit on `v1.2.0-engineering`)
 **Scope:** Dashboard HTTP/Socket.IO authentication, rate limiting, dashboard

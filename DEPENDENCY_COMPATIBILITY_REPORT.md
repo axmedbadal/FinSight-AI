@@ -1,4 +1,13 @@
-# Dependency Compatibility Report — v1.2.0 Hardening
+# Dependency Compatibility Report - v1.2.0 Hardening
+
+> **Superseding note (2026-12-24):** The SoupSieve marker was later tightened
+> to `soupsieve>=4.1.4,<5.0.0; python_full_version >= "3.11"` so Python
+> 3.11.0-3.11.4 fail resolution fail-closed (pip probe verified 3.11.4 fails,
+> 3.11.5 resolves 4.1.6) instead of resolving vulnerable 3.0.1. Python 3.11.15
+> audit reports 2 no-fix advisories (`pillow` CVE-2026-137940, `lightgbm`
+> CVE-2026-92786), not 0; Python 3.10.20 reports 96 blocked advisories. Current
+> counts/results are in `SECURITY_REMEDIATION_REPORT.md` and
+> `V1_2_0_RELEASE_BLOCKER_REPORT.md`.
 
 **Date:** 2026-12-21
 **Branch:** `v1.2.0-deps-ci-hardening` (created from `v1.2.0-engineering` at `99db06b`; `origin/main` is `3858115`)

@@ -70,6 +70,20 @@ tagged or released. Latest published release remains `1.1.0`.
 
 ### Verification (local, Python 3.10.7)
 
+> **Superseding verification note (2026-12-24):** Later hardening updated the
+> SoupSieve marker to fail closed on Python 3.11.0-3.11.4, moved Docker base
+> to `python:3.11.9-slim`, expanded `smoke-api` to 3.10 + 3.11.9, added a CI
+> Docker PostgreSQL backend assertion, and re-ran clean venvs Python 3.10.20
+> and 3.11.15 against temp plain PostgreSQL 12.2: full suite **868 passed, 1
+> skipped** on both; requirements tests **25 passed** on both; smoke-api 33
+> passed/2 skipped on both; targeted security/auth 20 passed. Audits: 3.11.15
+> exit 0 with **2 blocked no-fix advisories** (`pillow` CVE-2026-137940,
+> `lightgbm` CVE-2026-92786), not 0; 3.10.20 exit 0 with 96 blocked. Docker
+> runtime, real TimescaleDB extension and remote CI remain **NOT RUN**;
+> migration scripts failed validation. See
+> `V1_2_0_RELEASE_BLOCKER_REPORT.md`, `SECURITY_REMEDIATION_REPORT.md`,
+> `DOCKER_TIMESCALEDB_VERIFICATION.md` and `UPDATED_REMAINING_ISSUES.md`.
+
 - Full pytest suite (3 CLI smoke files excluded): **870 passed, 8 warnings in
   382.43 s (0:06:22)**; baseline on `3858115`: 759 passed, 4 skipped.
 - `ruff check .`: all checks passed; `py_compile main.py` and `compileall` exit

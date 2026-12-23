@@ -72,6 +72,15 @@ with `FINAPI_TOKEN` set. The legacy
 bearer token (or a same-origin loopback dashboard request) and should not be
 used for container health checks.
 
+**Important:** `/healthz` is a **liveness** probe only; it does not verify
+PostgreSQL/TimescaleDB connectivity or schema readiness. `db_layer` falls back
+to SQLite with a warning if PostgreSQL cannot be reached, so a container can
+return `200` on `/healthz` while not actually using the configured database.
+Compose waits for `finsight-db` via `pg_isready` before starting the app, but
+that is not a guarantee the app's own connection succeeded. Use a separate
+database readiness check for production orchestration (CI now asserts the app
+backend after `/healthz`, but that step has not been executed locally).
+
 ## 4. Production notes
 
 The Flask development server used by `monitoring_system/monitoring_api.py` is

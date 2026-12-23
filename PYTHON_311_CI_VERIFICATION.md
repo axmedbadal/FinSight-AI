@@ -1,5 +1,19 @@
 # Python 3.11 CI & Compatibility Verification - v1.2.0 Hardening
 
+> **Superseding verification note (2026-12-24):** Authoritative follow-up
+> results are in `V1_2_0_RELEASE_BLOCKER_REPORT.md`,
+> `SECURITY_REMEDIATION_REPORT.md`, `DOCKER_TIMESCALEDB_VERIFICATION.md` and
+> `UPDATED_REMAINING_ISSUES.md`. Key corrections: Python 3.11.15 audit
+> reports **2 blocked no-fix advisories** (`pillow` CVE-2026-137940,
+> `lightgbm` CVE-2026-92786), not 0; requirements tests are **25 passed** on
+> both interpreters; full suites are **868 passed, 1 skipped** on both (with
+> temp plain PostgreSQL 12.2); smoke-api is **33 passed, 2 skipped** on both;
+> SoupSieve marker is now `python_full_version >= "3.11"` so 3.11.0-3.11.4 fail
+> resolution fail-closed; `Dockerfile` base is now `python:3.11.9-slim`; CI
+> `smoke-api` now has a `["3.10","3.11.9"]` matrix and Docker job asserts
+> PostgreSQL backend. Docker runtime, real TimescaleDB extension, migration
+> scripts defects, and remote CI remain open (see reports).
+
 **Date:** 2026-12-21
 **Branch:** `v1.2.0-deps-ci-hardening` (created from `v1.2.0-engineering` at `99db06b`; `origin/main` remains `3858115`)
 **Scope:** SoupSieve marker correction, Python 3.10/3.11 dependency installation, test/lint/compile/import verification, dependency audit and CI matrix update.

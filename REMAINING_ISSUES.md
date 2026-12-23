@@ -1,5 +1,12 @@
 # Remaining Issues - v1.2.0 Engineering Branch
 
+> **Superseded snapshot notice:** This compatibility file keeps the 2026-12-21
+> snapshot text below. The current authoritative backlog is
+> `UPDATED_REMAINING_ISSUES.md`; this pass's release verdict is **NOT READY
+> FOR RELEASE**, with new verified counts and blockers in
+> `V1_2_0_RELEASE_BLOCKER_REPORT.md`, `SECURITY_REMEDIATION_REPORT.md` and
+> `DOCKER_TIMESCALEDB_VERIFICATION.md`.
+
 **Last updated:** 2026-12-21 (dependency/CI hardening)
 **Branch:** `v1.2.0-deps-ci-hardening` (created from `v1.2.0-engineering` at `99db06b`; `origin/main` and `main` remain `3858115`)
 **Canonical current backlog:** see [`UPDATED_REMAINING_ISSUES.md`](UPDATED_REMAINING_ISSUES.md).
