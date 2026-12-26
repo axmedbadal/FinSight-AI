@@ -1,7 +1,8 @@
-# Python 3.11.9 satisfies the patched dependency floors (Python 3.11.5+ is
-# required for soupsieve 4.x). Python 3.10 remains supported for local use but
-# cannot install several patched transitive releases.
-FROM python:3.11.9-slim AS base
+# Python 3.11.15 satisfies the patched dependency floors (Python 3.11.5+ is
+# required for soupsieve 4.x) and matches the verified CI interpreter. Python
+# 3.10 remains supported for local use but cannot install several patched
+# transitive releases.
+FROM python:3.11.15-slim AS base
 
 WORKDIR /app
 

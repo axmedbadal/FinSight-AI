@@ -56,9 +56,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.10 is the supported floor. 3.11.9 is a supported patch release
-        # that satisfies the patched soupsieve Requires-Python (>=3.11.5).
-        python-version: ["3.10", "3.11.9"]
+        # 3.10 is the supported floor. 3.11.15 is a supported patch release
+        # that satisfies the patched soupsieve Requires-Python (>=3.11.5)
+        # and is available on the current ubuntu-latest runner image.
+        python-version: ["3.10", "3.11.15"]
     services:
       postgres:
         image: timescale/timescaledb:latest-pg16
@@ -99,7 +100,7 @@ jobs:
       fail-fast: false
       matrix:
         # Exercise the standalone API smoke tests on both supported interpreters.
-        python-version: ["3.10", "3.11.9"]
+        python-version: ["3.10", "3.11.15"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -121,7 +122,7 @@ jobs:
         # 3.10 is the supported floor. 3.11.5+ is the recommended interpreter
         # and the only one where the patched transitive releases (pillow,
         # filelock, soupsieve, tornado) are installable, so audit both.
-        python-version: ["3.10", "3.11.9"]
+        python-version: ["3.10", "3.11.15"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
