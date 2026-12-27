@@ -1,18 +1,29 @@
 # Dependency Compatibility Report - v1.2.0 Hardening
 
-> **Superseding note (2026-12-24):** The SoupSieve marker was later tightened
-> to `soupsieve>=4.1.4,<5.0.0; python_full_version >= "3.11"` so Python
-> 3.11.0-3.11.4 fail resolution fail-closed (pip probe verified 3.11.4 fails,
-> 3.11.5 resolves 4.1.6) instead of resolving vulnerable 3.0.1. Python 3.11.15
-> audit reports 2 no-fix advisories (`pillow` CVE-2026-137940, `lightgbm`
-> CVE-2026-92786), not 0; Python 3.10.20 reports 96 blocked advisories. Current
-> counts/results are in `SECURITY_REMEDIATION_REPORT.md` and
-> `V1_2_0_RELEASE_BLOCKER_REPORT.md`.
+> **Superseding note (updated 2026-12-27):** The SoupSieve marker was later
+> tightened to `soupsieve>=4.1.4,<5.0.0; python_full_version >= "3.11"` so
+> Python 3.11.0-3.11.4 fail resolution fail-closed (pip probe verified 3.11.4
+> fails, 3.11.5 resolves 4.1.6) instead of resolving vulnerable 3.0.1. Python
+> 3.11.15 audit reports 2 no-fix advisories (`pillow` CVE-2026-137940,
+> `lightgbm` CVE-2026-92786), not 0; Python 3.10.20 reports 96 blocked
+> advisories. Current counts/results are in `SECURITY_REMEDIATION_REPORT.md`
+> and `V1_2_0_RELEASE_BLOCKER_REPORT.md`. Hardening commits `40df9f2`,
+> `19e7570` and `b20d209` were pushed to `origin/v1.2.0-deps-ci-hardening`;
+> draft PR #21 is open against `main` (`main` remains `3858115`). Remote CI
+> run `52031925650` on `b20d209` completed **success** across all 11 jobs
+> (lint, typecheck, compile, SAST, security/smoke-api/test on 3.10 and
+> 3.11.15, and Docker build/start/health/backend assertion/teardown).
+> Release verdict remains **NOT READY FOR RELEASE** (real TimescaleDB
+> extension/hypertable behavior, migration-script fixes, residual advisory
+> acceptance, built-image audit, live feeds and production ML calibration
+> remain open).
 
 **Date:** 2026-12-21
 **Branch:** `v1.2.0-deps-ci-hardening` (created from `v1.2.0-engineering` at `99db06b`; `origin/main` is `3858115`)
 **Scope:** SoupSieve marker correction, Dependabot PR #20 review (52 updates), Python 3.10/3.11 compatibility, and CI test coverage.
-**Status:** Local dependency work only. No push, merge, PR change, tag or release.
+**Status:** Dependency work committed on the hardening branch and pushed
+(`40df9f2`, `19e7570`, `b20d209`), with draft PR #21 open and remote CI run
+`52031925650` green (see superseding note). No merge, tag or release.
 
 ---
 
@@ -171,8 +182,10 @@ Legend: **Safe** = low-risk adoption after normal CI; **Requires testing** = cor
   `scikit-learn 1.7.2`, `torch 2.14.1`, `transformers 5.20.2`,
   `soupsieve 2.10`, `filelock 4.1.0`, `pillow 12.3.0` and `tornado 6.5.10`.
   This confirms the 3.10 floor works with its compatible generation and
-  3.11.5+ selects the reviewed newer generation. Dependency audit on
-  3.11.15 exited 0 with 273 resolved dependencies and 0 advisories; on
+  3.11.5+ selects the reviewed newer generation. **Superseded correction:**
+  the 3.11.15 audit reports 2 non-actionable
+  no-fix advisories (`pillow 13.0.0` CVE-2026-137940, `lightgbm 4.7.0`
+  CVE-2026-92786), not 0; on
   3.10.20 it exited 0 with 277 resolved dependencies, 0 actionable and 96
   blocked advisories (`filelock 44`, `pillow 43`, `soupsieve 3`, `tornado 4`,
   `transformers 1`, `lightgbm 1`). Details in
@@ -197,7 +210,7 @@ Legend: **Safe** = low-risk adoption after normal CI; **Requires testing** = cor
 
 ## 7. Recommendation
 
-1. Keep the SoupSieve marker correction (`>=3.11.5`) and the CI test matrix (3.10 + 3.11.9).
+1. Keep the SoupSieve marker correction (`>=3.11.5`) and the CI test matrix (3.10 + 3.11.15; see the superseding status note above).
 2. Do **not** merge PR #20 wholesale. Use it as a catalogue, not a patch.
 3. Prioritize selective, tested updates for packages actually used and compatible with 3.10; gate 3.11-only upgrades behind markers or a future Python-floor change.
 4. Remove or explicitly mark unused direct dependencies in a separate PR after maintainer review.

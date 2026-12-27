@@ -1,5 +1,7 @@
 # Final Verification Report - v1.2.0 Engineering Branch
 
+> **Status updated (2026-12-27):** This is the 2026-12-19 local snapshot. Later hardening commits `40df9f2`, `19e7570` and `b20d209` were pushed to `origin/v1.2.0-deps-ci-hardening`; draft PR #21 is open against `main` (`main` remains `3858115`); remote CI run `52031925650` on `b20d209` completed **success** across all 11 jobs (lint, typecheck, compile, SAST, security/smoke-api/test on 3.10 and 3.11.15, and Docker build/compose/health/backend assertion/teardown). Release verdict remains **NOT READY FOR RELEASE**; current blockers and evidence are in `V1_2_0_RELEASE_BLOCKER_REPORT.md`, `SECURITY_REMEDIATION_REPORT.md`, `DOCKER_TIMESCALEDB_VERIFICATION.md` and `UPDATED_REMAINING_ISSUES.md`.
+
 **Date:** 2026-12-19
 **Branch:** `v1.2.0-engineering` (base `3858115`; `main` untouched)
 **Status:** Committed locally in 7 code commits (`ec6c4a1`, `7bee834`,

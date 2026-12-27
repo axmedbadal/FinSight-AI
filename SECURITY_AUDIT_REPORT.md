@@ -1,5 +1,7 @@
 # Security Audit Report - v1.2.0
 
+> **Status updated (2026-12-27):** This is the 2026-12-19 snapshot summary; the canonical detailed audit is `SECURITY_AUDIT.md` plus `SECURITY_REMEDIATION_REPORT.md`. Hardening commits `40df9f2`, `19e7570`, `b20d209` were pushed; draft PR #21 is open against `main`; remote CI run `52031925650` completed **success** across all 11 jobs (including SAST/security on 3.10 + 3.11.15 and Docker compose smoke). Release verdict remains **NOT READY FOR RELEASE**; see `V1_2_0_RELEASE_BLOCKER_REPORT.md` and `UPDATED_REMAINING_ISSUES.md`. Note: corrected 3.11.15 audit has 2 non-actionable no-fix advisories (`pillow` CVE-2026-137940, `lightgbm` CVE-2026-92786), not 0.
+
 **Date:** 2026-12-19
 **Branch:** `v1.2.0-engineering` (base `3858115`; code commits
 `ec6c4a1..87a7829`; committed locally, not pushed/released)

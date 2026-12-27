@@ -1,9 +1,12 @@
 # FinSight AI v1.2.0 - Draft Release Notes
 
-**Status:** DRAFT - committed locally on `v1.2.0-engineering`, **not pushed,
-not reviewed, not merged, not tagged, not released**. Latest published release
-remains `v1.1.0`. Code commits: `ec6c4a1`, `7bee834`, `a1d45a7`, `35469a0`,
-`e1ccfa9`, `d468d1c`, `87a7829`, plus the documentation commit.
+**Status:** DRAFT — hardening commits `40df9f2`, `19e7570`, `b20d209` on
+`v1.2.0-deps-ci-hardening` (extending the earlier `v1.2.0-engineering` commits
+`ec6c4a1`, `7bee834`, `a1d45a7`, `35469a0`, `e1ccfa9`, `d468d1c`, `87a7829`,
+plus documentation) are pushed and open as **draft PR #21** against `main`.
+**Not merged, not tagged, not released, and not ready for release.** Latest
+published release remains `v1.1.0`. Remote CI run `52031925650` on `b20d209`
+completed **success** across all 11 jobs, including Docker compose smoke.
 
 **Date:** 2026-12-19
 
@@ -42,26 +45,37 @@ remains `v1.1.0`. Code commits: `ec6c4a1`, `7bee834`, `a1d45a7`, `35469a0`,
 - **Accounting/docs:** net-realized PnL on the stop-loss/take-profit/max-hold
   close path and documented `pnl_percent`; QA-1 incremental strict mypy gate.
 
-## Verification (local, Python 3.10.7)
+## Verification (updated 2026-12-27)
 
-- Full test suite excluding 3 CLI smoke files: **870 passed, 8 warnings in
-  382.43 s (0:06:22)** (baseline on `3858115`: 759 passed, 4 skipped).
-- Targeted marker/auth run: **30 passed in 16.90 s**.
-- Ruff all checks passed; `py_compile` + `compileall` exit 0; import smoke 20
-  modules; incremental mypy success on 3 modules.
-- Bandit high/high exit 0 (0 high); broader scan 60 medium / 210 low
-  (informational, not gated).
-- Secret scan clean (0 findings across 321 tracked/new files with documented
-  exclusions).
-- Dependency audit: exit 0; 277 resolved dependencies, 0 actionable, 93
-  Python-3.10-blocked advisories (filelock 44, pillow 42, soupsieve 3,
-  tornado 4).
+- Remote CI run `52031925650` on `b20d209` completed **success**
+  (2026-12-27T00:31:44Z-00:45:12Z) across all 11 jobs: `lint`, `typecheck`,
+  `compile`, `sast` (Bandit high/high clean; detect-secrets `0 files with
+  findings`), `security` (3.10 + 3.11.15), `smoke-api` (3.10 + 3.11.15; 33
+  passed, 2 skipped each), `test` (3.10 + 3.11.15; 868 passed, 1 skipped each
+  with the TimescaleDB service), and `docker` (image build, compose stack
+  up/healthy, `/healthz` response, `PostgreSQL backend verified`, and
+  `docker compose down -v` teardown).
+- Local clean venvs Python 3.10.20 and 3.11.15 against temporary plain
+  PostgreSQL 12.2: full suite **868 passed, 1 skipped** on both; requirements
+  tests **25 passed** on both; targeted security/auth **20 passed**; `pip
+  check`, import smoke, compile and Ruff passed.
+- Dependency audit: Python 3.11.15 exit 0, 273 resolved, 0 actionable,
+  **2 non-actionable no-fix advisories** (`pillow 13.0.0` CVE-2026-137940,
+  `lightgbm 4.7.0` CVE-2026-92786) — not 0; Python 3.10.20 exit 0, 277
+  resolved, 0 actionable, 96 blocked advisories. Python 3.11.0-3.11.4 fail
+  requirements resolution fail-closed on SoupSieve.
 
-**Not verified:** remote CI on these commits; local Docker runtime; local
-PostgreSQL/TimescaleDB E2E; Python 3.11 install/import/audit; live exchange
-connectivity; production-trained/calibrated ML model; PERF-1 timing benchmark.
-See `FINAL_VERIFICATION_REPORT.md`, `TEST_VERIFICATION_REPORT.md`,
-`V1_2_0_ENGINEERING_AUDIT.md`, `SECURITY_AUDIT.md` and
+**Not verified / open:** real TimescaleDB extension/hypertable/retention
+behavior (remote CI used the TimescaleDB image and passed, but does not
+explicitly assert extension/hypertable creation); migration scripts
+(`migrate_to_timescaledb.py` does not insert source rows yet exits 0;
+`migrate_to_postgres.py` skips type-mismatched tables and exits 0) remain
+unsafe; built-image `pip-audit`; Dockerfile `HEALTHCHECK` execution; local
+Docker runtime; liveness-only `/healthz` with silent SQLite fallback and raw
+password URL interpolation; live exchange connectivity;
+production-trained/calibrated ML model; PERF-1 timing benchmark.
+See `V1_2_0_RELEASE_BLOCKER_REPORT.md`, `SECURITY_REMEDIATION_REPORT.md`,
+`DOCKER_TIMESCALEDB_VERIFICATION.md`, `SECURITY_AUDIT.md` and
 `UPDATED_REMAINING_ISSUES.md`.
 
 ## Important caveats
@@ -72,9 +86,12 @@ See `FINAL_VERIFICATION_REPORT.md`, `TEST_VERIFICATION_REPORT.md`,
 - **Backtest comparability:** `execution_delay_bars=0` (legacy same-bar close)
   is not directly comparable to default next-bar-open results without stating
   the assumption.
-- **No release readiness claim:** v1.2.0 requires maintainer review, green
-  remote CI on both Python floors, Docker/TimescaleDB verification and explicit
-  authorization before merge/tag/release.
+- **No release readiness claim:** v1.2.0 requires maintainer review,
+  resolution or explicit acceptance of the remaining blockers (real TimescaleDB
+  extension/hypertable validation, migration scripts, residual advisories,
+  readiness probe) and explicit authorization before merge/tag/release. Remote
+  CI is green on draft PR #21, but the release verdict remains **NOT READY FOR
+  RELEASE**.
 
 ## Upgrade notes for maintainers
 

@@ -6,10 +6,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased] - v1.2.0 engineering (not released)
 
-Draft engineering changes on branch `v1.2.0-engineering` (base `3858115`),
-committed locally in 7 code commits: `ec6c4a1`, `7bee834`, `a1d45a7`,
-`35469a0`, `e1ccfa9`, `d468d1c`, `87a7829`. Not pushed, reviewed, merged,
-tagged or released. Latest published release remains `1.1.0`.
+Draft engineering changes initially on branch `v1.2.0-engineering` (base
+`3858115`), committed in 7 code commits: `ec6c4a1`, `7bee834`, `a1d45a7`,
+`35469a0`, `e1ccfa9`, `d468d1c`, `87a7829` (pushed at `99db06b`), followed by
+hardening commits on `v1.2.0-deps-ci-hardening` (`40df9f2`, `19e7570`,
+`b20d209`, plus documentation updates). Open as draft PR #21 against `main`;
+not merged, tagged or released. Latest published release remains `1.1.0`.
 
 ### Added
 
@@ -70,17 +72,27 @@ tagged or released. Latest published release remains `1.1.0`.
 
 ### Verification (local, Python 3.10.7)
 
-> **Superseding verification note (2026-12-24):** Later hardening updated the
-> SoupSieve marker to fail closed on Python 3.11.0-3.11.4, moved Docker base
-> to `python:3.11.9-slim`, expanded `smoke-api` to 3.10 + 3.11.9, added a CI
-> Docker PostgreSQL backend assertion, and re-ran clean venvs Python 3.10.20
-> and 3.11.15 against temp plain PostgreSQL 12.2: full suite **868 passed, 1
-> skipped** on both; requirements tests **25 passed** on both; smoke-api 33
-> passed/2 skipped on both; targeted security/auth 20 passed. Audits: 3.11.15
-> exit 0 with **2 blocked no-fix advisories** (`pillow` CVE-2026-137940,
-> `lightgbm` CVE-2026-92786), not 0; 3.10.20 exit 0 with 96 blocked. Docker
-> runtime, real TimescaleDB extension and remote CI remain **NOT RUN**;
-> migration scripts failed validation. See
+> **Superseding verification note (updated 2026-12-27):** Later hardening
+> updated the SoupSieve marker to fail closed on Python 3.11.0-3.11.4, moved
+> the Docker base to `python:3.11.15-slim`, expanded `smoke-api` to 3.10 +
+> 3.11.15, added a CI Docker PostgreSQL backend assertion, and re-ran clean
+> venvs Python 3.10.20 and 3.11.15 against temp plain PostgreSQL 12.2: full
+> suite **868 passed, 1 skipped** on both; requirements tests **25 passed** on
+> both; smoke-api 33 passed/2 skipped on both; targeted security/auth 20
+> passed. Audits: 3.11.15 exit 0 with **2 blocked no-fix advisories**
+> (`pillow` CVE-2026-137940, `lightgbm` CVE-2026-92786), not 0; 3.10.20 exit 0
+> with 96 blocked. Hardening commits `40df9f2`, `19e7570`, `b20d209` were
+> pushed to `origin/v1.2.0-deps-ci-hardening`; draft PR #21 is open against
+> `main`. Remote CI run `52031925650` on `b20d209` completed **success**
+> (2026-12-27T00:45:12Z) across all 11 jobs: lint, typecheck, compile, SAST,
+> security/smoke-api/test on 3.10 and 3.11.15, and Docker (build, compose
+> up/healthy, `/healthz` response, `PostgreSQL backend verified`, and
+> `docker compose down -v` teardown). Still **NOT RUN / NOT EXPLICITLY
+> VERIFIED:** real TimescaleDB extension/hypertable behavior on the CI
+> TimescaleDB image, Dockerfile `HEALTHCHECK` execution, built-image
+> `pip-audit`, and live feeds/production ML calibration. Migration scripts
+> failed validation (they skip/do not insert source rows yet exit 0). Release
+> verdict remains **NOT READY FOR RELEASE**; see
 > `V1_2_0_RELEASE_BLOCKER_REPORT.md`, `SECURITY_REMEDIATION_REPORT.md`,
 > `DOCKER_TIMESCALEDB_VERIFICATION.md` and `UPDATED_REMAINING_ISSUES.md`.
 

@@ -304,15 +304,23 @@ FinSight-AI/
 The v1.1.0 tag and prior `v1.0.0` release remain the stable published
 baselines.
 
-The **v1.2.0 engineering changes on branch `v1.2.0-engineering` are committed
-locally (7 code commits `ec6c4a1` through `87a7829`, plus the documentation
-commit) but remain unreviewed, unmerged and unreleased**. The branch has not
-been pushed, no pull request, merge, tag or release exists for v1.2.0, and
-remote CI has not run on these commits. PR #20 dependency review, local
-verification evidence and open items are recorded in
+The **v1.2.0 engineering changes** are on pushed branches: `v1.2.0-engineering`
+(7 code commits `ec6c4a1` through `87a7829`, plus the documentation commit) and
+`v1.2.0-deps-ci-hardening` (hardening commits `40df9f2`, `19e7570`, `b20d209`,
+plus documentation updates). **Draft PR #21** is open against `main` for
+review, but the changes remain **unreviewed, unmerged and unreleased**. `main`
+and `origin/main` remain at `3858115`; no merge, tag or release exists for
+v1.2.0. Remote CI run `52031925650` on `b20d209` completed **success** across
+all 11 jobs (lint, typecheck, compile, SAST, security/smoke-api/test on Python
+3.10 and 3.11.15, and Docker build/start/`/healthz`/PostgreSQL backend
+assertion/teardown). The release verdict is still **NOT READY FOR RELEASE**
+because the blockers below remain open. PR #20 dependency review, verification
+evidence and open items are recorded in
 [`V1_2_0_ENGINEERING_AUDIT.md`](V1_2_0_ENGINEERING_AUDIT.md),
-[`TEST_VERIFICATION_REPORT.md`](TEST_VERIFICATION_REPORT.md),
-[`SECURITY_AUDIT.md`](SECURITY_AUDIT.md) and
+[`V1_2_0_RELEASE_BLOCKER_REPORT.md`](V1_2_0_RELEASE_BLOCKER_REPORT.md),
+[`SECURITY_REMEDIATION_REPORT.md`](SECURITY_REMEDIATION_REPORT.md),
+[`DOCKER_TIMESCALEDB_VERIFICATION.md`](DOCKER_TIMESCALEDB_VERIFICATION.md),
+[`TEST_VERIFICATION_REPORT.md`](TEST_VERIFICATION_REPORT.md) and
 [`UPDATED_REMAINING_ISSUES.md`](UPDATED_REMAINING_ISSUES.md).
 
 ---
@@ -337,11 +345,18 @@ strict mypy gate.
 **Important limits:** paper trading only; no real orders; no profitability
 claim. Untrained or uncalibrated ML predictions are not trustworthy and the
 integrity gate rejects them until a trained, calibrated meta-labeler is
-available. v1.2.0 has not been run against live network feeds, local Docker or
-local PostgreSQL/TimescaleDB, and its CI workflow has not run remotely. See
-[`REMAINING_ISSUES.md`](REMAINING_ISSUES.md) and
-[`FINAL_VERIFICATION_REPORT.md`](FINAL_VERIFICATION_REPORT.md) for the exact
-evidence and open items.
+available. v1.2.0 has not been run against live network feeds or a
+production-trained/calibrated model. Local Docker was unavailable; remote CI
+run `52031925650` exercised compose build/start/`/healthz`/PostgreSQL backend
+assertion/teardown, but real TimescaleDB extension/hypertable behavior,
+built-image audit, Dockerfile `HEALTHCHECK` execution, and fixes to the
+unsafe SQLite migration scripts remain open. Local database verification used
+plain PostgreSQL 12.2, not TimescaleDB. Docker runtime, remote CI, live-feed
+validation and residual dependency advisories are detailed in
+[`V1_2_0_RELEASE_BLOCKER_REPORT.md`](V1_2_0_RELEASE_BLOCKER_REPORT.md),
+[`DOCKER_TIMESCALEDB_VERIFICATION.md`](DOCKER_TIMESCALEDB_VERIFICATION.md),
+[`SECURITY_REMEDIATION_REPORT.md`](SECURITY_REMEDIATION_REPORT.md) and
+[`UPDATED_REMAINING_ISSUES.md`](UPDATED_REMAINING_ISSUES.md).
 
 ---
 

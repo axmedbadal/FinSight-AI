@@ -1,5 +1,7 @@
 # Performance Report â€” v1.2.0
 
+> **Status updated (2026-12-27):** This is the 2026-12-19 snapshot. Hardening commits `40df9f2`, `19e7570`, `b20d209` were pushed to `origin/v1.2.0-deps-ci-hardening`; draft PR #21 is open against `main` (`main` remains `3858115`); remote CI run `52031925650` completed **success** across all 11 jobs including Docker compose smoke. Release verdict remains **NOT READY FOR RELEASE**; see `V1_2_0_RELEASE_BLOCKER_REPORT.md` and `UPDATED_REMAINING_ISSUES.md`.
+
 **Date:** 2026-12-19
 **Branch:** `v1.2.0-engineering` (code commits `ec6c4a1..87a7829`; committed
 locally, not pushed/released)

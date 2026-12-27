@@ -1,7 +1,7 @@
 # Security Remediation Report - v1.2.0 Hardening
 
-**Date:** 2026-12-24 (local verification session; EAT timestamps)
-**Branch:** `v1.2.0-deps-ci-hardening` (local branch extending prior hardening commit `870fb79`; `main` and `origin/main` remain `3858115`)
+**Date:** 2026-12-24 (local verification session; EAT timestamps); remote CI update 2026-12-27
+**Branch:** `v1.2.0-deps-ci-hardening` (pushed to `origin/v1.2.0-deps-ci-hardening`; extends prior hardening commit `870fb79`; draft PR #21 open against `main`; `main` and `origin/main` remain `3858115`)
 **Scope:** Investigate all Python 3.10 dependency advisories, the SoupSieve Python 3.11.0-3.11.4 exposure, and available mitigations without lowering security floors or misrepresenting unresolved vulnerabilities.
 **Release verdict:** **NOT READY FOR RELEASE** overall. See `V1_2_0_RELEASE_BLOCKER_REPORT.md`; this report records security work completed, remaining advisories, and untested items.
 
@@ -21,12 +21,22 @@
 - Direct tracked-code search for affected package usage (results in section 3).
 - Requirements regression tests: **25 passed** on Python 3.11.15 and **25 passed** on Python 3.10.20.
 
+**Remote CI verified (2026-12-26/27)**
+
+- Hardening commits `40df9f2`, `19e7570` and `b20d209` were pushed to `origin/v1.2.0-deps-ci-hardening`; draft PR #21 is open against `main` (not merged).
+- Remote CI run `52031925650` on `b20d209` completed **success** (2026-12-27T00:31:44Z-00:45:12Z) across all 11 jobs: `lint`, `typecheck`, `compile`, `sast`, `security (3.10)`, `security (3.11.15)`, `smoke-api (3.10)`, `smoke-api (3.11.15)`, `test (3.10)`, `test (3.11.15)`, and `docker`.
+- `sast` job: Bandit high/high clean and detect-secrets `Secret scan clean (0 files with findings)` after adding explicit `# pragma: allowlist secret` to four synthetic fixtures in `api_integration_validation.py`; artifact `17944602147` uploaded.
+- `security (3.11.15)` log confirms the 2 non-actionable advisories (`pillow 13.0.0 [CVE-2026-137940]`, `lightgbm 4.7.0 [CVE-2026-92786]`, `fix=none`) and exit 0; `security (3.10)` reports the blocked advisory set and exit 0.
+- Remote `test` and `smoke-api` jobs passed on both interpreters (`test`: 868 passed, 1 skipped on each; `smoke-api`: 33 passed, 2 skipped on each).
+- Remote `docker` job built the `python:3.11.15-slim`-based image, started `timescale/timescaledb:latest-pg16` and `finsight`, observed `dashboard /healthz responded`, asserted `PostgreSQL backend verified`, and completed `docker compose down -v` teardown (job id `160881991668`, 00:36:48-00:45:11Z).
+- Earlier runs fixed along the way: `51947386671` (`40df9f2`) failed `sast` on the four synthetic fixtures and all `3.11.9` jobs (runner lacked `3.11.9` on Ubuntu 26.04); `51950191337` (`19e7570`) passed 10 jobs and Docker build/start/health/backend assertion but failed teardown because `DB_PASSWORD` was missing for `docker compose down -v`.
+
 **Not verified / assumptions**
 
-- Remote GitHub Actions `security`, `sast`, `test`, `docker` jobs have not run; branch has not been pushed.
 - No vulnerability reproduction/exploit was attempted. Exposure statements below are based on source-code reachability review, not runtime penetration testing.
-- Exact CI Python 3.11.9 was not installed locally; local 3.11 evidence is Python 3.11.15 (both are >=3.11.5 and satisfy the patched floors). Python 3.10 evidence is 3.10.20.
-- Docker image-level audit was not executed (Docker unavailable). A `pip-audit` of the built image remains pending.
+- CI now uses Python 3.11.15, matching the locally verified 3.11.15 environment (all relevant patched dependency floors require >=3.11.5). Python 3.10 evidence is 3.10.20; remote CI ran both 3.10 and 3.11.15.
+- Docker image-level audit was not executed locally or in CI: no Docker daemon locally and the CI `docker` job does not run `pip-audit` inside the built image. A `pip-audit` of the built image remains pending.
+- Residual advisories (`pillow` no-fix, `lightgbm` no-fix, and the Python 3.10 blocked set) still require maintainer risk acceptance or follow-up mitigation.
 
 ---
 
@@ -75,7 +85,7 @@ soupsieve>=4.1.4,<5.0.0; python_full_version >= "3.11"
 - `tests/test_requirements_parse.py` updated:
   - `test_markers_select_one_spec_per_package` now also checks Python 3.11.4 for no duplicate specs.
   - `test_patched_soupsieve_floor_selected_on_311_and_fails_closed_below_3115` asserts the floor is selected on 3.11.0/3.11.4/3.11.5/3.11.9/3.12.9, not selected on 3.10.7, requires >=4.1.4, and rejects 3.0.1.
-- **Architectural decision:** Python 3.10 remains a supported legacy/local floor with documented unpatched advisories. Python 3.11.5+ (`3.11.9` in CI and Docker) is the hardened runtime. Python 3.11.0-3.11.4 is deliberately rejected for requirement installation rather than allowed to fall back to vulnerable SoupSieve. This preserves the 3.10 code compatibility promise while not silently shipping vulnerable dependency resolution.
+- **Architectural decision:** Python 3.10 remains a supported legacy/local floor with documented unpatched advisories. Python 3.11.5+ (`3.11.15` in CI and Docker) is the hardened runtime. Python 3.11.0-3.11.4 is deliberately rejected for requirement installation rather than allowed to fall back to vulnerable SoupSieve. This preserves the 3.10 code compatibility promise while not silently shipping vulnerable dependency resolution.
 
 ---
 
@@ -85,7 +95,7 @@ soupsieve>=4.1.4,<5.0.0; python_full_version >= "3.11"
 - On Python 3.10.20, 96 advisories remain blocked by interpreter compatibility or lack of a fixed release. They are reported as blocked (exit 0 means no *installable* fix was missed), not resolved.
 - No fix exists on PyPI at time of verification for `CVE-2026-137940` and `CVE-2026-92786`; the code-level mitigations are usage restrictions (trusted local images only; unused LightGBM dependency) and acceptance of residual no-fix risk for the documented threat model, not elimination.
 - Recommended follow-ups: prune unused `lightgbm` in a dedicated dependency change; keep Pillow inputs trusted; run pip-audit against the built Docker image once Docker is available; keep Python 3.10 out of production exposure; monitor for fixed releases of the two no-fix CVEs and refresh the floors when published.
-- Remote CI security matrix (`3.10`, `3.11.9`) and artifact upload have not executed. Local audits used Python 3.10.20 and 3.11.15.
+- Remote CI security matrix (`3.10`, `3.11.15`) and artifact upload executed successfully in run `52031925650` (head `b20d209`): `security (3.10)` and `security (3.11.15)` green; `sast` green with artifact `17944602147`. Local audits used Python 3.10.20 and 3.11.15.
 
 ---
 

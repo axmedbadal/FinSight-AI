@@ -1,12 +1,12 @@
 # Docker and TimescaleDB Verification - v1.2.0
 
-**Date:** 2026-12-24 (local verification session; EAT timestamps)
-**Branch:** `v1.2.0-deps-ci-hardening`
+**Date:** 2026-12-24 (local verification session; EAT timestamps); remote CI update 2026-12-27
+**Branch:** `v1.2.0-deps-ci-hardening` (pushed to `origin/v1.2.0-deps-ci-hardening`; draft PR #21 open against `main`; `main` and `origin/main` remain `3858115`)
 **Overall result:** **PARTIALLY VERIFIED - NOT RELEASE-READY**
-- Docker build/runtime: **NOT RUN** (no Docker/Podman/Desktop/WSL distro available).
-- TimescaleDB extension/hypertables: **NOT RUN** (no TimescaleDB extension locally; tested plain PostgreSQL 12.2 only).
+- Docker build/runtime: **Verified in remote CI run `52031925650`** (image build, compose stack startup, `/healthz` response, PostgreSQL backend assertion, `docker compose down -v` teardown); **not run locally** (no Docker/Podman/Desktop/WSL distro available).
+- TimescaleDB extension/hypertables: **NOT explicitly verified** (no TimescaleDB extension locally; local tests used plain PostgreSQL 12.2 only; remote CI ran with `timescale/timescaledb:latest-pg16` and passed, but no explicit extension/hypertable assertion).
 - Plain PostgreSQL connectivity, schema initialization, async/sync access, fallback, and migration defects: verified locally against an isolated PostgreSQL 12.2 cluster.
-- Container healthcheck runtime and compose stack startup: **NOT RUN**.
+- Container healthcheck runtime and compose stack startup: compose stack startup and `/healthz` **verified in remote CI**; Dockerfile `HEALTHCHECK` execution **NOT independently verified**.
 
 ---
 
@@ -21,6 +21,7 @@
 | TimescaleDB extension files | None found under PostgreSQL 12 share/extension |
 | Isolated test server | Temporary `initdb` cluster (`postgres` user, trust auth, UTF8) on `127.0.0.1:55432`, PostgreSQL 12.2, outside the repository; stopped before final report/commit |
 | Python used for verification | Clean temp venvs Python 3.10.20 and 3.11.15 (outside repository) |
+| Remote CI environment (2026-12-27) | GitHub Actions `pull_request` run `52031925650` on `b20d209`: `docker` job on hosted Ubuntu runner pulled `python:3.11.15-slim` and `timescale/timescaledb:latest-pg16`, built the image, started compose, verified `/healthz` and PostgreSQL backend, and tore down with `down -v` |
 
 No claim is made about TimescaleDB-specific behavior from these plain PostgreSQL tests.
 
@@ -31,10 +32,10 @@ No claim is made about TimescaleDB-specific behavior from these plain PostgreSQL
 Current `Dockerfile` (changed this pass):
 
 ```dockerfile
-# Python 3.11.9 satisfies the patched dependency floors (Python 3.11.5+ is
+# Python 3.11.15 satisfies the patched dependency floors (Python 3.11.5+ is
 # required for soupsieve 4.x). Python 3.10 remains supported for local use but
 # cannot install several patched transitive releases.
-FROM python:3.11.9-slim AS base
+FROM python:3.11.15-slim AS base
 ...
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libpq-dev ...
 COPY requirements.txt .
@@ -51,8 +52,8 @@ CMD ["monitor"]
 
 Findings:
 
-- Base changed from `python:3.10-slim` to `python:3.11.9-slim` so the image gets patched `pillow`/`filelock`/`soupsieve` versions (Python 3.11.5+ required for SoupSieve 4.x). Image installs only `requirements.txt` (not `requirements-dev.txt`), so dev-only `tornado`/Jupyter are not in the runtime image.
-- Runtime image is not verified to build; no Docker daemon locally. `Dockerfile` has no non-root `USER` and uses `gcc`/`libpq-dev` in the same base layer; neither was changed in this pass (hardening backlog, not a new regression).
+- Base changed from `python:3.10-slim` to `python:3.11.15-slim` so the image gets patched `pillow`/`filelock`/`soupsieve` versions (Python 3.11.5+ required for SoupSieve 4.x). Image installs only `requirements.txt` (not `requirements-dev.txt`), so dev-only `tornado`/Jupyter are not in the runtime image.
+- Runtime image now verified to build in remote CI run `52031925650` (`docker` job id `160881991668`, build step 00:36:50-00:44:23Z, `python:3.11.15-slim` base); no Docker daemon locally. `Dockerfile` still has no non-root `USER` and uses `gcc`/`libpq-dev` in the same base layer; neither was changed in this pass (hardening backlog, not a new regression). Dockerfile `HEALTHCHECK` execution was not separately verified (CI polls `/healthz` externally via curl).
 - `HEALTHCHECK` only probes `/healthz`, which is an unauthenticated liveness endpoint returning `{"status":"ok"}`. It does **not** check PostgreSQL/TimescaleDB connectivity or schema readiness. If PostgreSQL connection fails, `db_layer.get_sync_connection()` logs a warning, sets `_pg_fellback=True`, and serves from SQLite, so `/healthz` can still be 200 while the app is not on PostgreSQL.
 - `.dockerignore` excludes `.git`, `.github`, `data/`, `logs/`, `output/`, `models/*.pkl`, `.env`, caches; no local `.env` secret is copied into the image. Good.
 
@@ -62,10 +63,10 @@ Findings:
 
 - `finsight-db`: image `timescale/timescaledb:latest-pg16` (floating `latest` tag; reproducibility risk), port `5432:5432`, `POSTGRES_DB: finsight`, `POSTGRES_USER: postgres`, `POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD env var}` (fails fast if unset), named volume `pgdata:/var/lib/postgresql/data`, `pg_isready -U postgres -d finsight` healthcheck (10s interval, 5s timeout, 5 retries).
 - `finsight`: builds target `production`, exposes 5000/5050, `environment: DATABASE_URL: postgresql://postgres:${DB_PASSWORD:?Set DB_PASSWORD env var}@finsight-db:5432/finsight`, `PYTHONPATH=/app`, bind mounts `./data`, `./models`, `./logs`, `depends_on.finsight-db.condition: service_healthy`, `restart: unless-stopped`.
-- Backend selection: compose does not set `DB_BACKEND`; the image copies repository `config.json` which has `database.backend = "timescaledb"` and `DATABASE_URL` comes from environment. If `config.json` changes or is absent, backend selection/fallback could silently become SQLite. The new CI Docker step asserts `db_layer.get_backend_name() == "timescaledb"` after connecting; it has not executed.
-- `DATABASE_URL` interpolates `${DB_PASSWORD}` raw into a URL. Passwords containing URL-reserved characters (`@`, `:`, `/`, `#`, `%`, etc.) would produce an invalid connection URL. Use URL-encoded password or a separately supplied full `DATABASE_URL` secret for production.
-- Compose healthcheck only proves the DB accepts `pg_isready`; it does not check extension availability or schema migration success.
-- `docker compose config` / build / up / down could not be run locally.
+- Backend selection: compose does not set `DB_BACKEND`; the image copies repository `config.json` which has `database.backend = "timescaledb"` and `DATABASE_URL` comes from environment. If `config.json` changes or is absent, backend selection/fallback could silently become SQLite. The CI Docker step asserts `db_layer.get_backend_name() == "timescaledb"` after connecting; it passed in remote runs `51950191337` and `52031925650` (`PostgreSQL backend verified`).
+- `DATABASE_URL` interpolates `${DB_PASSWORD}` raw into a URL. Passwords containing URL-reserved characters (`@`, `:`, `/`, `#`, `%`, etc.) would produce an invalid connection URL. Remote CI only exercises `ci-test-password`. Use URL-encoded password or a separately supplied full `DATABASE_URL` secret for production.
+- Compose healthcheck only proves the DB accepts `pg_isready`; it does not check extension availability or schema migration success. In remote CI, `finsight-db` reached `Healthy` before `finsight` started.
+- `docker compose config` was not run; `docker compose build`, `up -d`, `/healthz` polling, backend assertion and `down -v` executed successfully in remote CI run `52031925650`.
 
 ---
 
@@ -112,28 +113,37 @@ Controlled synthetic test: temp working directory with `data/monitoring.db` cont
 ### 4.3 Health checks
 
 - `/healthz`: source review and Flask test-client runs on PG and SQLite returned 200 `{"status":"ok"}`. It is intentionally public/liveness-only; no DB query. It does not expose portfolio data.
-- Compose DB healthcheck `pg_isready -U postgres -d finsight` has not run in Docker. Local temp PG `pg_isready` worked.
-- Dockerfile `HEALTHCHECK` has not run in a container.
-- Recommended: add a separate readiness endpoint (e.g., database `SELECT 1` with timeout, reporting backend) if container orchestration should fail on DB loss, and use it in for CI/compose readiness while keeping `/healthz` lightweight. No new endpoint was added in this pass.
+- Compose DB healthcheck `pg_isready -U postgres -d finsight` ran in remote CI run `52031925650`; `finsight-db` reported `Healthy` before `finsight` started. Local temp PG `pg_isready` also worked.
+- Dockerfile `HEALTHCHECK` execution itself has not been independently verified; remote CI polls `http://localhost:5000/healthz` with curl and observed `dashboard /healthz responded`.
+- Recommended: add a separate readiness endpoint (e.g., database `SELECT 1` with timeout, reporting backend) if container orchestration should fail on DB loss, and use it for CI/compose readiness while keeping `/healthz` lightweight. No new endpoint was added in this pass.
 
 ---
 
-## 5. CI Docker job coverage (configured, NOT RUN)
+## 5. CI Docker job coverage (verified in remote CI run `52031925650`)
 
 `.github/workflows/ci.yml` `docker` job (depends on lint/typecheck/compile/test/smoke-api):
 
 1. `docker compose build` with `DB_PASSWORD=ci-test-password`.
 2. `docker compose up -d`; polls `curl -fsS http://localhost:5000/healthz` up to 30 times x 2s; dumps logs on failure.
-3. New step `Verify PostgreSQL backend connectivity`: `docker compose exec -T finsight python -c` imports `db_layer`, calls `get_sync_connection()`, asserts `get_backend_name() == 'timescaledb'`, executes `SELECT 1`. This would catch silent SQLite fallback if the app is misconfigured.
-4. `docker compose down -v` always.
+3. `Verify PostgreSQL backend connectivity`: `docker compose exec -T finsight python -c` imports `db_layer`, calls `get_sync_connection()`, asserts `get_backend_name() == 'timescaledb'`, executes `SELECT 1`.
+4. `docker compose down -v` always, with `DB_PASSWORD=ci-test-password` supplied to the step so compose interpolation succeeds.
 
-Limitations: this still does not confirm a real hypertable (`create_hypertable` errors are swallowed) or migration script correctness; it only validates compose build/start, liveness, and primary PostgreSQL connectivity. Remote CI has not run.
+**Observed result (run `52031925650` on `b20d209`, 2026-12-27; job `docker` id `160881991668`, completed `success` 00:45:11Z):**
+
+- Step `Build images`: success, 00:36:50-00:44:23Z (pulled `python:3.11.15-slim` and `timescale/timescaledb:latest-pg16`).
+- Step `Start stack and verify dashboard health`: success, 00:44:23-00:44:58Z. `finsight-db` started and reached `Healthy`; `finsight` started; `dashboard /healthz responded` at 00:44:58Z.
+- Step `Verify PostgreSQL backend connectivity`: success, 00:44:58-00:44:59Z; printed `PostgreSQL backend verified`.
+- Step `Stop stack`: success, 00:44:59-00:45:09Z; `docker compose down -v` removed containers, volume and network.
+
+Earlier run `51950191337` on `19e7570` reached the same build/start/health/backend-assertion results but failed at the teardown step because `docker compose down -v` required `DB_PASSWORD`; fixed in `b20d209` and verified green in `52031925650`.
+
+Limitations: this still does not confirm a real hypertable (`create_hypertable` errors are swallowed) or migration script correctness, and the job does not run `pip-audit` inside the built image; it validates compose build/start, liveness, primary PostgreSQL connectivity and clean teardown.
 
 ---
 
 ## 6. Required follow-up
 
-1. Run `docker compose build`, `up -d`, `/healthz`, backend assertion, and `down -v` on a Docker-capable host or remote CI; verify image-level `pip-audit` (Python 3.11.9 image should report the 2 no-fix advisories only).
+1. Docker compose build/up/health/backend/teardown are now verified in remote CI (`52031925650`); local Docker runtime is still unverified. Verify Dockerfile `HEALTHCHECK` behavior, run image-level `pip-audit` (Python 3.11.15 image should report the 2 no-fix advisories), and consider non-root runtime/pinned base image.
 2. Validate TimescaleDB extension on `timescale/timescaledb:latest-pg16`: `CREATE EXTENSION IF NOT EXISTS timescaledb`, `create_hypertable` succeeds, schema/queries work; prefer pinning image tag/digest; consider failing or warning visibly when hypertable creation fails.
 3. Fix/replace migration scripts (real row inserts with conflict handling and type mapping; fail non-zero on skipped/failed tables; safe CLI); align schema with `_MONITORING_SCHEMA`; validate against real TimescaleDB and backups.
-4. Add readiness check for DB if required by deployment, and URL-encode password interpolation or pass full `DATABASE_URL`.
+4. Add readiness check for DB if required by deployment, URL-encode password interpolation or pass full `DATABASE_URL`, and verify image/container behavior locally when Docker is available.
