@@ -11,12 +11,14 @@
 > SoupSieve marker is now `python_full_version >= "3.11"` so 3.11.0-3.11.4 fail
 > resolution fail-closed; `Dockerfile` base is now `python:3.11.15-slim`; CI
 > `smoke-api` now has a `["3.10","3.11.15"]` matrix and Docker job asserts
-> PostgreSQL backend. Hardening commits `40df9f2`, `19e7570`, `b20d209` were
+> PostgreSQL backend. Hardening commits `40df9f2`, `19e7570`, `b20d209` and
+> docs-only commits `1552a7d`, `4ed2c76` were
 > pushed to `origin/v1.2.0-deps-ci-hardening`; draft PR #21 is open against
-> `main`. Remote CI run `52031925650` on `b20d209` completed **success**
+> `main` with head `4ed2c76`. Remote CI run `52031925650` on `b20d209` completed **success**
 > (2026-12-27T00:45:12Z) across all 11 jobs (lint, typecheck, compile, SAST,
 > security/smoke-api/test on 3.10 and 3.11.15, and Docker build/compose/
-> `/healthz`/backend assertion/teardown). Local Docker remains unavailable;
+> `/healthz`/backend assertion/teardown); docs-only head `4ed2c76` also
+> completed **success** in run `52153083074` (all 11 jobs green). Local Docker remains unavailable;
 > real TimescaleDB extension/hypertable behavior (CI ran the TimescaleDB image
 > but has no explicit extension/hypertable assertion), migration-script
 > defects, built-image audit, live feeds, production ML calibration and
@@ -67,7 +69,7 @@ test service: ['postgres']
 docker steps: 5 (build, start/health, backend assertion, teardown)
 ```
 
-Remote verification: run `52031925650` on `b20d209` completed **success** across all 11 jobs (details in section 4.5).
+Remote verification: run `52031925650` on `b20d209` completed **success** across all 11 jobs (details in section 4.5); docs-only head `4ed2c76` also passed run `52153083074` with all 11 jobs green.
 
 ---
 
@@ -146,7 +148,7 @@ The 3.10 audit's exit 0 means no *actionable* fix installable on Python 3.10 was
 
 ### 4.5 Remote CI
 
-**Green.** Hardening commits `40df9f2`, `19e7570` and `b20d209` were pushed to `origin/v1.2.0-deps-ci-hardening`; draft PR #21 is open against `main`. Final run `52031925650` on `b20d209` completed **success** (2026-12-27T00:31:44Z-00:45:12Z) across all 11 jobs: `lint`, `typecheck`, `compile`, `sast` (secret scan clean, artifact `17944602147`), `security (3.10)`, `security (3.11.15)`, `smoke-api (3.10)` / `(3.11.15)` (33 passed, 2 skipped each), `test (3.10)` / `(3.11.15)` (868 passed, 1 skipped each), and `docker` (build, compose up/healthy, `/healthz` response, `PostgreSQL backend verified`, `docker compose down -v`). Earlier failures — run `51947386671` on `40df9f2` (`sast` four synthetic fixtures; `3.11.9` unavailable on Ubuntu 26.04) and run `51950191337` on `19e7570` (Docker teardown missing `DB_PASSWORD`) — were fixed in `19e7570`/`b20d209` and verified green in `52031925650`. PR #19 and PR #20 were inspected read-only via the public GitHub API and were not modified.
+**Green.** Hardening commits `40df9f2`, `19e7570` and `b20d209` were pushed to `origin/v1.2.0-deps-ci-hardening`; draft PR #21 is open against `main`. Final run `52031925650` on `b20d209` completed **success** (2026-12-27T00:31:44Z-00:45:12Z) across all 11 jobs: `lint`, `typecheck`, `compile`, `sast` (secret scan clean, artifact `17944602147`), `security (3.10)`, `security (3.11.15)`, `smoke-api (3.10)` / `(3.11.15)` (33 passed, 2 skipped each), `test (3.10)` / `(3.11.15)` (868 passed, 1 skipped each), and `docker` (build, compose up/healthy, `/healthz` response, `PostgreSQL backend verified`, `docker compose down -v`). Earlier failures — run `51947386671` on `40df9f2` (`sast` four synthetic fixtures; `3.11.9` unavailable on Ubuntu 26.04) and run `51950191337` on `19e7570` (Docker teardown missing `DB_PASSWORD`) — were fixed in `19e7570`/`b20d209` and verified green in `52031925650`. Docs-only commit `1552a7d` failed `sast` on a documentation-line false positive (run `52152217662`, cancelled), fixed in `4ed2c76`; run `52153083074` on `4ed2c76` (2026-12-27T18:33:07Z-18:43:55Z) completed **success** across all 11 jobs including `docker` job id `161270117048`. PR #19 and PR #20 were inspected read-only via the public GitHub API and were not modified.
 
 ---
 

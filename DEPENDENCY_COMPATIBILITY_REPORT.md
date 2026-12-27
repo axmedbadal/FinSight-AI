@@ -8,11 +8,13 @@
 > `lightgbm` CVE-2026-92786), not 0; Python 3.10.20 reports 96 blocked
 > advisories. Current counts/results are in `SECURITY_REMEDIATION_REPORT.md`
 > and `V1_2_0_RELEASE_BLOCKER_REPORT.md`. Hardening commits `40df9f2`,
-> `19e7570` and `b20d209` were pushed to `origin/v1.2.0-deps-ci-hardening`;
-> draft PR #21 is open against `main` (`main` remains `3858115`). Remote CI
+> `19e7570` and `b20d209`, plus docs-only `1552a7d` and `4ed2c76`, were
+> pushed to `origin/v1.2.0-deps-ci-hardening`;
+> draft PR #21 is open against `main` (`main` remains `3858115`), head `4ed2c76`. Remote CI
 > run `52031925650` on `b20d209` completed **success** across all 11 jobs
 > (lint, typecheck, compile, SAST, security/smoke-api/test on 3.10 and
-> 3.11.15, and Docker build/start/health/backend assertion/teardown).
+> 3.11.15, and Docker build/start/health/backend assertion/teardown);
+> docs-only head `4ed2c76` also passed run `52153083074` (all 11 jobs green).
 > Release verdict remains **NOT READY FOR RELEASE** (real TimescaleDB
 > extension/hypertable behavior, migration-script fixes, residual advisory
 > acceptance, built-image audit, live feeds and production ML calibration
@@ -22,8 +24,9 @@
 **Branch:** `v1.2.0-deps-ci-hardening` (created from `v1.2.0-engineering` at `99db06b`; `origin/main` is `3858115`)
 **Scope:** SoupSieve marker correction, Dependabot PR #20 review (52 updates), Python 3.10/3.11 compatibility, and CI test coverage.
 **Status:** Dependency work committed on the hardening branch and pushed
-(`40df9f2`, `19e7570`, `b20d209`), with draft PR #21 open and remote CI run
-`52031925650` green (see superseding note). No merge, tag or release.
+(`40df9f2`, `19e7570`, `b20d209`, plus docs-only `1552a7d`, `4ed2c76`; PR head
+`4ed2c76`), with draft PR #21 open and remote CI runs `52031925650` and
+`52153083074` green (see superseding note). No merge, tag or release.
 
 ---
 

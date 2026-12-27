@@ -307,13 +307,14 @@ baselines.
 The **v1.2.0 engineering changes** are on pushed branches: `v1.2.0-engineering`
 (7 code commits `ec6c4a1` through `87a7829`, plus the documentation commit) and
 `v1.2.0-deps-ci-hardening` (hardening commits `40df9f2`, `19e7570`, `b20d209`,
-plus documentation updates). **Draft PR #21** is open against `main` for
+docs commits `1552a7d`, `4ed2c76`; PR head `4ed2c76`). **Draft PR #21** is open against `main` for
 review, but the changes remain **unreviewed, unmerged and unreleased**. `main`
 and `origin/main` remain at `3858115`; no merge, tag or release exists for
 v1.2.0. Remote CI run `52031925650` on `b20d209` completed **success** across
 all 11 jobs (lint, typecheck, compile, SAST, security/smoke-api/test on Python
 3.10 and 3.11.15, and Docker build/start/`/healthz`/PostgreSQL backend
-assertion/teardown). The release verdict is still **NOT READY FOR RELEASE**
+assertion/teardown). Docs-only head `4ed2c76` also completed **success** in
+run `52153083074` (all 11 jobs green). The release verdict is still **NOT READY FOR RELEASE**
 because the blockers below remain open. PR #20 dependency review, verification
 evidence and open items are recorded in
 [`V1_2_0_ENGINEERING_AUDIT.md`](V1_2_0_ENGINEERING_AUDIT.md),

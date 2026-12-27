@@ -1,12 +1,15 @@
 # FinSight AI v1.2.0 - Draft Release Notes
 
-**Status:** DRAFT — hardening commits `40df9f2`, `19e7570`, `b20d209` on
+**Status:** DRAFT — hardening commits `40df9f2`, `19e7570`, `b20d209` and
+docs-only commits `1552a7d`, `4ed2c76` on
 `v1.2.0-deps-ci-hardening` (extending the earlier `v1.2.0-engineering` commits
 `ec6c4a1`, `7bee834`, `a1d45a7`, `35469a0`, `e1ccfa9`, `d468d1c`, `87a7829`,
-plus documentation) are pushed and open as **draft PR #21** against `main`.
+plus documentation) are pushed and open as **draft PR #21** against `main`
+(head `4ed2c76`).
 **Not merged, not tagged, not released, and not ready for release.** Latest
 published release remains `v1.1.0`. Remote CI run `52031925650` on `b20d209`
-completed **success** across all 11 jobs, including Docker compose smoke.
+completed **success** across all 11 jobs, including Docker compose smoke;
+docs-only head `4ed2c76` also passed run `52153083074` with all 11 jobs green.
 
 **Date:** 2026-12-19
 
@@ -49,12 +52,15 @@ completed **success** across all 11 jobs, including Docker compose smoke.
 
 - Remote CI run `52031925650` on `b20d209` completed **success**
   (2026-12-27T00:31:44Z-00:45:12Z) across all 11 jobs: `lint`, `typecheck`,
-  `compile`, `sast` (Bandit high/high clean; detect-secrets `0 files with
-  findings`), `security` (3.10 + 3.11.15), `smoke-api` (3.10 + 3.11.15; 33
+  `compile`, `sast` (Bandit high/high clean; detect-secrets scan clean), `security` (3.10 + 3.11.15), `smoke-api` (3.10 + 3.11.15; 33
   passed, 2 skipped each), `test` (3.10 + 3.11.15; 868 passed, 1 skipped each
   with the TimescaleDB service), and `docker` (image build, compose stack
   up/healthy, `/healthz` response, `PostgreSQL backend verified`, and
   `docker compose down -v` teardown).
+- Docs-only head `4ed2c76` also completed **success** in run `52153083074`
+  (2026-12-27T18:33:07Z-18:43:55Z) across all 11 jobs; intermediate commit
+  `1552a7d` failed `sast` on a documentation-line false positive (run
+  `52152217662`, cancelled) fixed in `4ed2c76`.
 - Local clean venvs Python 3.10.20 and 3.11.15 against temporary plain
   PostgreSQL 12.2: full suite **868 passed, 1 skipped** on both; requirements
   tests **25 passed** on both; targeted security/auth **20 passed**; `pip

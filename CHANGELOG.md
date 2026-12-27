@@ -87,7 +87,8 @@ not merged, tagged or released. Latest published release remains `1.1.0`.
 > (2026-12-27T00:45:12Z) across all 11 jobs: lint, typecheck, compile, SAST,
 > security/smoke-api/test on 3.10 and 3.11.15, and Docker (build, compose
 > up/healthy, `/healthz` response, `PostgreSQL backend verified`, and
-> `docker compose down -v` teardown). Still **NOT RUN / NOT EXPLICITLY
+> `docker compose down -v` teardown). Docs-only head `4ed2c76` also completed
+> **success** in run `52153083074` (all 11 jobs green; PR #21 remains draft). Still **NOT RUN / NOT EXPLICITLY
 > VERIFIED:** real TimescaleDB extension/hypertable behavior on the CI
 > TimescaleDB image, Dockerfile `HEALTHCHECK` execution, built-image
 > `pip-audit`, and live feeds/production ML calibration. Migration scripts

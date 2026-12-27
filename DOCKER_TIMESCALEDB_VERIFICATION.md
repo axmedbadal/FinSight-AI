@@ -135,7 +135,7 @@ Controlled synthetic test: temp working directory with `data/monitoring.db` cont
 - Step `Verify PostgreSQL backend connectivity`: success, 00:44:58-00:44:59Z; printed `PostgreSQL backend verified`.
 - Step `Stop stack`: success, 00:44:59-00:45:09Z; `docker compose down -v` removed containers, volume and network.
 
-Earlier run `51950191337` on `19e7570` reached the same build/start/health/backend-assertion results but failed at the teardown step because `docker compose down -v` required `DB_PASSWORD`; fixed in `b20d209` and verified green in `52031925650`.
+Earlier run `51950191337` on `19e7570` reached the same build/start/health/backend-assertion results but failed at the teardown step because `docker compose down -v` required `DB_PASSWORD`; fixed in `b20d209` and verified green in `52031925650`. Docs-only head `4ed2c76` re-ran the Docker job successfully in run `52153083074` (job id `161270117048`, 2026-12-27T18:37:44-18:43:55Z, all five steps green).
 
 Limitations: this still does not confirm a real hypertable (`create_hypertable` errors are swallowed) or migration script correctness, and the job does not run `pip-audit` inside the built image; it validates compose build/start, liveness, primary PostgreSQL connectivity and clean teardown.
 

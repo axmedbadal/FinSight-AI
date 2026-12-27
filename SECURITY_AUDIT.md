@@ -8,7 +8,9 @@
 > `main` (`main` remains `3858115`). Remote CI run `52031925650` on `b20d209`
 > completed **success** (2026-12-27T00:45:12Z) across all 11 jobs (lint,
 > typecheck, compile, SAST, security/smoke-api/test on 3.10 and 3.11.15, and
-> Docker build/compose/health/backend assertion/teardown). Authoritative
+> Docker build/compose/health/backend assertion/teardown). Docs-only head
+> `4ed2c76` also completed **success** in run `52153083074` (all 11 jobs
+> green; PR #21 remains draft). Authoritative
 > current results:
 > - Python 3.11.15 audit: exit 0, 273 resolved, **2 blocked no-fix advisories**
 >   (`pillow 13.0.0` CVE-2026-137940, `lightgbm 4.7.0` CVE-2026-92786), not 0.
@@ -36,7 +38,8 @@ audit was verified on the shared Python 3.10.7 environment; the 2026-12-21
 hardening snapshot below is retained for history (its "867 passed" and
 "0 advisories on 3.11.15" figures are stale). Hardening commits were pushed to
 `origin/v1.2.0-deps-ci-hardening`; remote CI run `52031925650` on `b20d209`
-is green across all 11 jobs. Local Docker remains unavailable; local
+is green across all 11 jobs, and docs-only head `4ed2c76` passed run
+`52153083074` (all 11 jobs green). Local Docker remains unavailable; local
 TimescaleDB is absent and real TimescaleDB extension/hypertable behavior is
 not explicitly verified. No merge, tag or release was performed. See
 `PYTHON_311_CI_VERIFICATION.md` and the reports above.
@@ -68,7 +71,7 @@ not explicitly verified. No merge, tag or release was performed. See
 | PR #20 dependency review | Completed + verified (review); PR not merged | 14 of 52 target floors require Python >=3.11: 12 unmarked updates would break the 3.10 floor (`accelerate`, `black`, `matplotlib`, `numpy`, `pandas`, `pre-commit`, `scikit-learn`, `scipy`, `shap`, `torch`, `transformers`, `websockets`), while `filelock` and `soupsieve` are marker-gated (`soupsieve` marker corrected to `python_full_version >= "3.11.5"`). The 38 metadata-compatible updates were not merged to avoid unverified major upgrades. Full assessment in `DEPENDENCY_COMPATIBILITY_REPORT.md`. |
 | Socket.IO test-client compatibility | Completed + verified locally | Fresh install resolved `Flask-SocketIO 5.7.3` / `python-socketio 5.20.0`, where a rejected handshake returns a disconnected test client instead of raising `ConnectionRefusedError`. Server rejection is unchanged (warning logged, `is_connected() is False`). `tests/unit/test_security_hardening.py` now uses `_assert_socket_connect_rejected()` to accept both behaviors and assert the client is disconnected and `get_received()` raises `not connected`; targeted 13 passed on 3.11.15 and full suites pass on both 3.10.20 and 3.11.15. |
 | Docker healthcheck regression | Completed + verified locally | SEC-1 made the old healthcheck URL (`/api/monitoring/components/status`) require auth, causing unhealthy containers. Added minimal unauthenticated `GET /healthz` (no portfolio, signal or config data), changed `Dockerfile` healthcheck to it with timeout=3, updated `DEPLOYMENT.md`, added regression test `test_healthz_is_unauthenticated_and_minimal`. Container runtime itself remains **NOT RUN** locally (Docker unavailable). |
-| CI SAST/security scan jobs | Completed + verified remotely | Jobs in `.github/workflows/ci.yml`; remote CI run `52031925650` green (`sast`: Bandit high/high clean, detect-secrets scan clean; `security (3.10)` and `security (3.11.15)` green). |
+| CI SAST/security scan jobs | Completed + verified remotely | Jobs in `.github/workflows/ci.yml`; remote CI runs `52031925650` (code head `b20d209`) and `52153083074` (docs-only head `4ed2c76`) green (`sast`: Bandit high/high clean, detect-secrets scan clean; `security (3.10)` and `security (3.11.15)` green). |
 | Repository hygiene | Completed + verified (existing) | `.env` ignored; no credentials tracked; token prefix not logged; private vulnerability reporting documented in `SECURITY.md`. Secret scan clean on tracked/new files. |
 
 ---
@@ -141,7 +144,7 @@ not explicitly verified. No merge, tag or release was performed. See
 **Security assessment:** No known locally reproducible high-severity security
 bypass remains in the audited scope. Local SAST, secret scan, dependency audit
 and full test suite pass in clean Python 3.10.20 and 3.11.15 environments, and
-remote CI run `52031925650` is green across all 11 jobs including `sast`,
+remote CI run `52031925650` (and docs-only run `52153083074`) is green across all 11 jobs including `sast`,
 `security`, `test`, `smoke-api` and Docker compose smoke. Python 3.11.15
 reports **2 non-actionable no-fix advisories** (`pillow` CVE-2026-137940,
 `lightgbm` CVE-2026-92786), not 0, while Python 3.10.20 retains 96 blocked
