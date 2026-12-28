@@ -87,10 +87,16 @@ jobs:
         run: python scripts/import_smoke.py
       - name: Run test suite
         run: |
+          set +e
           pytest tests/ -q --tb=short --timeout=120 \
             --ignore=tests/test_monitor_startup_smoke.py \
             --ignore=tests/test_other_modes_smoke.py \
-            --ignore=tests/test_trade_mode_smoke.py
+            --ignore=tests/test_trade_mode_smoke.py 2>&1 | tee /tmp/pytest.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^(FAILED|ERROR)|^E   |^_{3,}|Error" /tmp/pytest.log | head -n 45 | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          exit "$status"
         env:
           DATABASE_URL: postgresql://postgres:testpass@localhost:5432/finsight
           MIGRATION_REQUIRE_DATABASE: "1"
@@ -147,8 +153,14 @@ jobs:
           MIGRATION_REQUIRE_DATABASE: "1"
       - name: Genuine TimescaleDB migration integration
         run: |
+          set +e
           pytest tests/integration/test_migration_timescale_integration.py \
-            -q --tb=short --timeout=300
+            -q --tb=short --timeout=300 2>&1 | tee /tmp/ts.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^(FAILED|ERROR)|^E   |^_{3,}|Error" /tmp/ts.log | head -n 45 | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          exit "$status"
         env:
           DATABASE_URL: postgresql://postgres:ci-test-password@localhost:5433/finsight_ts
           MIGRATION_REQUIRE_DATABASE: "1"

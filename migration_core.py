@@ -1471,7 +1471,7 @@ def _build_indexes_and_fks(
         if idx.origin == "u" or idx.name.startswith("sqlite_autoindex"):
             name = "uq_" + table.name + "_" + "_".join(mapped_cols)
             if len(name) > 60:
-                name = name[:45] + "_" + hashlib.sha1(name.encode()).hexdigest()[:10]
+                name = name[:45] + "_" + hashlib.sha256(name.encode()).hexdigest()[:10]
         else:
             name = idx.name
         base_name = name
@@ -1502,7 +1502,7 @@ def _build_indexes_and_fks(
             warnings.append(f"foreign key {fk.fk_id} on {table.name!r} references unmapped local columns")
             continue
         name_seed = f"{table.name}:{fk.fk_id}:{','.join(cols)}:{fk.ref_table}:{','.join(ref_cols)}"
-        fk_name = "fk_" + hashlib.sha1(name_seed.encode()).hexdigest()[:16]
+        fk_name = "fk_" + hashlib.sha256(name_seed.encode()).hexdigest()[:16]
         foreign_keys.append(
             PlannedForeignKey(
                 name=fk_name,
