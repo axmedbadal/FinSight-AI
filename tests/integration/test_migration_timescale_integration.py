@@ -46,7 +46,7 @@ def _ts_source(path: Path) -> Path:
             CREATE TABLE metrics (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
-                value TEXT NOT NULL,
+                value TEXT,
                 timestamp DATETIME NOT NULL,
                 metric_type TEXT NOT NULL,
                 severity TEXT DEFAULT 'normal',

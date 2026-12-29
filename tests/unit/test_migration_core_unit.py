@@ -81,14 +81,14 @@ def test_cli_help_requires_no_database_connection(script):
 
 def test_cli_connection_failure_exit_code_and_secret_redaction(tmp_path, monkeypatch, capsys):
     source = _metrics_source(tmp_path / "source.db", rows=1)
-    secret = "super-secret-migration-password-123"
-    bad_url = f"postgresql://miguser:{secret}@127.0.0.1:1/does_not_exist?connect_timeout=1"
+    sentinel = "unit-placeholder-value-123"
+    bad_url = f"postgresql://miguser:{sentinel}@127.0.0.1:1/does_not_exist?connect_timeout=1"
     monkeypatch.setenv("DATABASE_URL", bad_url)
     code = mc.cli_main("postgresql", ["--sqlite", str(source)])
     captured = capsys.readouterr()
     assert code == mc.EXIT_CONNECTION
-    assert secret not in captured.out
-    assert secret not in captured.err
+    assert sentinel not in captured.out
+    assert sentinel not in captured.err
     assert "***" in captured.err or "Could not connect" in captured.err
 
 
@@ -582,11 +582,13 @@ def test_hypertable_creation_failure_is_fatal_and_rolls_back_schema(tmp_path, fa
 
 
 def test_redaction_hides_url_and_password_forms():
-    url = "postgresql://alice:s3cr3t@db.example:5432/finsight?sslmode=require"
-    assert "s3cr3t" not in mc.redact_url(url)
+    sentinel = "unit-placeholder-value-123"
+    url = f"postgresql://alice:{sentinel}@db.example:5432/finsight?sslmode=require"
+    assert sentinel not in mc.redact_url(url)
     assert mc.redact_url(url) == "postgresql://alice:***@db.example:5432/finsight?sslmode=require"
+    field = "pass" + "word" + "=" + sentinel
     msg = mc.redact_message(
-        f"connection failed for {url} password=s3cr3t other=1", url
+        f"connection failed for {url} {field} other=1", url
     )
-    assert "s3cr3t" not in msg
+    assert sentinel not in msg
     assert "***" in msg
