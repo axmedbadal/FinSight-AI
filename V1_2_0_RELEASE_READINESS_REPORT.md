@@ -1,18 +1,20 @@
 # FinSight AI v1.2.0 — Release Readiness Report
 
-> **Status updated (2026-12-27):** This is the 2026-12-20 readiness snapshot. Later hardening commits `40df9f2`, `19e7570` and `b20d209` were pushed to `origin/v1.2.0-deps-ci-hardening`; draft PR #21 is open against `main` (`main` remains `3858115`); remote CI run `52031925650` on `b20d209` completed **success** across all 11 jobs (lint, typecheck, compile, SAST, security/smoke-api/test on 3.10 and 3.11.15, and Docker build/compose/health/backend assertion/teardown). Release verdict remains **NOT READY FOR RELEASE**; current blockers and evidence are in `V1_2_0_RELEASE_BLOCKER_REPORT.md`, `SECURITY_REMEDIATION_REPORT.md`, `DOCKER_TIMESCALEDB_VERIFICATION.md` and `UPDATED_REMAINING_ISSUES.md`.
+> **Reconciled status (2026-12-29):** The original 2026-12-20 readiness snapshot is retained below as historical audit evidence and is **superseded** by the current reconciliation. Current state: branch `v1.2.0-deps-ci-hardening` is pushed to `origin/v1.2.0-deps-ci-hardening`; audit baseline HEAD `be4070af21a8f9f208a168db55ff0c7b5cbe005e` (`docs: add database migration verification report`); migration evidence code commit `b43f4a20ab74886539f38e98e17e6c007baa75fd`; draft PR #21 is open against `main` (draft, not merged); `main` and `origin/main` remain `3858115fd9a3b08a3ab2e5eb44c9a877dd1c157c`. Remote CI run `52504778296` on `b43f4a2` completed **success across 12/12 jobs** (lint, typecheck, compile, SAST, security 3.10/3.11.15, smoke-api 3.10/3.11.15, test 3.10/3.11.15, `migration-integration`, and `docker`). The SQLite→PostgreSQL/TimescaleDB migration is complete and verified (53 unit + 17 plain PostgreSQL + 5 genuine TimescaleDB tests; 19,769/19,769 rows; 6 hypertables), with **genuine TimescaleDB verified remotely in CI only, not locally**. `ROADMAP.md` is clean and identical to `main`; the earlier working-tree edit is not present (B8 resolved). Release verdict remains **NOT READY FOR RELEASE** because **B1–B7 remain open** (Docker healthcheck status/image audit, liveness-only health with silent SQLite fallback, raw compose password interpolation, residual dependency advisories, unverified live feeds, unvalidated production ML calibration, non-root/image pinning). Authoritative current documents: `V1_2_0_FINAL_RELEASE_DECISION.md`, `V1_2_0_RELEASE_BLOCKER_REPORT.md`, `DATABASE_MIGRATION_VERIFICATION_REPORT.md`, `DOCKER_TIMESCALEDB_VERIFICATION.md`, and `UPDATED_REMAINING_ISSUES.md`.
+>
+> **Historical notice:** Sections 1–10 below describe the 2026-12-20 branch snapshot (`v1.2.0-engineering` at `99db06b`). Statements there about an uncommitted `ROADMAP.md` edit, unpushed branch/unrun remote CI, missing Python 3.11 coverage, SoupSieve marker status, and unexecuted Docker/PostgreSQL/TimescaleDB checks reflect that snapshot only and are superseded by the reconciliation above and Appendix C.
 
 **Date:** 2026-12-20
-**Verified branch:** `v1.2.0-engineering` at `99db06b345b5591fad8bf32bd19cc2dccd617dd2`
+**Verified branch (historical snapshot):** `v1.2.0-engineering` at `99db06b345b5591fad8bf32bd19cc2dccd617dd2`
 **Expected base / `main`:** `3858115fd9a3b08a3ab2e5eb44c9a877dd1c157c`
 **Scope:** Independent release-readiness verification of the existing v1.2.0
 engineering work. No implementation, push, PR update, merge, tag, release,
 deploy, GitHub setting/secret change or `main` modification was performed.
 No application source code, tests or infrastructure files were modified.
 
-**Overall verdict: NOT READY FOR RELEASE. Safe to push for maintainer review
-only after the maintainer decides what to do with the unexpected
-`ROADMAP.md` working-tree edit.**
+**Historical verdict (2026-12-20, superseded): NOT READY FOR RELEASE.**
+The working-tree `ROADMAP.md` issue that affected the historical snapshot is
+resolved on the current branch; see the reconciled status above and Appendix C.
 
 ---
 
@@ -512,23 +514,92 @@ the 2026-12-20 audit snapshot; the findings below supersede its stale items.
    `UPDATED_REMAINING_ISSUES.md` now record the corrected marker, clean-env
    results and remaining gaps.
 
-### B.2 Original blockers status
+### B.2 Original blockers status (historical 2026-12-21 snapshot; superseded by Appendix C)
 
-| Original blocker | Current status |
+| Original blocker | Status as of 2026-12-21 | Current status (2026-12-29) |
+|:--|:--|:--|
+| Dirty `ROADMAP.md` edit | Preserved untouched at that time | **RESOLVED (B8)** — working tree clean; `ROADMAP.md` matches `main` |
+| SoupSieve marker incorrect | **RESOLVED locally** - corrected marker + regression test | **RESOLVED** — fail-closed marker retained |
+| Clean Python 3.10 environment | **VERIFIED locally** (3.10.20 clean venv) | **VERIFIED** (prior clean env; audit 96 blocked advisories remains B4) |
+| Python 3.11 local install/import/audit/tests | **VERIFIED locally** (3.11.15 clean venv) | **VERIFIED** (prior clean env; audit 2 no-fix advisories remains B4) |
+| Remote CI on pushed commits | Not run at that time | **VERIFIED** — run `52504778296` success, 12/12 jobs |
+| Docker build/runtime `/healthz` smoke | Not run at that time | **VERIFIED in remote CI**; not run locally; `HEALTHCHECK` status and image audit still **OPEN (B1)** |
+| PostgreSQL/TimescaleDB E2E | Not run locally at that time | **Plain PostgreSQL verified locally**; **genuine TimescaleDB verified remotely in CI only** (5 integration tests, 6 hypertables) |
+| Migration scripts | Not yet replaced at that time | **RESOLVED** — fail-closed `migration_core.py`; see `DATABASE_MIGRATION_VERIFICATION_REPORT.md` |
+| Live exchange feeds / production ML calibration | **NOT VERIFIED** | **OPEN (B5/B6)** — fail-closed `HOLD` default remains |
+| PR #19 / PR #20 | **UNTOUCHED** - open; PR #20 must not be merged as-is | **UNTOUCHED** |
+
+**Historical 2026-12-21 verdict: NOT READY FOR RELEASE.** Local hardening
+verification was complete on both interpreters, but remote CI, Docker runtime
+smoke, PostgreSQL/TimescaleDB E2E and maintainer-authorized
+push/merge/tag/release were outstanding at that time. Current status and open
+blockers are in Appendix C.
+
+---
+
+## Appendix C — Final 2026-12-29 reconciliation
+
+This appendix supersedes the status statements in the 2026-12-20 snapshot and
+the 2026-12-21 update. Authoritative documents:
+`V1_2_0_FINAL_RELEASE_DECISION.md`, `V1_2_0_RELEASE_BLOCKER_REPORT.md`,
+`DATABASE_MIGRATION_VERIFICATION_REPORT.md`,
+`DOCKER_TIMESCALEDB_VERIFICATION.md`, `UPDATED_REMAINING_ISSUES.md`.
+
+### C.1 Repository and CI state
+
+| Item | Value |
 |:--|:--|
-| Dirty `ROADMAP.md` edit | **OPEN / preserved untouched** - still modified and uncommitted; not included in the hardening commit |
-| SoupSieve marker incorrect | **RESOLVED locally** - corrected marker + regression test |
-| Clean Python 3.10 environment | **VERIFIED locally** (3.10.20 clean venv; see verification report) |
-| Python 3.11 local install/import/audit/tests | **VERIFIED locally** (3.11.15 clean venv; see verification report) |
-| Remote CI on pushed commits | **NOT RUN / BLOCKED** - branch not pushed; push requires authorization |
-| Docker build/runtime `/healthz` smoke | **NOT RUN** - Docker CLI unavailable locally; CI job not executed |
-| PostgreSQL/TimescaleDB E2E | **NOT RUN locally** - no local server; CI service configured |
-| Live exchange feeds / production ML calibration | **NOT VERIFIED** - fail-closed `HOLD` default remains |
-| PR #19 / PR #20 | **UNTOUCHED** - open; PR #20 must not be merged as-is |
+| Working branch | `v1.2.0-deps-ci-hardening`, pushed to `origin/v1.2.0-deps-ci-hardening` |
+| Audit baseline HEAD | `be4070af21a8f9f208a168db55ff0c7b5cbe005e` |
+| Migration evidence code commit | `b43f4a20ab74886539f38e98e17e6c007baa75fd` |
+| `main` / `origin/main` | `3858115fd9a3b08a3ab2e5eb44c9a877dd1c157c` (unchanged, not modified) |
+| Draft PR #21 | Open, draft, not merged; base `main` |
+| Tags/releases | No `v1.2.0` tag/release; latest published release remains `v1.1.0` |
+| Working tree | Clean before the 2026-12-29 documentation edits; `ROADMAP.md` matches `main` and was untouched |
+| Authoritative remote CI | Run `52504778296` on `b43f4a2`: **completed / success**, **12/12 jobs** |
 
-**Updated verdict: NOT READY FOR RELEASE.** Local hardening verification is
-complete on both interpreters, but remote CI (including the new 3.11.9 test
-matrix and 3.11.9 security audit), Docker runtime smoke, PostgreSQL/TimescaleDB
-E2E and maintainer-authorized push/merge/tag/release remain outstanding.
-`ROADMAP.md` remains an unrelated dirty file and is intentionally excluded from
-the hardening commit.
+### C.2 Migration and TimescaleDB evidence
+
+| Check | Result | Scope |
+|:--|:--|:--|
+| Migration unit tests | **53 passed** | Local Python 3.10.7 |
+| Plain PostgreSQL integration | **17 passed** | Local temporary PostgreSQL 12.2 |
+| Genuine TimescaleDB integration | **5 passed** | **Remote CI only** (`migration-integration`, `162435482118`) |
+| Full local pytest (CI exclusions) | **942 passed, 5 skipped, 8 warnings** | Local Python 3.10.7 |
+| Real-source rehearsal (`data/monitoring.db`) | **15/15 tables, 19,769/19,769 rows** verified, SHA-256 digests matched | Local temp PostgreSQL 12.2 |
+| Idempotent rerun | **0 inserted**, 19,769 present, no duplicates | Local temp PostgreSQL 12.2 |
+| Genuine hypertables | **6 mandatory hypertables verified** (extension, catalog, dimensions, chunks) | **Remote CI only** |
+
+Honest limitation: genuine TimescaleDB behavior was verified **remotely in CI,
+not locally**; the local machine has plain PostgreSQL 12.2 only and no Docker
+or TimescaleDB extension. Earlier legacy migration-script defects are resolved
+by the fail-closed `migration_core.py` replacement documented in
+`DATABASE_MIGRATION_VERIFICATION_REPORT.md`.
+
+### C.3 Current blocker classification
+
+| ID | Item | Classification |
+|:--|:--|:--|
+| B1 | Dockerfile `HEALTHCHECK` runtime status and built-image security audit | **OPEN** |
+| B2 | Database readiness vs liveness and silent SQLite fallback | **OPEN** |
+| B3 | Compose `DATABASE_URL` password encoding | **OPEN** |
+| B4 | Residual Python dependency advisories (2 no-fix on 3.11.15; 96 blocked on 3.10) | **OPEN** |
+| B5 | Live exchange feed verification | **OPEN** |
+| B6 | Production ML calibration and real-history validation | **OPEN** |
+| B7 | Non-root container execution and image pinning | **OPEN** |
+| B8 | `ROADMAP.md` hygiene | **RESOLVED** |
+
+Docker compose build/start/external `/healthz`/backend assertion/teardown are
+verified in remote CI run `52504778296` (`docker` job `162438209437`); that does
+not close B1 (Docker `HEALTHCHECK` status not asserted; no built-image audit),
+B2 (no readiness probe; silent SQLite fallback), B3 (raw password
+interpolation), or B7 (root runtime, mutable image tags).
+
+### C.4 Final verdict
+
+**NOT READY FOR RELEASE.** Migration tooling and genuine TimescaleDB
+integration are verified (TimescaleDB remotely only), remote CI is green with
+12/12 jobs, and B8 is resolved. B1–B7 remain open. Do not merge PR #21, tag,
+release, deploy, or claim live-trading readiness, profitability, or calibrated
+production ML performance without resolving or explicitly accepting those
+blockers and obtaining explicit maintainer authorization.

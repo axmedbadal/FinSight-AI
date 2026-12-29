@@ -1,6 +1,6 @@
 # Database Migration Verification Report — SQLite to PostgreSQL / TimescaleDB
 
-> **Status updated (2026-12-29):** Remote CI run `52504778296` for migration commit `b43f4a20ab74886539f38e98e17e6c007baa75fd` completed **success** across all 11 jobs, including `migration-integration` (plain PostgreSQL 16 plus genuine `timescale/timescaledb:latest-pg16`) and the full test matrix on Python 3.10 and 3.11.15. Local full pytest: **942 passed, 5 skipped**. Release verdict remains **NOT READY FOR RELEASE** overall.
+> **Status updated (2026-12-29):** Remote CI run `52504778296` for migration commit `b43f4a20ab74886539f38e98e17e6c007baa75fd` completed **success** across all 12 jobs, including `migration-integration` (plain PostgreSQL 16 plus genuine `timescale/timescaledb:latest-pg16`) and the full test matrix on Python 3.10 and 3.11.15. Local full pytest: **942 passed, 5 skipped**. Release verdict remains **NOT READY FOR RELEASE** overall; see `V1_2_0_FINAL_RELEASE_DECISION.md` for the reconciled blocker assessment.
 
 **Date:** 2026-12-29
 **Branch:** `v1.2.0-deps-ci-hardening` (draft PR #21 against `main`; not merged)
@@ -117,7 +117,7 @@ Covered scenarios include: dry-run leaves no schema/rows then real run verifies;
 ### 5.3 Full repository checks
 
 - Local full pytest command (matching CI, smoke scripts excluded): **942 passed, 5 skipped, 8 warnings in 505.07 s**, exit 0.
-- Remote CI run `52504778296` for `b43f4a20ab74886539f38e98e17e6c007baa75fd` completed **success** (updated `2026-12-29T11:04:45Z`) across all 11 jobs:
+- Remote CI run `52504778296` for `b43f4a20ab74886539f38e98e17e6c007baa75fd` completed **success** (updated `2026-12-29T11:04:45Z`) across all 12 jobs:
   - `lint` (`162435482697`), `typecheck` (`162435482518`), `compile` (`162435482617`), `sast` (`162435482656`), `security (3.10)` (`162435482517`), `security (3.11.15)` (`162435482550`), `smoke-api (3.10)` (`162435482610`), `smoke-api (3.11.15)` (`162435482700`), `docker` (`162438209437`) — all success.
   - `migration-integration` (`162435482118`) — success: migration unit tests, plain PostgreSQL 16 integration tests, and genuine TimescaleDB integration tests all passed.
   - `test (3.10)` (`162435482905`) and `test (3.11.15)` (`162435482568`) — success with `MIGRATION_REQUIRE_DATABASE=1` and `MIGRATION_REQUIRE_TIMESCALEDB=1`.
