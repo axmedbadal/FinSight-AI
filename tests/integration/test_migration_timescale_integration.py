@@ -335,6 +335,26 @@ def test_genuine_timescaledb_migration_creates_and_verifies_hypertables(
     )
     assert chunks[0][0] > 0
 
+    # Retry on an already-migrated database must be a verified, duplicate-free
+    # no-op (checked before application rows are added, because destination-only
+    # rows are intentionally reported as extra rows by verification).
+    code, captured = _run_json(monkeypatch, capsys, url, source, "--batch-size", "2")
+    assert code == 0, captured.err
+    second = json.loads(captured.out)
+    assert second["state_before"] == "already_migrated"
+    assert second["state_after"] == "already_migrated"
+    assert second["totals"]["inserted"] == 0
+    assert second["totals"]["already_present"] == 15
+    assert second["verification"]["ok"] is True
+    assert second["timescaledb"]["hypertables_created"] == []
+    assert set(second["timescaledb"]["hypertables_existing"]) == MANDATORY
+    assert pg_query(url, "SELECT COUNT(*) FROM metrics")[0][0] == 3
+    assert pg_query(url, "SELECT COUNT(*) FROM alerts")[0][0] == 2
+    assert pg_query(
+        url,
+        "SELECT COUNT(*) FROM _finsight_migration_ledger WHERE table_name = 'metrics'",
+    )[0][0] == 3
+
     # Application compatibility: serial ids keep working, including after the
     # hypertable was created (sequence resync), and alerts.id defaults to text.
     conn = psycopg2.connect(url)
@@ -355,24 +375,8 @@ def test_genuine_timescaledb_migration_creates_and_verifies_hypertables(
             assert isinstance(generated_id, str) and generated_id
     finally:
         conn.close()
-
-    # Retry on an already-migrated database must be a verified, duplicate-free no-op.
-    code, captured = _run_json(monkeypatch, capsys, url, source, "--batch-size", "2")
-    assert code == 0, captured.err
-    second = json.loads(captured.out)
-    assert second["state_before"] == "already_migrated"
-    assert second["state_after"] == "already_migrated"
-    assert second["totals"]["inserted"] == 0
-    assert second["totals"]["already_present"] == 15
-    assert second["verification"]["ok"] is True
-    assert second["timescaledb"]["hypertables_created"] == []
-    assert set(second["timescaledb"]["hypertables_existing"]) == MANDATORY
     assert pg_query(url, "SELECT COUNT(*) FROM metrics")[0][0] == 4
     assert pg_query(url, "SELECT COUNT(*) FROM alerts")[0][0] == 3
-    assert pg_query(
-        url,
-        "SELECT COUNT(*) FROM _finsight_migration_ledger WHERE table_name = 'metrics'",
-    )[0][0] == 3
 
 
 def test_timescaledb_interrupted_migration_resumes_cleanly(
