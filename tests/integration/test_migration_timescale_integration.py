@@ -209,17 +209,21 @@ def test_timescaledb_dry_run_does_not_create_extension_or_tables(
 ):
     url = require_or_skip_timescaledb
     source = _ts_source(tmp_path / "source.db")
-    assert pg_query(url, "SELECT 1 FROM pg_extension WHERE extname = 'timescaledb'") == []
+    # The TimescaleDB Docker image may pre-install the extension in newly
+    # created databases (via template1); both states are genuine TimescaleDB.
+    installed_before = bool(
+        pg_query(url, "SELECT 1 FROM pg_extension WHERE extname = 'timescaledb'")
+    )
     code, captured = _run_json(monkeypatch, capsys, url, source, "--dry-run")
     assert code == 0, captured.err
     report = json.loads(captured.out)
     assert report["dry_run"] is True
     assert report["mode"] == "timescaledb"
-    assert report["genuine_timescaledb"] is False
+    assert report["genuine_timescaledb"] is installed_before
     assert report["extension_created"] is False
     assert report["schema_committed"] is False
-    assert report["timescaledb"]["extension_installed_before"] is False
-    assert report["timescaledb"]["extension_would_be_created"] is True
+    assert report["timescaledb"]["extension_installed_before"] is installed_before
+    assert report["timescaledb"]["extension_would_be_created"] is (not installed_before)
     assert set(report["timescaledb"]["hypertables_required"]) == MANDATORY
     tables = {t["name"]: t for t in report["tables"]}
     assert all(t["hypertable"]["action"] in ("would_create", "none") for t in tables.values())
@@ -228,8 +232,11 @@ def test_timescaledb_dry_run_does_not_create_extension_or_tables(
         assert tables[name]["hypertable"]["action"] == "would_create"
     for name in ("alerts", "rejected_signals", "data_quality"):
         assert tables[name]["hypertable"]["required"] is False
-    # No writes at all: no extension, no tables.
-    assert pg_query(url, "SELECT 1 FROM pg_extension WHERE extname = 'timescaledb'") == []
+    # No writes at all: extension state unchanged and no tables exist.
+    installed_after = bool(
+        pg_query(url, "SELECT 1 FROM pg_extension WHERE extname = 'timescaledb'")
+    )
+    assert installed_after is installed_before
     tables_now = pg_query(
         url,
         "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()",
@@ -242,6 +249,9 @@ def test_genuine_timescaledb_migration_creates_and_verifies_hypertables(
 ):
     url = require_or_skip_timescaledb
     source = _ts_source(tmp_path / "source.db")
+    installed_before = bool(
+        pg_query(url, "SELECT 1 FROM pg_extension WHERE extname = 'timescaledb'")
+    )
     code, captured = _run_json(
         monkeypatch, capsys, url, source, "--batch-size", "2"
     )
@@ -250,7 +260,7 @@ def test_genuine_timescaledb_migration_creates_and_verifies_hypertables(
     assert report["ok"] is True
     assert report["mode"] == "timescaledb"
     assert report["genuine_timescaledb"] is True
-    assert report["extension_created"] is True
+    assert report["extension_created"] is (not installed_before)
     assert report["state_before"] == "fresh"
     assert report["state_after"] == "already_migrated"
     assert report["verification"]["performed"] is True
@@ -261,7 +271,7 @@ def test_genuine_timescaledb_migration_creates_and_verifies_hypertables(
     ts = report["timescaledb"]
     assert ts["extension_installed"] is True
     assert ts["extension_version"] == ext[0][0]
-    assert ts["extension_installed_before"] is False
+    assert ts["extension_installed_before"] is installed_before
     assert set(ts["hypertables_required"]) == MANDATORY
     assert set(ts["hypertables_verified"]) == MANDATORY
     assert set(ts["hypertables_created"]) == MANDATORY
