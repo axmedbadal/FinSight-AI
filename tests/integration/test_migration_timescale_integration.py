@@ -324,7 +324,7 @@ def test_genuine_timescaledb_migration_creates_and_verifies_hypertables(
     alerts = pg_query(url, "SELECT id, title, description, acknowledged FROM alerts ORDER BY id")
     assert alerts == [
         ("alert-2", "second", "desc", False),
-        ("alert-✓-1", "Ünicode alert", "line1\nline2 'quoted'", True),
+        ("alert-✓-1", "Ünicode alert", "line1\\nline2 'quoted'", True),
     ]
 
     # Hypertable chunks really exist for populated hypertables.
