@@ -135,14 +135,15 @@ class TestBinanceWSStreamer:
         streamer = BinanceWSStreamer(
             symbols=["SOLUSDT"], timeframes=["15m"]
         )
+        now_ms = int(time.time() * 1000)
         msg = {
             "data": {
                 "e": "kline",
-                "E": 1718000000000,
+                "E": now_ms,
                 "s": "SOLUSDT",
                 "k": {
-                    "t": 1718000000000,
-                    "T": 1718003600000,
+                    "t": now_ms,
+                    "T": now_ms + 900000,
                     "s": "SOLUSDT",
                     "i": "15m",
                     "o": "100.0",
@@ -165,14 +166,15 @@ class TestBinanceWSStreamer:
         streamer = BinanceWSStreamer(
             symbols=["SOLUSDT"], timeframes=["15m"]
         )
+        now_ms = int(time.time() * 1000)
         msg = {
             "data": {
                 "e": "kline",
-                "E": 1718000000000,
+                "E": now_ms,
                 "s": "BTCUSDT",
                 "k": {
-                    "t": 1718000000000,
-                    "T": 1718003600000,
+                    "t": now_ms,
+                    "T": now_ms + 900000,
                     "s": "BTCUSDT",
                     "i": "15m",
                     "o": "100.0",

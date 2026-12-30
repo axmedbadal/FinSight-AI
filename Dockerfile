@@ -1,34 +1,72 @@
+# syntax=docker/dockerfile:1
+#
+# Multi-stage, non-root production image.
 # Python 3.11.15 satisfies the patched dependency floors (Python 3.11.5+ is
-# required for soupsieve 4.x) and matches the verified CI interpreter. Python
-# 3.10 remains supported for local use but cannot install several patched
-# transitive releases.
-FROM python:3.11.15-slim AS base
-
-WORKDIR /app
+# required for soupsieve 4.x) and matches the verified CI interpreter. The
+# image is pinned by digest so rebuilds use the reviewed base image manifest;
+# refresh the digest deliberately when rotating the base image.
+FROM python:3.11.15-slim-bookworm@sha256:d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3 AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH="/opt/venv/bin:$PATH"
 
+WORKDIR /app
+
+# Build toolchain exists only in the builder stage and never ships in runtime.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         gcc libpq-dev && \
+    apt-get upgrade -y --no-install-recommends && \
     rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN python -m venv /opt/venv && \
+    /opt/venv/bin/pip install --no-cache-dir --upgrade pip && \
+    /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
 
-FROM base AS production
 
-COPY . .
+FROM python:3.11.15-slim-bookworm@sha256:d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3 AS production
 
-RUN mkdir -p data models logs output
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    VIRTUAL_ENV=/opt/venv \
+    PATH="/opt/venv/bin:$PATH"
+
+WORKDIR /app
+
+# Minimal runtime libraries only (libgomp1 for PyTorch/NumPy, libpq5 for
+# PostgreSQL client support); compilers and -dev headers stay in the builder.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        ca-certificates libgomp1 libpq5 && \
+    apt-get upgrade -y --no-install-recommends && \
+    rm -rf /var/lib/apt/lists/*
+
+# Dedicated unprivileged runtime account with no login shell.
+RUN groupadd --system --gid 10001 finsight && \
+    useradd --system --uid 10001 --gid finsight \
+        --home-dir /app --shell /usr/sbin/nologin finsight && \
+    mkdir -p /app/data /app/models /app/logs /app/output && \
+    chown -R finsight:finsight /app
+
+COPY --from=builder --chown=finsight:finsight /opt/venv /opt/venv
+COPY --chown=finsight:finsight . .
+
+USER 10001:10001
 
 EXPOSE 5000 5050
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000/healthz', timeout=3)" || exit 1
+# Readiness (not liveness): /readyz verifies the configured database answers
+# SELECT 1 and returns 503 when unavailable, so Docker reports unhealthy when
+# the DB-dependent service cannot persist state.
+HEALTHCHECK --interval=15s --timeout=8s --start-period=45s --retries=4 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/readyz', timeout=5)"]
 
 ENTRYPOINT ["python", "main.py"]
 CMD ["monitor"]

@@ -12,6 +12,7 @@ import asyncio
 import csv
 import json
 import logging
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -40,6 +41,19 @@ FRESHNESS_LIMITS = {
     "1d": 86400,
 }
 
+# A kline's open timestamp can legitimately be as old as one full candle
+# interval (e.g. an in-progress 4h candle). Reject older or far-future
+# payloads instead of letting a replayed/stale frame appear LIVE.
+TIMEFRAME_SECONDS = {
+    "5m": 300,
+    "15m": 900,
+    "1h": 3600,
+    "4h": 14400,
+    "1d": 86400,
+}
+MAX_FUTURE_SKEW_SECONDS = 60
+MALFORMED_DEGRADED_THRESHOLD = 3
+
 
 def normalize_symbol(symbol: str) -> str:
     return symbol.replace("USDT", "usdt").lower()
@@ -55,19 +69,45 @@ def build_multi_stream_url(streams: list[str]) -> str:
 
 def ohlcv_from_kline(kline: dict) -> dict | None:
     try:
+        if not isinstance(kline, dict):
+            return None
         k = kline["k"]
+        if not isinstance(k, dict):
+            return None
+        open_ms = float(k["t"])
+        open_s, high_s, low_s, close_s, volume_s = (
+            k["o"],
+            k["h"],
+            k["l"],
+            k["c"],
+            k["v"],
+        )
+        open_f, high_f, low_f, close_f, volume_f = (
+            float(open_s),
+            float(high_s),
+            float(low_s),
+            float(close_s),
+            float(volume_s),
+        )
+        values = (open_ms, open_f, high_f, low_f, close_f, volume_f)
+        if not all(math.isfinite(v) for v in values):
+            return None
+        if open_ms <= 0 or min(open_f, high_f, low_f, close_f) <= 0:
+            return None
+        if volume_f < 0 or high_f < low_f:
+            return None
         return {
-            "timestamp": datetime.fromtimestamp(k["t"] / 1000, tz=timezone.utc),
-            "open": float(k["o"]),
-            "high": float(k["h"]),
-            "low": float(k["l"]),
-            "close": float(k["c"]),
-            "volume": float(k["v"]),
-            "symbol": k["s"],
-            "timeframe": k["i"],
-            "is_final": k["x"],
+            "timestamp": datetime.fromtimestamp(open_ms / 1000, tz=timezone.utc),
+            "open": open_f,
+            "high": high_f,
+            "low": low_f,
+            "close": close_f,
+            "volume": volume_f,
+            "symbol": str(k["s"]),
+            "timeframe": str(k["i"]),
+            "is_final": bool(k["x"]),
         }
-    except (KeyError, ValueError, TypeError):
+    except (KeyError, ValueError, TypeError, OverflowError, OSError):
         return None
 
 
@@ -114,6 +154,7 @@ class BinanceWSStreamer:
         self._running = False
         self._ws = None
         self._task: asyncio.Task | None = None
+        self._malformed_messages = 0
 
     @property
     def stream_keys(self) -> list[str]:
@@ -212,9 +253,12 @@ class BinanceWSStreamer:
                     continue
 
     def _handle_message(self, msg: dict):
-        data = msg.get("data", msg)
-        candle = ohlcv_from_kline(data)
+        data = msg.get("data", msg) if isinstance(msg, dict) else None
+        candle = ohlcv_from_kline(data) if data is not None else None
         if candle is None:
+            self._malformed_messages += 1
+            if self._malformed_messages >= MALFORMED_DEGRADED_THRESHOLD:
+                self._notify_status("DEGRADED", "malformed_messages")
             return
 
         symbol = candle["symbol"]
@@ -224,8 +268,20 @@ class BinanceWSStreamer:
         if state is None:
             return
 
+        now = time.time()
+        interval = TIMEFRAME_SECONDS.get(timeframe)
+        if interval is not None:
+            age = now - candle["timestamp"].timestamp()
+            if age > interval * 2:
+                self._notify_status("DEGRADED", f"stale_timestamp:{key}")
+                return
+            if age < -MAX_FUTURE_SKEW_SECONDS:
+                self._notify_status("DEGRADED", f"future_timestamp:{key}")
+                return
+
+        self._malformed_messages = 0
         state.latest_candle = candle
-        state.last_update = time.time()
+        state.last_update = now
 
         if candle["is_final"]:
             self._save_candle_to_csv(candle)

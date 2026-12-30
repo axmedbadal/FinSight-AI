@@ -258,8 +258,21 @@ class PaperTradingEngine:
         lock = PyFileLock(lock_path, timeout=30)
 
         with lock:
-            conn = self._get_db_connection()
-            cursor = conn.cursor()
+            try:
+                conn = self._get_db_connection()
+                cursor = conn.cursor()
+            except Exception as exc:
+                # Persistence is mandatory for the paper ledger: if the
+                # configured backend is unavailable, fail closed with a
+                # sanitized log and propagate so callers report an execution
+                # ERROR instead of recording a trade or silently continuing.
+                logger.error(
+                    "Persistence unavailable; rejecting %s signal for %s (%s)",
+                    signal_type,
+                    symbol,
+                    type(exc).__name__,
+                )
+                raise
 
             try:
                 # Check if we already have an open position for this symbol

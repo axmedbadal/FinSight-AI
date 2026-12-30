@@ -62,7 +62,7 @@ jobs:
         python-version: ["3.10", "3.11.15"]
     services:
       postgres:
-        image: timescale/timescaledb:latest-pg16
+        image: timescale/timescaledb:2.32.3-pg16@sha256:753531ae62fe50d3c9c0820b495521fac46652da6b6f21de634ab081114a8f7b
         ports: ["5432:5432"]
         env:
           POSTGRES_DB: finsight
@@ -121,7 +121,7 @@ jobs:
           --health-retries 5
       # Genuine TimescaleDB: extension and hypertable catalog evidence.
       timescaledb:
-        image: timescale/timescaledb:latest-pg16
+        image: timescale/timescaledb:2.32.3-pg16@sha256:753531ae62fe50d3c9c0820b495521fac46652da6b6f21de634ab081114a8f7b
         ports: ["5433:5432"]
         env:
           POSTGRES_DB: finsight_ts
@@ -144,6 +144,10 @@ jobs:
         run: pip check
       - name: Migration unit tests
         run: pytest tests/unit/test_migration_core_unit.py -q --tb=short --timeout=120
+      - name: Database URL structured/encoded credential integration
+        run: pytest tests/integration/test_database_url_integration.py -q --tb=short --timeout=120
+        env:
+          DB_CONFIG_ADMIN_URL: postgresql://postgres:ci-test-password@localhost:5432/finsight_plain
       - name: PostgreSQL migration integration (plain PostgreSQL 16)
         run: |
           pytest tests/integration/test_migration_postgres_integration.py \
@@ -248,29 +252,57 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     needs: [lint, typecheck, compile, test, smoke-api]
+    env:
+      # Compose interpolation requires DB_PASSWORD even for build/setup.
+      DB_PASSWORD: ci-test-password
     steps:
       - uses: actions/checkout@v7
       - name: Build images
         run: docker compose build
-        env:
-          # compose interpolation requires the variable even for a build
-          DB_PASSWORD: ci-test-password
-      - name: Start stack and verify dashboard health
+      - name: Start stack and verify liveness + readiness
         run: |
           docker compose up -d
-          for attempt in $(seq 1 30); do
-            if curl -fsS http://localhost:5000/healthz >/dev/null; then
-              echo "dashboard /healthz responded"
-              docker compose ps
-              exit 0
+          ok=0
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:5000/healthz >/dev/null && \
+               curl -fsS http://localhost:5000/readyz >/dev/null; then
+              ok=1
+              break
             fi
             sleep 2
           done
-          echo "dashboard did not become healthy in 60s" >&2
+          if [ "$ok" -ne 1 ]; then
+            echo "dashboard did not become live/ready in 120s" >&2
+            docker compose ps
+            docker compose logs --tail=200
+            exit 1
+          fi
+          echo "healthz and readyz responded"
+          docker compose ps
+      - name: Verify container healthcheck reports healthy
+        run: |
+          cid=$(docker compose ps -q finsight)
+          test -n "$cid"
+          for attempt in $(seq 1 45); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' "$cid")
+            echo "container health: $status"
+            if [ "$status" = "healthy" ]; then exit 0; fi
+            sleep 2
+          done
+          docker inspect "$cid"
           docker compose logs --tail=200
           exit 1
-        env:
-          DB_PASSWORD: ci-test-password
+      - name: Verify non-root runtime and minimal toolchain
+        run: |
+          uid=$(docker compose exec -T finsight id -u)
+          echo "runtime uid=$uid"
+          test "$uid" = "10001"
+          docker compose exec -T finsight python -c "import os; assert os.geteuid() == 10001; print('non-root uid:', os.geteuid())"
+          if docker compose exec -T finsight sh -c 'command -v gcc >/dev/null 2>&1'; then
+            echo "gcc must not be present in the runtime image" >&2
+            exit 1
+          fi
+          docker compose exec -T finsight python -c "import db_layer; assert db_layer.get_backend_name() == 'timescaledb', db_layer.get_backend_name(); print('TimescaleDB backend selected')"
       - name: Verify PostgreSQL backend connectivity
         run: |
           docker compose exec -T finsight python -c "
@@ -280,12 +312,105 @@ jobs:
           cur = conn.cursor()
           cur.execute('SELECT 1')
           assert cur.fetchone()[0] == 1
-          print('PostgreSQL backend verified')
+          cur.execute('SELECT current_database()')
+          print('PostgreSQL backend verified:', cur.fetchone()[0])
           "
-        env:
-          DB_PASSWORD: ci-test-password
+      - name: Verify DB outage is fail-closed and /readyz reports not ready
+        run: |
+          docker compose stop finsight-db
+          cid=$(docker compose ps -q finsight)
+          docker compose exec -T finsight python -c "
+          import db_layer
+          assert db_layer.get_backend_name() == 'timescaledb', db_layer.get_backend_name()
+          try:
+              db_layer.get_sync_connection()
+          except db_layer.DatabaseUnavailableError:
+              print('fail-closed: PostgreSQL unavailable, no SQLite fallback')
+          else:
+              raise AssertionError('expected DatabaseUnavailableError during outage')
+          readiness = db_layer.check_database_readiness()
+          assert readiness['ready'] is False, readiness
+          "
+          code=""
+          for attempt in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5000/readyz || true)
+            if [ "$code" = "503" ]; then break; fi
+            sleep 2
+          done
+          echo "readyz during outage: $code"
+          test "$code" = "503"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5000/healthz)" = "200"
+          for attempt in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' "$cid")
+            if [ "$status" = "unhealthy" ]; then
+              echo "container reported unhealthy during DB outage"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "container did not become unhealthy during DB outage" >&2
+          docker inspect "$cid"
+          exit 1
+      - name: Verify recovery after PostgreSQL restart
+        run: |
+          docker compose start finsight-db
+          code=""
+          for attempt in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5000/readyz || true)
+            if [ "$code" = "200" ]; then
+              echo "readyz recovered: $code"
+              break
+            fi
+            sleep 2
+          done
+          test "$code" = "200"
+          cid=$(docker compose ps -q finsight)
+          for attempt in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' "$cid")
+            if [ "$status" = "healthy" ]; then
+              echo "container health recovered"
+              exit 0
+            fi
+            sleep 2
+          done
+          test "$status" = "healthy"
+      - name: Built-image vulnerability audit (OS + Python packages)
+        uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8 # v0.33.1
+        with:
+          image-ref: finsight-ai:v1.2.0-local
+          format: table
+          output: trivy-image-full.txt
+          severity: HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: '0'
+          scanners: vuln
+          version: v0.77.0
+      - name: Fail on fixable HIGH/CRITICAL image findings
+        uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8 # v0.33.1
+        with:
+          image-ref: finsight-ai:v1.2.0-local
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          scanners: vuln
+          version: v0.77.0
+      - name: Verify Python packages in built image
+        run: |
+          docker run --rm --entrypoint python finsight-ai:v1.2.0-local -c "
+          import importlib.metadata as md
+          names = {d.metadata['Name'].lower() for d in md.distributions() if d.metadata.get('Name')}
+          assert 'lightgbm' not in names, 'unused lightgbm must not be installed'
+          print('installed distributions checked:', len(names))
+          "
+          docker run --rm --entrypoint python finsight-ai:v1.2.0-local -m pip check
+      - name: Upload image audit report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-image-audit
+          path: trivy-image-full.txt
+          if-no-files-found: ignore
       - name: Stop stack
         if: always()
         run: docker compose down -v
-        env:
-          DB_PASSWORD: ci-test-password

@@ -1,9 +1,8 @@
 """Database backend selection tests.
 
-Regression for the shipped ``config.json``: it selects
-``backend="timescaledb"`` so operators can enable it by setting
-``DATABASE_URL`` later. With no URL the manager must fall back to SQLite
-instead of constructing an unusable TimescaleDB pool.
+Regression for the shipped ``config.json``: it now selects explicit local
+``backend="sqlite"``. Setting a PostgreSQL DSN (``DATABASE_URL`` / structured
+``DB_*`` variables) still selects TimescaleDB without needing ``DB_BACKEND``.
 """
 
 from __future__ import annotations

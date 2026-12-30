@@ -140,16 +140,21 @@ pip install -r requirements.txt -r requirements-dev.txt
 
 `config.json` is the single source of truth: 7 USDT pairs, five timeframes (`5m`–`1d`), risk limits, agent weights and per-pair strategy boosts.
 
-Storage defaults to SQLite (`data/monitoring.db`). To use TimescaleDB or PostgreSQL, put the connection string in a `.env` file — it is git-ignored, so never commit credentials:
+Storage defaults to SQLite (`data/monitoring.db`). To use TimescaleDB or PostgreSQL, set a connection string or structured `DB_*` variables in a `.env` file — it is git-ignored, so never commit credentials. Preferred production form (credentials are percent-encoded by `db_layer.py`, never interpolated into a raw URL):
 
 ```bash
-DATABASE_URL=postgresql://postgres:your_password@localhost:5432/finsight
+DB_HOST=localhost
+DB_PORT=5432
+DB_USER=app
+DB_PASSWORD='your strong password with @ : / # % characters'
+DB_NAME=finsight
+DB_REQUIRE_DATABASE=1
 ```
 
-Or bring up TimescaleDB and the app together with Docker:
+A full percent-encoded `DATABASE_URL=postgresql://...` is also supported and selects TimescaleDB when set without `DB_BACKEND`. Or bring up TimescaleDB and the app together with Docker:
 
 ```bash
-DB_PASSWORD=your_password docker compose up -d --build
+DB_PASSWORD='your strong password' docker compose up -d --build
 ```
 
 ### 3 · Run
@@ -206,13 +211,16 @@ A few values can be overridden by environment variables:
 
 | Variable | Purpose | Default |
 |:--|:--|:--|
-| `DATABASE_URL` | PostgreSQL / TimescaleDB connection string | empty — SQLite is used |
-| `DB_BACKEND` | `sqlite` or `timescaledb` | value from `config.json` |
+| `DATABASE_URL` | PostgreSQL / TimescaleDB connection string (selects TimescaleDB when set) | empty |
+| `DB_BACKEND` | `sqlite` or `timescaledb` | `sqlite` from `config.json` |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSLMODE` | Structured PostgreSQL configuration; credentials are URL-encoded | unset |
+| `DB_REQUIRE_DATABASE` | `1` disables SQLite fallback when PostgreSQL is selected | `0` |
+| `DB_ALLOW_SQLITE_FALLBACK` | Local-dev-only opt-in fallback; ignored when `DB_REQUIRE_DATABASE=1` | `0` |
 | `FINSIGHT_SECRET_KEY` | Flask session-signing key | random per process start |
 | `NEWSAPI_KEY` | NewsAPI.org key for the news provider | none (provider disabled) |
 | `LOG_LEVEL` | Logging verbosity of the `finsight_ai` package | `INFO` |
 
-`DATABASE_URL` and `DB_BACKEND` can also be placed in a `.env` file — see [`.env.example`](.env.example). Real environment variables always take precedence.
+Database settings can also be placed in a `.env` file — see [`.env.example`](.env.example). Real environment variables always take precedence. `GET /healthz` is a liveness probe; `GET /readyz` checks the configured database (`200` ready, `503` not ready with a sanitized reason) and is the probe used by the Docker `HEALTHCHECK`.
 
 <details>
 <summary><b>Never commit secrets</b></summary>

@@ -139,7 +139,6 @@ SECURITY_FLOORS = {
     "requests": "2.33.0",
     "python-dotenv": "1.2.2",
     "scikit-learn": "1.5.0",
-    "lightgbm": "4.6.0",
     "pydantic": "2.4.0",
 }
 
@@ -174,6 +173,10 @@ def test_unused_heavy_packages_removed():
     names = {req.name.lower() for req in _parse_requirements(ROOT / "requirements.txt")}
     assert "torchvision" not in names, "torchvision is unused and pulls a large CUDA surface"
     assert "torchtext" not in names, "torchtext is deprecated and unused"
+    assert "lightgbm" not in names, (
+        "lightgbm has no tracked import/runtime usage and carried a no-fix advisory "
+        "(CVE-2026-92786)"
+    )
 
 
 @pytest.mark.parametrize(

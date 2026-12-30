@@ -36,8 +36,22 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 logger = logging.getLogger(__name__)
+
+
+class DatabaseUnavailableError(RuntimeError):
+    """Raised when a required database cannot be reached or is misconfigured.
+
+    Error messages intentionally contain no DSN, username, password, host or
+    driver exception text so they are safe to log and to surface indirectly
+    through readiness endpoints.
+    """
+
+
+class DatabaseConfigurationError(ValueError):
+    """Raised when database configuration is malformed or incomplete."""
 
 try:
     import asyncpg
@@ -78,6 +92,8 @@ class DatabaseConfig:
     pool_max_size: int = 20
     pool_timeout: int = 30
     command_timeout: int = 60
+    require_database: bool = False
+    allow_sqlite_fallback: bool = False
 
 
 class DatabaseBackend(ABC):
@@ -283,67 +299,90 @@ class DatabaseManager:
         explicit_config = config is not None
         self._config = config or DatabaseConfig()
 
-        # Explicitly-passed config is authoritative. Only fall back to
-        # environment + config.json when no config was supplied.
-        if not explicit_config:
-            # Override from the environment or .env first, then config.json
-            backend = _env_setting("DB_BACKEND") or self._config.backend
-            db_url = _env_setting("DATABASE_URL") or self._config.database_url
+        env_backend = _env_setting("DB_BACKEND").strip().lower()
+        env_url = _env_setting("DATABASE_URL").strip()
+        env_require = _env_flag("DB_REQUIRE_DATABASE", default=False)
+        env_allow_fallback = _env_flag("DB_ALLOW_SQLITE_FALLBACK", default=False)
 
-            # Also check config.json for database section
+        if not explicit_config:
+            cfg_backend = ""
+            cfg_url = ""
+            # config.json is consulted for defaults only. Explicit env values
+            # (DB_BACKEND, DATABASE_URL or structured DB_* variables) win.
             try:
                 import json as _json
                 config_path = Path("config.json")
                 if config_path.exists():
                     raw = _json.loads(config_path.read_text())
                     db_cfg = raw.get("database", {})
-                    if not backend or backend == "sqlite":
-                        backend = db_cfg.get("backend", backend)
-                    if not db_url:
-                        db_url = db_cfg.get("database_url", db_url)
+                    cfg_backend = str(db_cfg.get("backend", "") or "").strip().lower()
+                    cfg_url = str(db_cfg.get("database_url", "") or "").strip()
             except Exception:
                 pass
 
-            self._config.backend = backend
-            if db_url:
-                self._config.database_url = db_url
+            structured_url = ""
+            if not env_url:
+                try:
+                    structured_url = _structured_database_url()
+                except DatabaseConfigurationError:
+                    raise
+            backend = env_backend or cfg_backend or self._config.backend
+            if not env_backend and (env_url or structured_url):
+                # Supplying a PostgreSQL DSN (DATABASE_URL or structured DB_*
+                # variables) is an explicit PostgreSQL selection even when no
+                # DB_BACKEND variable was provided.
+                backend = "timescaledb"
+            db_url = env_url or structured_url or cfg_url
+            self._config.backend = (backend or "sqlite").strip().lower()
+            self._config.database_url = db_url
+            self._config.require_database = env_require
+            self._config.allow_sqlite_fallback = env_allow_fallback
 
-        backend = self._config.backend
-        db_url = self._config.database_url
+        backend = self._config.backend.strip().lower()
+        db_url = self._config.database_url.strip()
+        self._config.backend = backend
 
-        if backend == "timescaledb" or db_url:
+        if backend not in ("sqlite", "timescaledb"):
+            raise DatabaseConfigurationError(
+                "Unsupported DB_BACKEND; expected 'sqlite' or 'timescaledb'"
+            )
+
+        if backend == "sqlite":
+            # SQLite is an explicit local/development choice. It never consumes
+            # DATABASE_URL even if one is present in the environment.
+            self._backend: DatabaseBackend = SQLiteBackend(db_path=self._config.db_path)
+            logger.info("DatabaseManager: using SQLite backend at %s", self._config.db_path)
+        else:
             if not db_url:
-                # config.json ships with backend="timescaledb" so operators can
-                # enable it by setting DATABASE_URL later. Without a URL there
-                # is nothing to connect to: fall back to SQLite instead of
-                # failing on the first query.
+                if self._config.require_database or not self._config.allow_sqlite_fallback:
+                    raise DatabaseUnavailableError(
+                        "TimescaleDB backend requires DATABASE_URL in this environment"
+                    )
+                # Explicit local-development escape hatch: only reachable when
+                # an operator deliberately selects timescaledb without a URL
+                # AND allows fallback (never in production/container mode,
+                # which sets DB_REQUIRE_DATABASE=1 / DB_ALLOW_SQLITE_FALLBACK=0).
                 logger.warning(
                     "TimescaleDB backend requested but DATABASE_URL is empty — "
-                    "falling back to SQLite"
+                    "using explicitly-allowed local SQLite fallback"
                 )
                 backend = "sqlite"
                 self._config.backend = "sqlite"
+                self._backend = SQLiteBackend(db_path=self._config.db_path)
             elif not _HAS_ASYNCPG:
-                logger.warning(
-                    "TimescaleDB backend requested but asyncpg not installed — "
-                    "falling back to SQLite. Install with: pip install asyncpg"
+                raise DatabaseUnavailableError(
+                    "TimescaleDB backend requested but asyncpg is not installed"
                 )
-                backend = "sqlite"
-                self._config.backend = "sqlite"
             else:
+                validate_database_url(db_url)
                 self._config.backend = "timescaledb"
-                self._config.database_url = db_url or self._config.database_url
-
-        if backend == "timescaledb":
-            self._backend: DatabaseBackend = TimescaleDBBackend(
-                database_url=self._config.database_url,
-                pool_min_size=self._config.pool_min_size,
-                pool_max_size=self._config.pool_max_size,
-            )
-            logger.info("DatabaseManager: using TimescaleDB backend")
-        else:
-            self._backend = SQLiteBackend(db_path=self._config.db_path)
-            logger.info("DatabaseManager: using SQLite backend at %s", self._config.db_path)
+                self._config.database_url = db_url
+                self._backend = TimescaleDBBackend(
+                    database_url=db_url,
+                    pool_min_size=self._config.pool_min_size,
+                    pool_max_size=self._config.pool_max_size,
+                )
+                logger.info("DatabaseManager: using TimescaleDB backend")
 
     async def connect(self) -> None:
         await self._backend.connect()
@@ -410,18 +449,157 @@ def _env_setting(key: str) -> str:
     return dotenv_values(dotenv_path).get(key) or ""
 
 
-# Global singleton — determines backend from environment once
-"""Sync connection helper — drop-in replacement for sqlite3.connect()
-All connections route through this function, making the backend switch
-a single config change (DB_BACKEND env var or config.json).
-"""
+def _env_flag(key: str, *, default: bool) -> bool:
+    raw = _env_setting(key).strip().lower()
+    if not raw:
+        return default
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return default
 
-# Read backend config from the environment first, then .env, then config.json
-_DB_BACKEND = _env_setting("DB_BACKEND")
+
+def build_database_url(
+    *,
+    username: str,
+    password: str,
+    host: str,
+    database: str,
+    port: int = 5432,
+    sslmode: str | None = None,
+) -> str:
+    """Build a PostgreSQL DSN with percent-encoded credentials.
+
+    Reserved characters in usernames/passwords (``@ : / # % ?`` and non-ASCII
+    characters) are encoded so they cannot alter the URL structure or leak into
+    driver parsing. Prefer this structured builder over string interpolation.
+    """
+    if not isinstance(username, str) or not username:
+        raise DatabaseConfigurationError("Database username is required")
+    if not isinstance(host, str) or not host:
+        raise DatabaseConfigurationError("Database host is required")
+    if not isinstance(database, str) or not database:
+        raise DatabaseConfigurationError("Database name is required")
+    if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
+        raise DatabaseConfigurationError("Database port must be an integer between 1 and 65535")
+    if password is None:
+        password = ""
+    if not isinstance(password, str):
+        raise DatabaseConfigurationError("Database password must be a string")
+
+    encoded_user = quote(username, safe="")
+    encoded_password = quote(password, safe="")
+    host_text = host.strip()
+    if ":" in host_text and not host_text.startswith("["):
+        host_text = f"[{host_text}]"
+    netloc = f"{encoded_user}:{encoded_password}@{host_text}:{port}"
+    query = urlencode({"sslmode": sslmode}) if sslmode else ""
+    return urlunsplit(("postgresql", netloc, "/" + quote(database, safe=""), query, ""))
+
+
+def validate_database_url(url: str) -> str:
+    """Validate a PostgreSQL URL without ever echoing credentials."""
+    if not isinstance(url, str) or not url.strip():
+        raise DatabaseConfigurationError("DATABASE_URL is empty")
+    candidate = url.strip()
+    try:
+        parsed = urlsplit(candidate)
+        port = parsed.port
+    except ValueError:
+        raise DatabaseConfigurationError("DATABASE_URL is malformed") from None
+    if parsed.scheme.lower() not in ("postgres", "postgresql"):
+        raise DatabaseConfigurationError("DATABASE_URL must use postgresql:// or postgres://")
+    if any(ch.isspace() for ch in candidate):
+        raise DatabaseConfigurationError("DATABASE_URL must not contain whitespace")
+    if parsed.netloc.count("@") > 1:
+        raise DatabaseConfigurationError(
+            "DATABASE_URL credentials must percent-encode reserved characters"
+        )
+    if not parsed.hostname:
+        raise DatabaseConfigurationError("DATABASE_URL is missing a hostname")
+    if port is not None and not (1 <= port <= 65535):
+        raise DatabaseConfigurationError("DATABASE_URL has an invalid port")
+    if not parsed.path or parsed.path == "/":
+        raise DatabaseConfigurationError("DATABASE_URL is missing a database name")
+    return candidate
+
+
+def redact_database_url(url: str) -> str:
+    """Return a log-safe database URL with credentials removed."""
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return "<invalid-database-url>"
+    host = parsed.hostname or ""
+    port = f":{parsed.port}" if parsed.port else ""
+    path = parsed.path or ""
+    return f"{parsed.scheme}://***@{host}{port}{path}" if host else "<invalid-database-url>"
+
+
+def _structured_database_url() -> str:
+    """Build a URL from structured DB_* variables when configured.
+
+    Supported variables: DB_HOST (required to activate), DB_PORT (default
+    5432), DB_USER, DB_PASSWORD, DB_NAME and optional DB_SSLMODE. Passwords are
+    percent-encoded by ``build_database_url``.
+    """
+    host = _env_setting("DB_HOST").strip()
+    if not host:
+        return ""
+    username = _env_setting("DB_USER").strip()
+    password = _env_setting("DB_PASSWORD")
+    database = _env_setting("DB_NAME").strip()
+    port_raw = _env_setting("DB_PORT").strip() or "5432"
+    sslmode = _env_setting("DB_SSLMODE").strip() or None
+    if not username or not password or not database:
+        raise DatabaseConfigurationError(
+            "Structured database configuration requires DB_HOST, DB_USER, "
+            "DB_PASSWORD and DB_NAME"
+        )
+    try:
+        port = int(port_raw)
+    except ValueError:
+        raise DatabaseConfigurationError("DB_PORT must be an integer") from None
+    return build_database_url(
+        username=username,
+        password=password,
+        host=host,
+        database=database,
+        port=port,
+        sslmode=sslmode,
+    )
+
+
+# Global sync-layer settings — determined from environment/.env/config.json once.
+# Sync connection helper — drop-in replacement for sqlite3.connect(); all
+# connections route through this function so backend selection is explicit.
+_ENV_DB_BACKEND = _env_setting("DB_BACKEND").strip().lower()
+_DB_BACKEND = _ENV_DB_BACKEND
 _DB_PATH = _os.environ.get("DB_PATH", "data/monitoring.db")
-_DATABASE_URL = _env_setting("DATABASE_URL")
+_DATABASE_URL = _env_setting("DATABASE_URL").strip()
+_DB_REQUIRE_DATABASE = _env_flag("DB_REQUIRE_DATABASE", default=False)
+_DB_ALLOW_SQLITE_FALLBACK = _env_flag("DB_ALLOW_SQLITE_FALLBACK", default=False)
+_DATABASE_CONFIG_ERROR: str = ""
 
-# Also check config.json for database section
+_STRUCTURED_URL = ""
+if not _DATABASE_URL:
+    try:
+        _STRUCTURED_URL = _structured_database_url().strip()
+    except DatabaseConfigurationError as _exc:
+        # Do not crash imports; readiness/connection attempts fail closed and
+        # report only a sanitized reason.
+        _DATABASE_CONFIG_ERROR = str(_exc)
+if (_STRUCTURED_URL or _DATABASE_URL) and not _ENV_DB_BACKEND:
+    # Supplying a PostgreSQL DSN (either DATABASE_URL or structured DB_* vars)
+    # is an explicit database selection even when DB_BACKEND is unset. This
+    # preserves the documented DATABASE_URL-only workflow now that config.json
+    # explicitly defaults to local SQLite.
+    _DB_BACKEND = "timescaledb"
+if not _DATABASE_URL:
+    _DATABASE_URL = _STRUCTURED_URL
+
+# Also check config.json for database section.
 if not _DB_BACKEND or not _DATABASE_URL:
     try:
         import json as _json
@@ -431,16 +609,16 @@ if not _DB_BACKEND or not _DATABASE_URL:
                 _raw = _json.load(_f)
             _db_cfg = _raw.get("database", {})
             if not _DB_BACKEND:
-                _DB_BACKEND = _db_cfg.get("backend", "sqlite")
+                _DB_BACKEND = str(_db_cfg.get("backend", "sqlite") or "sqlite").strip().lower()
             if not _DATABASE_URL:
-                _DATABASE_URL = _db_cfg.get("database_url", "")
+                _DATABASE_URL = str(_db_cfg.get("database_url", "") or "").strip()
     except Exception:
         pass
 
 if not _DB_BACKEND:
     _DB_BACKEND = "sqlite"
 
-# Module-level sync connection cache and fallback flag
+# Module-level sync connection cache and legacy fallback flag.
 _sync_conn: _sqlite3.Connection | None = None  # legacy single-slot cache (kept for tests)
 _sync_conn_map: dict[str, _sqlite3.Connection] = {}  # per-path connection cache
 _pg_fellback: bool = False
@@ -714,14 +892,20 @@ def get_sync_connection(db_path: str = "") -> _sqlite3.Connection:
     silently merging different databases (e.g. data/monitoring.db and a
     CWD-relative copy) and causing `with get_sync_connection(...)` blocks to
     close the shared connection out from under other users.
+
+    Backend selection is explicit and predictable:
+      * ``sqlite`` — local/development backend.
+      * ``timescaledb`` — required PostgreSQL connection. Connection failure
+        raises ``DatabaseUnavailableError`` with a sanitized message; it never
+        silently switches to SQLite unless the operator explicitly configured
+        ``DB_ALLOW_SQLITE_FALLBACK=1`` for local development.
     """
     global _pg_fellback
 
     path = db_path or _DB_PATH
     path_key = os.path.abspath(path) if path else ''
 
-    # If we already fell back to SQLite, reuse the cached SQLite connection
-    if _pg_fellback:
+    def _sqlite_connection(*, check_same_thread: bool = True) -> _sqlite3.Connection:
         cached = _sync_conn_map.get(path_key)
         if cached is not None:
             try:
@@ -729,7 +913,7 @@ def get_sync_connection(db_path: str = "") -> _sqlite3.Connection:
                 return cached
             except Exception:
                 _sync_conn_map.pop(path_key, None)
-        conn = _sqlite3.connect(path, timeout=30.0, check_same_thread=False)
+        conn = _sqlite3.connect(path, timeout=30.0, check_same_thread=check_same_thread)
         try:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=NORMAL")
@@ -739,38 +923,110 @@ def get_sync_connection(db_path: str = "") -> _sqlite3.Connection:
         _sync_conn_map[path_key] = conn
         return conn
 
-    if _DB_BACKEND == "timescaledb" and _DATABASE_URL:
-        try:
-            import psycopg2
-            pg_conn = psycopg2.connect(_DATABASE_URL)
-            return _Psycopg2Wrapper(pg_conn)
-        except ImportError:
-            logger.warning(
-                "TimescaleDB backend requested but psycopg2 not installed — "
-                "falling back to SQLite. Install with: pip install psycopg2-binary"
-            )
-            _pg_fellback = True
-        except Exception as e:
-            logger.warning("TimescaleDB connection failed, falling back to SQLite: %s", e)
-            _pg_fellback = True
+    backend = _DB_BACKEND or "sqlite"
+    if backend == "sqlite":
+        return _sqlite_connection()
 
-    # SQLite fallback (default)
-    cached = _sync_conn_map.get(path_key)
-    if cached is not None:
-        try:
-            cached.execute("SELECT 1")
-            return cached
-        except Exception:
-            _sync_conn_map.pop(path_key, None)
-    conn = _sqlite3.connect(path, timeout=30.0)
+    if backend != "timescaledb":
+        raise DatabaseUnavailableError("Unsupported database backend configuration")
+
+    # Explicit dev/test opt-in only. The default is fail-closed.
+    allow_fallback = bool(_DB_ALLOW_SQLITE_FALLBACK) and not bool(_DB_REQUIRE_DATABASE)
+
+    if _pg_fellback:
+        if allow_fallback:
+            return _sqlite_connection()
+        _pg_fellback = False
+
+    if _DATABASE_CONFIG_ERROR:
+        if allow_fallback:
+            logger.warning("Invalid structured database configuration; using explicitly-allowed local SQLite fallback")
+            _pg_fellback = True
+            return _sqlite_connection(check_same_thread=False)
+        raise DatabaseUnavailableError("Database configuration is invalid")
+
+    if not _DATABASE_URL:
+        if allow_fallback:
+            logger.warning("TimescaleDB requested without DATABASE_URL; using explicitly-allowed local SQLite fallback")
+            _pg_fellback = True
+            return _sqlite_connection(check_same_thread=False)
+        raise DatabaseUnavailableError("Required database is not configured")
+
     try:
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA synchronous=NORMAL")
-        conn.execute("PRAGMA busy_timeout=5000")
+        import psycopg2
+    except ImportError:
+        if allow_fallback:
+            logger.warning("PostgreSQL driver unavailable; using explicitly-allowed local SQLite fallback")
+            _pg_fellback = True
+            return _sqlite_connection(check_same_thread=False)
+        raise DatabaseUnavailableError("Database driver is unavailable") from None
+
+    try:
+        validate_database_url(_DATABASE_URL)
+        pg_conn = psycopg2.connect(_DATABASE_URL, connect_timeout=5)
+        # A successful connection clears any previous explicit dev fallback
+        # so recovery is visible to readiness checks.
+        _pg_fellback = False
+        return _Psycopg2Wrapper(pg_conn)
+    except DatabaseConfigurationError:
+        if allow_fallback:
+            logger.warning("Malformed database URL; using explicitly-allowed local SQLite fallback")
+            _pg_fellback = True
+            return _sqlite_connection(check_same_thread=False)
+        raise
     except Exception:
-        pass
-    _sync_conn_map[path_key] = conn
-    return conn
+        # Never log the raw driver exception: it may include host/user details.
+        if allow_fallback:
+            logger.warning("PostgreSQL connection failed; using explicitly-allowed local SQLite fallback")
+            _pg_fellback = True
+            return _sqlite_connection(check_same_thread=False)
+        raise DatabaseUnavailableError("Database is unavailable") from None
+
+
+def check_database_readiness() -> dict[str, Any]:
+    """Probe the configured database without exposing connection details.
+
+    Returns a small, sanitized readiness payload suitable for ``/readyz``.
+    """
+    configured_backend = _DB_BACKEND or "sqlite"
+    effective_backend = get_backend_name()
+    try:
+        conn = get_sync_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+        finally:
+            # SQLite connections are cached/shared across the process; leave
+            # them open. PostgreSQL connections are per-call and must close.
+            if is_postgres_connection(conn):
+                conn.close()
+        return {
+            "ready": True,
+            "backend": effective_backend,
+            "configured_backend": configured_backend,
+        }
+    except DatabaseConfigurationError:
+        return {
+            "ready": False,
+            "backend": effective_backend,
+            "configured_backend": configured_backend,
+            "reason": "database_configuration_invalid",
+        }
+    except DatabaseUnavailableError:
+        return {
+            "ready": False,
+            "backend": effective_backend,
+            "configured_backend": configured_backend,
+            "reason": "database_unavailable",
+        }
+    except Exception:
+        return {
+            "ready": False,
+            "backend": effective_backend,
+            "configured_backend": configured_backend,
+            "reason": "database_unavailable",
+        }
 
 
 def pg_compatible_ddl(sql: str) -> str:
@@ -845,11 +1101,14 @@ def get_db_path() -> str:
 
 
 def get_backend_name() -> str:
-    """Return the effective backend name (reflecting fallbacks)."""
+    """Return the effective backend name (reflecting explicit dev fallback)."""
     if _pg_fellback:
         return "sqlite"
-    # A timescaledb backend without a connection URL cannot be used; the
-    # sync helper falls back to SQLite, so report what is actually in use.
-    if _DB_BACKEND == "timescaledb" and not _DATABASE_URL:
-        return "sqlite"
-    return _DB_BACKEND
+    backend = _DB_BACKEND or "sqlite"
+    if backend == "timescaledb" and not _DATABASE_URL:
+        # Only report sqlite when the operator explicitly allowed local
+        # fallback. In required/container mode timescaledb stays the expected
+        # backend so readiness reports unavailable instead of misrepresenting.
+        if _DB_ALLOW_SQLITE_FALLBACK and not _DB_REQUIRE_DATABASE:
+            return "sqlite"
+    return backend

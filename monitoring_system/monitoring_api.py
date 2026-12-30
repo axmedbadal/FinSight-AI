@@ -49,6 +49,7 @@ USE_V2_DASHBOARD = os.environ.get('FINSIGHT_V2', 'false').lower() == 'true'
 import sys as _sys
 
 _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from db_layer import check_database_readiness as _check_database_readiness
 from db_layer import get_backend_name as _get_backend
 from db_layer import get_sync_connection as _db_get_sync_connection
 from db_layer import get_table_columns as _db_get_table_columns
@@ -3079,8 +3080,34 @@ def healthz():
 
     Deliberately outside ``/api/`` and ``/admin/`` so it exposes no portfolio,
     signal or configuration data and remains usable without a bearer token.
+    This probe proves the HTTP process is alive; it intentionally does not
+    touch the database. Use ``/readyz`` for database readiness.
     """
     return jsonify({'status': 'ok'}), 200
+
+
+@app.route('/readyz', methods=['GET'])
+def readyz():
+    """Unauthenticated database readiness probe.
+
+    Returns 200 only when the configured persistence backend is reachable and
+    answers ``SELECT 1``. Failures return 503 with a sanitized reason code —
+    never a connection string, credential, hostname or driver exception.
+    """
+    try:
+        result = _check_database_readiness()
+    except Exception:
+        result = {'ready': False, 'reason': 'database_unavailable'}
+    if not isinstance(result, dict):
+        result = {'ready': False, 'reason': 'database_unavailable'}
+    ready = bool(result.get('ready'))
+    payload = {
+        'status': 'ready' if ready else 'not_ready',
+        'backend': str(result.get('backend', 'unknown')),
+    }
+    if not ready:
+        payload['reason'] = str(result.get('reason', 'database_unavailable'))
+    return jsonify(payload), 200 if ready else 503
 
 
 def start_monitoring_system():

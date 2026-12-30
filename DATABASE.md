@@ -19,9 +19,13 @@ history and model metadata. It supports two backends behind one interface
   writers. Keep the number of concurrent writers low.
 - No server, no credentials, no migration step.
 
-`config.json` ships with `"backend": "timescaledb"` so operators can switch by
-setting `DATABASE_URL`. **With no `DATABASE_URL`, the manager falls back to
-SQLite automatically** (covered by `tests/unit/test_db_layer_config.py`).
+`config.json` ships with explicit `"backend": "sqlite"` for local use.
+Supplying `DATABASE_URL` or structured `DB_*` variables selects TimescaleDB
+even when `DB_BACKEND` is unset. In PostgreSQL/TimescaleDB mode an unreachable
+database is fail-closed: the app raises a sanitized error and Docker reports
+`/readyz` 503 instead of silently switching to SQLite. SQLite fallback requires
+an explicit local-development opt-in (`DB_ALLOW_SQLITE_FALLBACK=1`) and is
+disabled whenever `DB_REQUIRE_DATABASE=1`.
 
 ## TimescaleDB / PostgreSQL
 
@@ -31,12 +35,24 @@ SQLite automatically** (covered by `tests/unit/test_db_layer_config.py`).
    DB_PASSWORD=choose-a-strong-password docker compose up -d finsight-db
    ```
 
-2. Point the app at it:
+2. Point the app at it. Preferred production configuration uses structured
+   variables so reserved characters in the password are percent-encoded by
+   `db_layer.py` (no raw URL interpolation):
 
    ```bash
    export DB_BACKEND=timescaledb
-   export DATABASE_URL=postgresql://postgres:choose-a-strong-password@localhost:5432/finsight
+   export DB_HOST=localhost
+   export DB_PORT=5432
+   export DB_USER=postgres
+   export DB_PASSWORD='choose-a-strong-password'
+   export DB_NAME=finsight
+   export DB_REQUIRE_DATABASE=1
+   # optional: export DB_SSLMODE=require
    ```
+
+   A full percent-encoded `DATABASE_URL` is still supported. Never paste an
+   unencoded reserved character (`@`, `:`, `/`, `#`, `%`) into the URL; use
+   percent-encoding or the structured variables above.
 
 3. Start the app. `DatabaseManager.connect()` creates the pool and converts the
    tables in `HYPERTABLES` to hypertables when the TimescaleDB extension is
@@ -54,35 +70,13 @@ onchain_metrics, provider_health
 
 ### Migrating existing SQLite data
 
-> **Not production-ready as of 2026-12-24 validation.** Controlled tests
-> against plain PostgreSQL 12.2 found:
-> - `migrate_to_timescaledb.py` creates schema, attempts hypertable creation,
->   reads row counts and runs a benchmark, but **does not insert SQLite rows**
->   despite its docstring. Target `alerts`/`signal_performance` stayed empty and
->   the script still exited 0. Hypertable creation fails with warnings when the
->   TimescaleDB extension is absent.
-> - `migrate_to_postgres.py` silently `SKIP`s tables whose SQLite types do not
->   match its own schema (`alerts` TEXT id into SERIAL, `signal_performance`
->   integer `executed` into boolean), still exits 0 and prints `COMPLETE`.
->   Its target schema also differs from the application's `alerts.id TEXT`
->   schema.
-> - Neither script supports CLI flags (`--help` executes migration/benchmark).
->
-> Do not rely on either script for production data migration until they are
-> fixed and tested against the real TimescaleDB image and a backup/restore
-> rehearsal. The two legacy scripts are:
-
-```bash
-# TimescaleDB schema + benchmark (does NOT migrate rows in current code)
-python migrate_to_timescaledb.py
-
-# PostgreSQL migration (currently skips incompatible tables)
-python migrate_to_postgres.py
-```
-
-The scripts use `CREATE TABLE IF NOT EXISTS` and do not drop tables. They are
-additive: existing rows in the target are left alone. Review the scripts before
-running them against production data, and take a backup first.
+Migration is handled by the fail-closed `migration_core.py` engine through
+`migrate_to_postgres.py` and `migrate_to_timescaledb.py`. It migrates rows in
+configurable batches, verifies row counts and SHA-256 digests, is safe to
+rerun (idempotent), and supports `--help`/dry-run modes. See
+`DATABASE_MIGRATION_VERIFICATION_REPORT.md` for verification evidence against
+plain PostgreSQL and genuine TimescaleDB. Take a backup before migrating
+production data.
 
 ### Backups
 
@@ -126,7 +120,12 @@ needed. This is safe to run repeatedly and never deletes data.
 
 - **`database is locked`** — another writer holds the SQLite lock. Reduce
   concurrent writers or move to TimescaleDB.
-- **`TimescaleDB connection failed, falling back to SQLite`** — check
-  `DATABASE_URL`, the server health, and that `psycopg2`/`asyncpg` installed.
+- **`/readyz` returns 503 or `DatabaseUnavailableError`** — PostgreSQL mode is
+  fail-closed; check structured `DB_*` / `DATABASE_URL` configuration, server
+  health and that `psycopg2`/`asyncpg` are installed. Startup logs and readiness
+  responses are sanitized and never include credentials or hostnames.
+  If structured fields are incomplete, startup fails with a sanitized
+  configuration error; fix the missing variable rather than enabling fallback
+  in production.
 - **Empty dashboard on a fresh clone** — expected: there is no data until
   `main.py collect`/`monitor` runs. The schema is created automatically.
