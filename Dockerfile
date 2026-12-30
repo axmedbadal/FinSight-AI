@@ -51,12 +51,22 @@ RUN apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
     rm -rf /var/lib/apt/lists/*
 
-# The base image ships older pip/setuptools/wheel in the system interpreter;
-# replace them with fixed releases so no vulnerable vendored copies remain in
-# the runtime filesystem (the application itself runs from /opt/venv).
-RUN python -m pip install --no-cache-dir --upgrade \
-        "pip>=26.3.1" "setuptools>=84.2.1" "wheel>=0.48.0" && \
-    rm -rf /root/.cache
+# The application runs exclusively from /opt/venv (which has current, patched
+# packaging tools). Remove the base image's system packaging tools and
+# ensurepip bundled wheels so older system/vendored copies cannot ship in the
+# runtime filesystem or be flagged by image scanners.
+RUN rm -rf /usr/local/lib/python3.11/ensurepip \
+           /usr/local/lib/python3.11/site-packages/pip \
+           /usr/local/lib/python3.11/site-packages/pip-*.dist-info \
+           /usr/local/lib/python3.11/site-packages/setuptools \
+           /usr/local/lib/python3.11/site-packages/setuptools-*.dist-info \
+           /usr/local/lib/python3.11/site-packages/wheel \
+           /usr/local/lib/python3.11/site-packages/wheel-*.dist-info \
+           /usr/local/lib/python3.11/site-packages/pkg_resources \
+           /usr/local/lib/python3.11/site-packages/pkg_resources-*.dist-info \
+           /usr/local/lib/python3.11/site-packages/_distutils_hack \
+           /usr/local/bin/pip* /usr/local/bin/easy_install* \
+           /root/.cache
 
 # Dedicated unprivileged runtime account with no login shell.
 RUN groupadd --system --gid 10001 finsight && \
