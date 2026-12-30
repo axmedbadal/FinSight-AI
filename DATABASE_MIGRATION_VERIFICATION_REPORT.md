@@ -1,5 +1,7 @@
 # Database Migration Verification Report — SQLite to PostgreSQL / TimescaleDB
 
+> **Status addendum (2026-12-30):** Database hardening commits `3678c21`, `cb5c3ff`, `cca8880`, and `8bbe2b0` retain the migration evidence below. Remote CI run `52819847738` on `8bbe2b0de91831d1e02e5f97b1b312c324dc4f79` passed `migration-integration` (job `163502516777`) with **53 migration unit tests**, **1 new encoded `DATABASE_URL` reserved-character credential integration test**, **17 plain PostgreSQL integration tests**, and **5 genuine TimescaleDB integration tests** against digest-pinned `timescale/timescaledb:2.32.3-pg16@sha256:753531ae62fe50d3c9c0820b495521fac46652da6b6f21de634ab081114a8f7b`. The earlier real-source rehearsal (19,769/19,769 rows, 15/15 tables, 6 genuine hypertables, idempotent rerun 0 duplicates) remains unchanged. Overall release verdict remains **NOT READY FOR RELEASE** for residual B4/B5/B6 risks documented in `V1_2_0_FINAL_RELEASE_DECISION.md`.
+
 > **Status updated (2026-12-29):** Remote CI run `52504778296` for migration commit `b43f4a20ab74886539f38e98e17e6c007baa75fd` completed **success** across all 12 jobs, including `migration-integration` (plain PostgreSQL 16 plus genuine `timescale/timescaledb:latest-pg16`) and the full test matrix on Python 3.10 and 3.11.15. Local full pytest: **942 passed, 5 skipped**. Release verdict remains **NOT READY FOR RELEASE** overall; see `V1_2_0_FINAL_RELEASE_DECISION.md` for the reconciled blocker assessment.
 
 **Date:** 2026-12-29

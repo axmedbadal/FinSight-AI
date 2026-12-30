@@ -1,88 +1,71 @@
-# Market Data Reliability Report â€” v1.2.0
+# Market Data Reliability Report - v1.2.0
 
-> **Status updated (2026-12-27):** This is the 2026-12-19 snapshot. Hardening commits `40df9f2`, `19e7570`, `b20d209` were pushed to `origin/v1.2.0-deps-ci-hardening`; draft PR #21 is open against `main` (`main` remains `3858115`); remote CI run `52031925650` completed **success** across all 11 jobs including Docker compose smoke. Release verdict remains **NOT READY FOR RELEASE**; see `V1_2_0_RELEASE_BLOCKER_REPORT.md` and `UPDATED_REMAINING_ISSUES.md`.
+**Date:** 2026-12-30
+**Branch:** `v1.2.0-deps-ci-hardening` at implementation commit `3678c21c1469b8f8addb4d90f303501e55417d4e`; verified with final code/CI commit `8bbe2b0de91831d1e02e5f97b1b312c324dc4f79` and CI run `52819847738`
+**Scope:** B5 paper-only market-data validation (Binance/Yahoo connectivity, WebSocket parsing/lifecycle, stale/malformed data handling, REST fallback, signal fail-closed behavior).
 
-**Date:** 2026-12-19
-**Branch:** `v1.2.0-engineering` (code commits `ec6c4a1..87a7829`; committed
-locally, not pushed/released)
-**Scope:** DATA-1, DATA-2, DATA-3 and SIG-1.
-
----
-
-## 1. Defects addressed
-
-| ID | Before | After |
-|:--|:--|:--|
-| SIG-1 | A failed live feature fetch fell back to a stale cached feature CSV, which could still emit a signal | Stale fallback removed; live fetch failure returns `None` (no signal) |
-| DATA-3 | Candle quality checks only warned | Hard pre-signal gate rejects stale, future-dated, duplicate, out-of-order, insufficient and gapped candles |
-| DATA-1 | `ws_streamer` existed but runtime paths relied on REST polling | WebSocket streaming wired into collection/trading runtime with automatic REST fallback; fresh WS frames preferred |
-| DATA-2 | Feed health could misrepresent unverified state | `binance_ws` starts fail-safe `DEGRADED` and only becomes `LIVE` on a WS event/candle; REST success while WS is down reports `DEGRADED`, REST failure reports `STALE` |
+> This report updates the 2026-12-19 snapshot, which stated that no live Binance/Yahoo connectivity or exchange integration test had been run. A single optional live connectivity probe has now been run; it proves connectivity only and does **not** establish production feed reliability, latency, uptime, or live-trading readiness. No order execution was performed.
 
 ---
 
-## 2. Candle integrity gate (DATA-3)
+## 1. Existing fail-safe architecture retained
 
-`SignalGenerator._check_candle_integrity` runs before live signal evaluation
-and fails closed on any check error:
-
-- Minimum bars (`data_quality.min_bars`, default 30).
-- Known timeframe lookup.
-- Timestamp column/index present, parseable, non-null, strictly increasing,
-  no duplicates.
-- Freshness: latest candle age â‰¤ `timeframe_seconds Ã—
-  max_candle_age_multiplier` (default 2.0) + 60 s.
-- Future-dated by more than one interval is rejected.
-- Recent gap check: no interval > 1.5Ã— timeframe in the last 10 candles
-  (`max_allowed_recent_gaps`, default 0).
-- Historical gap fraction over the last 100 intervals must be â‰¤ 5%
-  (`max_gap_fraction`, default 0.05).
-
-The integrity gate also uses a 5-minute grace window for 5-minute candles
-(`FreshnessCheck`) and the default 60-second grace elsewhere. Tests construct
-fixtures anchored to the current clock so they remain deterministic; this is
-test-level behavior, not evidence of live exchange freshness.
-
----
-
-## 3. WebSocket + REST fallback (DATA-1 / DATA-2)
-
-- `BinanceWSStreamer` accepts `on_status`, emits `LIVE` on connection,
-  `DEGRADED` on errors/clean close, and `DISCONNECTED` on stop; clean closes
-  still apply reconnect backoff (existing fix preserved).
-- `DataCollector.start_ws_streamer` starts an existing streamer if needed or
-  creates a new one with `on_candle`/`on_status`; failures mark the feed
-  `DEGRADED` and return `False` so callers continue REST polling.
-- `_handle_ws_candle` records freshness, marks `LIVE`, updates rolling
-  `data/ws_live_{symbol}_{tf}.csv`, and calls the optional user callback.
-- `_report_rest_outcome` reports `DEGRADED` for successful REST fallback and
-  `STALE` for REST failure when WS is not live; it never reports REST as
-  `LIVE`.
-- `main.py` starts the WS streamer in collection/trading runtime; the monitor
-  loop uses fresh WS candles across configured timeframes when available and
-  otherwise polls REST.
-
----
-
-## 4. Verification evidence
-
-- `tests/unit/test_data_feed_resilience.py` â€” added coverage for WS lifecycle,
-  status callbacks, rolling CSV/callback, REST fallback health transitions,
-  feed health fail-safe defaults, candle integrity rejection paths (stale,
-  gaps, ordering, duplicates) and removal of stale feature fallback.
-- `tests/unit/test_live_council_v2_integration.py` â€” stale/gapped candle
-  rejection in the live signal path.
-- Targeted run: `test_data_feed_resilience.py` and related feed/risk tests
-  passed in prior verification; full suite: **870 passed, 8 warnings in 382.43 s (0:06:22)**.
-- Full suite baseline before changes: 759 passed, 4 skipped.
-
----
-
-## 5. Limits and unverified behavior
-
-- No live Binance WebSocket/REST integration test was run in this environment;
-  no claim is made about real exchange latency, disconnects or rate limits.
+- **SIG-1:** live fetch failure returns no signal; no stale feature CSV fallback.
+- **DATA-3:** pre-signal candle integrity gate rejects stale, future-dated, duplicate, out-of-order, insufficient, or gapped candles and fails closed to `HOLD`.
+- **DATA-1/DATA-2:** WebSocket streaming with REST fallback; feed health starts `DEGRADED` and only reports `LIVE` after verified fresh data. REST success while WS is down reports `DEGRADED`; REST failure reports `STALE`.
 - Yahoo Finance remains delayed/fallback data, not a live feed.
-- Feed health is process-local and starts `DEGRADED`; it requires actual
-  updates to turn `LIVE`.
-- Gap/freshness thresholds are configurable heuristics; they can reject
-  legitimate halted or illiquid markets by design (fail closed).
+
+---
+
+## 2. B5 hardening and tests
+
+### 2.1 Production code hardening (`ws_streamer.py`)
+
+- Validates incoming kline payload values: finite numeric OHLCV, positive prices, volume >= 0, `high >= low`, valid interval timestamp.
+- Rejects stale klines (`age > interval * 2`) and far-future timestamps (`> 60 s` future skew), marks feed `DEGRADED`, and does not emit the invalid candle as valid live data.
+- Counts consecutive malformed messages and reports `DEGRADED` with `malformed_messages` at threshold 3 (`MALFORMED_DEGRADED_THRESHOLD`); a valid message resets the counter.
+- Added `TIMEFRAME_SECONDS` and `MAX_FUTURE_SKEW_SECONDS` constants; existing reconnect/status lifecycle retained.
+
+### 2.2 Repeatable mocked contract tests
+
+- `tests/unit/test_market_data_contract.py`: **23 tests**. Covers WebSocket message parsing, malformed/NaN/negative/OHLC-inconsistent payload rejection, stale and future timestamp rejection, subscription payload construction, reconnect behavior, REST 429 retry/backoff, Yahoo circuit breaker, REST fallback `DEGRADED`/`STALE` status transitions, signal gate rejecting stale/invalid data (result: `HOLD`), and dropping invalid OHLCV rows.
+- `tests/unit/test_ws_streamer.py`: **14 tests**, updated to use current-clock timestamps so stale checks do not create false failures; message/reconnect behavior remains covered.
+- Targeted run of both files: **37 passed** in 0.70 s (earlier targeted verification); full local suite: **1018 passed, 9 skipped** in 332.76 s. Remote CI run `52819847738` on `8bbe2b0` (`test (3.10)` and `test (3.11.15)`) each reported **1018 passed, 6 skipped**.
+
+### 2.3 Optional live connectivity probe
+
+File: `tests/integration/test_live_market_data_connectivity.py`. It is skipped by default and runs only when `RUN_LIVE_MARKET_DATA_TESTS=1` is set. It only performs public, read-only, unauthenticated requests/connections and never places orders.
+
+Command:
+
+```text
+RUN_LIVE_MARKET_DATA_TESTS=1 python -m pytest tests/integration/test_live_market_data_connectivity.py -q --tb=short -p no:cacheprovider
+```
+
+Actual local result on 2026-12-29: **3 passed in 12.60 s** on the local network:
+
+1. Binance public REST klines endpoint reachable (no credentials).
+2. Binance public WebSocket kline subscription connected, received an event, and parsed a kline.
+3. Yahoo public chart endpoint reachable (delayed/fallback source).
+
+These are connectivity probes only. The test does not assert production latency, long-run reconnection stability, exchange rate-limit behavior under load, or data vendor SLA. No live order execution or private exchange API was used.
+
+---
+
+## 3. Limitations and residual risk
+
+- A single successful live connection is **not** proof of production reliability. Long-duration soak testing, real disconnect/rate-limit observation, multi-region network behavior, and exchange-side outage drills were not performed.
+- The live test depends on external network availability and is therefore optional and not part of the required CI gate; CI runs the deterministic mocked contract tests.
+- Yahoo Finance is delayed/fallback data, not a real-time execution feed.
+- Feed health is process-local; stale/invalid data causes `DEGRADED`/`STALE` status and rejected signals (`HOLD`), but operators must still monitor health and avoid real-money use.
+- No real-money trading or live order execution is enabled or claimed.
+
+---
+
+## 4. Status
+
+| Item | Status |
+|:--|:--|
+| B5 mocked contract tests (WS parsing/subscriptions/reconnect, stale/future/malformed, REST retry/fallback, signal -> HOLD) | **DELIVERED / PASSING** |
+| Optional unauthenticated live connectivity probe (Binance REST/WS, Yahoo chart) | **RUN LOCALLY: 3 passed (connectivity only)** |
+| Production feed reliability/latency/SLA and live-trading readiness | **NOT PROVEN / NOT CLAIMED** |

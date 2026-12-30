@@ -1,95 +1,202 @@
 # v1.2.0 Release Blocker Report
 
-**Date:** 2026-12-29 (reconciled documentation; local verification session dates noted in evidence)
-**Branch:** `v1.2.0-deps-ci-hardening` (pushed to `origin/v1.2.0-deps-ci-hardening`; audit baseline HEAD `be4070af21a8f9f208a168db55ff0c7b5cbe005e`; migration evidence code commit `b43f4a20ab74886539f38e98e17e6c007baa75fd`; draft PR #21 open against `main`; `main` and `origin/main` remain `3858115fd9a3b08a3ab2e5eb44c9a877dd1c157c`)
+**Date:** 2026-12-30
+**Branch:** `v1.2.0-deps-ci-hardening` (pushed to `origin/v1.2.0-deps-ci-hardening`)
+**Verification commits:** `3678c21c1469b8f8addb4d90f303501e55417d4e` (implementation), `cb5c3ffda14de3179a5f3e08dcf3bc48c1e28dc4` (packaging/secret-scan fix), `cca88804e6fbc2d6854dc0f7a7a0b352f8dc8fa3` (runtime image cleanup), `8bbe2b0de91831d1e02e5f97b1b312c324dc4f79` (runtime pip removal and builder dependency check)
+**`main` / `origin/main`:** `3858115fd9a3b08a3ab2e5eb44c9a877dd1c157c` (unchanged)
+**Draft PR:** #21 open, draft, unmerged
 **Release verdict:** **NOT READY FOR RELEASE**
 
-This reconciliation replaces the earlier 2026-12-24/27 blocker snapshot. The SQLite migration workstream is complete and verified, and genuine TimescaleDB integration is now verified in remote CI. Release remains blocked by the open security, container, readiness, live-feed, and production-ML items below. No application/trading logic or `main` was modified.
+This report supersedes the 2026-12-29 reconciliation blocker snapshot. B1, B2,
+B3, and B7 are now implemented and verified. B4, B5, and B6 have implemented
+controls and regression tests, but retain residual risks or missing production
+evidence. No trading strategy, signal, sizing, risk calculation, or model logic
+was changed; paper-only and fail-closed behavior is preserved.
 
 ---
 
-## 1. What changed since the previous blocker snapshot
+## 1. Workstream status summary
 
-| Area | Change / evidence | Status |
-|:--|:--|:--|
-| SQLite migration tooling | Old `migrate_to_postgres.py` / `migrate_to_timescaledb.py` replaced by fail-closed shared `migration_core.py` plus thin CLI wrappers. All user tables/rows migrated, configurable batches, transactional rollback, idempotent ledger, additive schema compatibility, record-level/SHA-256 verification, safe argparse CLI, secret redaction, explicit exit codes. See `DATABASE_MIGRATION_VERIFICATION_REPORT.md`. | **RESOLVED** |
-| Genuine TimescaleDB integration | Remote CI run `52504778296`, job `migration-integration` (`162435482118`), verified extension availability, six genuine hypertables, dimensions/chunks, dry-run, resume, regular-table conversion, and fail-closed incompatible constraints against `timescale/timescaledb:latest-pg16`. | **VERIFIED (remote CI only)** |
-| Migration test evidence | 53 unit tests, 17 plain PostgreSQL integration tests (local temp PostgreSQL 12.2), 5 genuine TimescaleDB integration tests (remote CI), 19,769/19,769 real-source rows migrated and verified, idempotent rerun inserted 0 duplicates. | **VERIFIED** |
-| Remote CI | Run `52504778296` on code commit `b43f4a2` completed **success**, **12/12 jobs** (lint, typecheck, compile, SAST, security 3.10/3.11.15, smoke-api 3.10/3.11.15, test 3.10/3.11.15, migration-integration, docker). | **VERIFIED** |
-| Python 3.11.15/Docker hardening retained | SoupSieve fail-closed boundary, Python 3.11.15 base image, CI smoke/backend checks, SAST/secret-scan fixes from prior hardening commits remain in place. | **VERIFIED** |
-| `ROADMAP.md` hygiene | Working tree clean; `ROADMAP.md` matches `main`; the previously reported uncommitted edit is not present. | **RESOLVED** |
-
-Prior migration defects (no row inserts, silent table skips, `--help` executing migrations, schema drift) are fixed; see `DATABASE_MIGRATION_VERIFICATION_REPORT.md` §3 for the defect-to-fix mapping. No stale migration defect claim should be used for release decisions.
-
----
-
-## 2. Remaining blockers — current classification
-
-| ID | Blocker | Classification | Evidence / status |
-|:--|:--|:--|:--|
-| B1 | **Dockerfile healthcheck and built-image security audit** | **OPEN** | Remote CI run `52504778296` job `docker` (`162438209437`) passed build, compose start, `/healthz` polling, PostgreSQL backend assertion, and `docker compose down -v`. However, CI polls `/healthz` externally rather than asserting Docker container health from the Dockerfile `HEALTHCHECK`; the healthcheck probes liveness only. No built-image `pip-audit`/image vulnerability scan runs locally or in CI. Local Docker remains unavailable. |
-| B2 | **Database readiness versus liveness and silent SQLite fallback** | **OPEN** | `/healthz` returns `200 {"status":"ok"}` unconditionally (`monitoring_system/monitoring_api.py`); there is no readiness endpoint. `db_layer.get_sync_connection()` catches PostgreSQL connection/import errors, logs a warning, sets `_pg_fellback=True`, and uses SQLite; `get_backend_name()` reports `sqlite`. Compose `pg_isready` and the CI backend assertion prove only the healthy PostgreSQL path. |
-| B3 | **Database URL password encoding** | **OPEN** | `docker-compose.yml` interpolates `${DB_PASSWORD}` raw into `postgresql://postgres:${DB_PASSWORD}@finsight-db:5432/finsight`. Passwords with URL-reserved characters (`@`, `:`, `/`, `#`, `%`, etc.) would break the URL. CI only tests `ci-test-password`. |
-| B4 | **Remaining Python dependency advisories (including Pillow and LightGBM)** | **OPEN** | Python 3.11.15 audit: 0 actionable, **2 no-fix advisories** (`pillow 13.0.0`, `CVE-2026-137940`; `lightgbm 4.7.0`, `CVE-2026-92786`). Python 3.10.20: 0 actionable, **96 blocked advisories** (filelock 44, pillow 43, soupsieve 3, tornado 4, transformers 1, lightgbm 1). CI `security` jobs pass the wrapper because no installable fix exists; this is not zero advisories. No suppression was added. Maintainer acceptance or remediation remains required. |
-| B5 | **Live exchange feed verification** | **OPEN** | Binance WS streamer/REST fallback and fail-safe `DEGRADED` feed health exist and are covered by mocked unit tests (`tests/unit/test_data_feed_resilience.py` states all external I/O is mocked). No live Binance/Yahoo connectivity, real WebSocket lifecycle, latency, disconnect, or rate-limit validation was performed. Yahoo remains delayed/fallback. |
-| B6 | **Production ML calibration and real historical-data validation** | **OPEN** | Calibration/uncertainty mechanics and chronological split guards are tested with synthetic fixtures only (`ML_VALIDATION_REPORT.md`). No production-trained/calibrated model or real-history validation study exists; uncalibrated meta-labeler output fails closed (`HOLD`). |
-| B7 | **Docker non-root execution and image pinning** | **OPEN** | `Dockerfile` has no `USER` (runs as root by default), uses mutable tag `python:3.11.15-slim`, and retains build tooling. `docker-compose.yml` uses floating `timescale/timescaledb:latest-pg16` (not digest-pinned). CI actions use version tags rather than commit SHAs. |
-| B8 | **Outstanding `ROADMAP.md` issue** | **RESOLVED** | Current `ROADMAP.md` begins `# Roadmap`; `git diff main...HEAD -- ROADMAP.md` is empty; working tree is clean; no branch commit changed it. The previously noted uncommitted edit is absent. |
-
-**Open blockers:** B1, B2, B3, B4, B5, B6, B7. **Resolved:** B8. **Closed superseded workstreams:** migration script defects (**RESOLVED**), genuine TimescaleDB integration (**VERIFIED remotely**), remote CI status (**VERIFIED**).
+| ID | Workstream | Status | Verification evidence | Remaining limitation |
+|:--|:--|:--|:--|:--|
+| B1 | Dockerfile `HEALTHCHECK` and runtime health | **RESOLVED** | CI `docker` job verifies `/healthz` + `/readyz` 200, container `healthy`, DB outage produces `/readyz` 503 + `/healthz` 200 + container `unhealthy`, recovery returns to healthy. | Remote CI verification only; no local Docker engine. |
+| B2 | DB readiness, backend selection, fail-closed persistence | **RESOLVED** | `check_database_readiness()` + `/readyz` sanitized 200/503; `/healthz` liveness unchanged; explicit backend selection; PostgreSQL outage raises `DatabaseUnavailableError` with no SQLite fallback/file creation; `PaperTradingEngine.execute_signal` re-raises persistence failure. 29 dedicated unit tests + CI outage/recovery steps. | Local SQLite default remains for explicit local development/tests. |
+| B3 | Secure `DATABASE_URL` encoding and malformed URL handling | **RESOLVED** | Structured `DB_*` env builds percent-encoded DSN (`@ : / # %` and Unicode); malformed URLs rejected without echoing credentials; credentials redacted; CI `migration-integration` includes real connection test with encoded reserved-character password. | Production secret-manager wiring is deployment-specific and documented, not bundled. |
+| B4 | Dependency audits and advisory handling | **PARTIALLY RESOLVED - OPEN RESIDUAL RISK** | Unused LightGBM removed; explicit Python-version floors/markers; pip-audit **0 actionable** on Python 3.10 and 3.11.15; built-image Python HIGH findings reduced 5 -> 1 -> 1 -> 0 via `cb5c3ff`/`cca8880`/`8bbe2b0`. | 90 unfixed Debian OS HIGH/CRITICAL findings; 1 no-fix `pillow` advisory on Python 3.11.15; Python 3.10 has 96 blocked advisories requiring Python >=3.11 or no fix. Maintainer acceptance not recorded. |
+| B5 | Market-data connectivity, validation, fallback | **PARTIALLY RESOLVED - OPEN RESIDUAL RISK** | `ws_streamer.py` value/timestamp validation, stale/future/malformed `DEGRADED` handling; 23 contract tests + 14 WS tests; REST 429/retry and fallback tests; optional live probe **3 passed** (Binance REST, Binance WS, Yahoo chart) unauthenticated, no orders. | Single live probe is not production reliability/SLA/soak evidence; live test is optional and not in required CI gate. |
+| B6 | ML validation framework and realistic backtests | **PARTIALLY RESOLVED - OPEN RESIDUAL RISK** | Standalone `ml_validation.py` + `scripts/run_ml_validation.py`; 25 tests; chronological/walk-forward leakage guards; Brier/ECE/precision/recall/regime metrics; cost-aware OOS backtests; fail-closed `HOLD` unless calibrated (`model_version > 0`), then `PAPER_SIGNAL` only; provenance and `profitability_claim: false`. | No curated tracked real historical dataset, no production calibration study, no profitability evidence; local untracked CSV OOS SMA run returned mean -5.49%. |
+| B7 | Container hardening and pinned images | **RESOLVED** | Multi-stage digest-pinned `python:3.11.15-slim-bookworm`; non-root uid/gid `10001`; runtime libs limited to `ca-certificates libgomp1 libpq5`; no `gcc`; system packaging tools/ensurepip and runtime pip removed, builder `pip check` clean; TimescaleDB pinned `2.32.3-pg16` by digest; compose `cap_drop: ALL`, `no-new-privileges`, `init: true`, tmpfs `/tmp`; CI verifies non-root and no `gcc`. | Root filesystem writable by design because `/api/settings` atomically rewrites `/app/config.json`; documented exception. Remote CI Docker only. |
 
 ---
 
-## 3. Verification evidence (actual results)
+## 2. Blocker details and closure criteria
 
-### 3.1 Local checks (2026-12-29 session and earlier hardening runs)
+### B1 - Dockerfile healthcheck (RESOLVED)
 
-| Check | Result |
-|:--|:--|
-| Migration unit tests | **53 passed** |
-| Plain PostgreSQL integration tests (temporary PostgreSQL 12.2) | **17 passed** (371.40 s) |
-| Full repository pytest (CI exclusions, Python 3.10.7) | **942 passed, 5 skipped, 8 warnings** (505.07 s), exit 0 |
-| Real source `data/monitoring.db` rehearsal to isolated temp PostgreSQL 12.2 | **15/15 tables**, **19,769/19,769 rows**, SHA-256 digests matched, verification `ok: true`, exit 0 |
-| Real-source idempotent rerun | **0 inserted**, **19,769 already present**, verified again, exit 0 |
-| Ruff / compileall / py_compile | All clean, exit 0 |
-| Bandit high/high | No findings |
-| Secret scan (migration changes; this docs-only reconciliation) | 0 findings |
-| Earlier clean-env hardening checks (2026-12-24/27, Python 3.10.20 and 3.11.15) | `pip check` clean; requirements tests 25 passed each; prior full suite 868 passed, 1 skipped each; audits: 2 no-fix (3.11.15), 96 blocked (3.10.20), 0 actionable both |
+- `Dockerfile` `HEALTHCHECK` calls `/readyz`, not `/healthz`, so a DB-dependent
+  container reports unhealthy when persistence is unavailable.
+- `docker-compose.yml` app healthcheck also calls `/readyz`.
+- CI `docker` job verifies healthy start, `/readyz` 503 during DB outage,
+  `/healthz` 200 liveness preserved, container `unhealthy` transition, and
+  recovery to `/readyz` 200 and `healthy`.
 
-The local machine has plain PostgreSQL 12.2 only; it has no Docker, TimescaleDB extension, or TimescaleDB server. The full local 942-test run was on Python 3.10.7; Python 3.10 and 3.11.15 runtime/test coverage is confirmed in remote CI. The three CLI smoke files excluded from local full pytest are run by CI's `smoke-api` jobs.
+### B2 - Database readiness and backend fail-closed behavior (RESOLVED)
 
-### 3.2 Remote CI run `52504778296` (code commit `b43f4a2`)
+- `config.json` default backend is explicit `sqlite` for local development.
+- PostgreSQL/TimescaleDB selected explicitly via `DB_BACKEND=timescaledb`,
+  structured `DB_*` env, or `DATABASE_URL`; missing required configuration
+  fails closed with `DatabaseConfigurationError`.
+- `DB_ALLOW_SQLITE_FALLBACK=1` is an explicit local escape hatch only and is
+  ignored when `DB_REQUIRE_DATABASE=1`; compose sets `DB_REQUIRE_DATABASE=1`
+  and `DB_ALLOW_SQLITE_FALLBACK=0`.
+- PostgreSQL outage raises sanitized `DatabaseUnavailableError`; no SQLite
+  file is created as fallback.
+- `check_database_readiness()` returns sanitized status; `/readyz` responds 200
+  ready or 503 not_ready with backend/reason only; `/healthz` remains liveness.
+- `PaperTradingEngine.execute_signal` re-raises DB connection/cursor failures
+  after sanitized logging so orchestrator reports `ERROR` and never records an
+  order in the ledger when persistence is unavailable.
+- Tests: `tests/unit/test_database_readiness_and_config.py` (29 tests) covers
+  encoding, backend selection, failed connection/outage/no SQLite file,
+  readiness/recovery, endpoint sanitization, and paper fail-closed behavior.
 
-- GitHub Actions API confirms `status=completed`, `conclusion=success`, **12 jobs**, all `success`:
-  - `lint` `162435482697`; `typecheck` `162435482518`; `compile` `162435482617`; `sast` `162435482656`.
-  - `security (3.10)` `162435482517`; `security (3.11.15)` `162435482550` (both exit 0 via audit wrapper with advisories still reported).
-  - `smoke-api (3.10)` `162435482610`; `smoke-api (3.11.15)` `162435482700`.
-  - `test (3.10)` `162435482905`; `test (3.11.15)` `162435482568` (both with `MIGRATION_REQUIRE_DATABASE=1`, `MIGRATION_REQUIRE_TIMESCALEDB=1`).
-  - `migration-integration` `162435482118` (unit, plain PostgreSQL 16 integration, genuine TimescaleDB integration all successful).
-  - `docker` `162438209437` (build, stack start/health endpoint, backend connectivity, teardown all successful).
-- A docs-only commit (`be4070a`, migration verification report) was pushed on top of `b43f4a2` and also completed **success** in run `52509975127` (updated `2026-12-29T11:35:48Z`) across **12/12 jobs**; this reconciliation is a further docs-only commit. They do not change the migration evidence commit or test results above.
+### B3 - Secure `DATABASE_URL` handling (RESOLVED)
+
+- `build_database_url()` percent-encodes username/password reserved characters;
+  tests cover `@`, `:`, `/`, `#`, `%`, and Unicode passwords, plus malformed
+  URLs and invalid ports.
+- `validate_database_url()` rejects malformed DSNs with sanitized
+  `DatabaseConfigurationError`; `redact_database_url()` masks credentials.
+- Structured `DB_HOST`/`DB_PORT`/`DB_USER`/`DB_PASSWORD`/`DB_NAME`/`DB_SSLMODE`
+  is the recommended production configuration; `.env.example`, `README.md`,
+  `DEPLOYMENT.md`, `CONFIGURATION.md`, and `DATABASE.md` document it without
+  real secrets.
+- CI `migration-integration` job runs
+  `tests/integration/test_database_url_integration.py` against PostgreSQL with
+  a reserved-character password, confirming real connection and `SELECT`.
+
+### B4 - Dependency audits and residual advisories (PARTIAL / OPEN RISK)
+
+Completed:
+
+- Removed unused `lightgbm>=4.6.0` after repository search confirmed no tracked
+  import/runtime usage; requirement tests assert removal and built-image check
+  confirms lightgbm is absent.
+- Added/maintained Python-version-specific security floors and markers
+  (`pillow`, `soupsieve`, `filelock`, etc.) and verified both Python 3.10 and
+  3.11.15 CI environments.
+- CI dependency audit (pip-audit):
+  - Python 3.10: 294 resolved dependencies, 96 advisories, **0 actionable**,
+    96 blocked (filelock 44, pillow 43, tornado 4, soupsieve 3, transformers 1,
+    bleach 1); blocked reasons: patched release requires Python >=3.11 (94) or
+    no patched release published (2).
+  - Python 3.11.15: 291 resolved dependencies, 1 advisory, **0 actionable**,
+    1 blocked (`pillow 13.0.0`, CVE-2026-137940, no patched release published).
+- Built-image Trivy audit (HIGH/CRITICAL):
+  - Python packages: 5 HIGH at `3678c21` (`jaraco.context 5.3.0 -> 6.1.0`,
+    `setuptools 70.3.0 -> 78.1.1`, `wheel 0.45.1 -> 0.46.2` across system/venv
+    copies), 1 HIGH at `cb5c3ff` (`setuptools 70.3.0` system copy), 1 HIGH at
+    `cca8880` (pip-vendored metadata reporting `setuptools 70.3.0`), **0 after
+    `8bbe2b0`** (runtime `/opt/venv` pip removed; builder `pip check` clean).
+  - Debian 12.15 OS: **90 unfixed findings** (88 HIGH, 2 CRITICAL: `libsqlite3-0`
+    CVE-2025-7458 and `zlib1g` CVE-2023-45853); no fixed package version was
+    available from Debian at scan time. CI fails on fixable HIGH/CRITICAL
+    findings and uploads the full report artifact; unfixed findings are visible,
+    not suppressed.
+
+Still open:
+
+- Maintainer must document risk acceptance for the 90 unfixed Debian OS
+  findings and the Python no-fix/blocked advisories, and decide whether Python
+  3.10 remains supported given fixes require Python >=3.11.
+- Base image digest refresh and advisory monitoring cadence must be owned by
+  maintainers.
+
+### B5 - Market data reliability (PARTIAL / OPEN RISK)
+
+Completed:
+
+- `ws_streamer.py` validates numeric OHLCV, finite values, positive prices,
+  non-negative volume, `high >= low`, valid timestamps; rejects stale klines
+  (`age > interval * 2`) and far-future timestamps (`> 60 s`), reports
+  `DEGRADED`, and does not emit invalid candles as valid data.
+- Consecutive malformed messages trigger `DEGRADED malformed_messages`
+  (threshold 3) and reset on a valid message; reconnect/status lifecycle
+  preserved.
+- `tests/unit/test_market_data_contract.py` (23 tests) covers parsing,
+  malformed/stale/future rejection, subscriptions, reconnection, REST 429
+  retry/backoff, Yahoo circuit breaker, REST fallback `DEGRADED`/`STALE`,
+  signal gate rejecting stale/invalid data to `HOLD`, and invalid row dropping.
+- `tests/unit/test_ws_streamer.py` (14 tests) updated for current-clock
+  timestamps; 37 targeted tests passed.
+- Optional unauthenticated public connectivity probe
+  (`tests/integration/test_live_market_data_connectivity.py`) ran locally:
+  **3 passed in 12.60 s** - Binance public REST klines, Binance public
+  WebSocket kline subscription/parsing, and Yahoo public chart endpoint. No
+  credentials, private API, or order execution used.
+
+Still open:
+
+- Single connectivity success is not production reliability evidence; no soak,
+  prolonged disconnect, rate-limit pressure, latency, or SLA validation was
+  performed.
+- Probe depends on external network and remains optional (not a required CI
+  gate); deterministic mocked contract tests are the CI gate.
+
+### B6 - ML validation and backtesting (PARTIAL / OPEN RISK)
+
+Completed:
+
+- Standalone `ml_validation.py` (research-only, not wired into live trading)
+  provides dataset quality checks, chronological and expanding walk-forward
+  splits with leakage/order checks, Brier score, ECE, precision/recall/F1,
+  per-regime metrics, and fail-closed decision policy (`HOLD` unless calibrated
+  with `model_version > 0` and finite probability above threshold; even then
+  only `PAPER_SIGNAL`).
+- `evaluate_walk_forward_classifier`, `cost_aware_backtest`, and
+  `evaluate_oos_backtest` include configurable commission, slippage, and
+  execution delay; provenance marks synthetic fixtures vs local raw CSV; all
+  outputs set `profitability_claim: false`.
+- 25 tests in `tests/unit/test_ml_validation_framework.py` verify hand-calculated
+  metrics, split ordering/overlap rejection, walk-forward, cost impact,
+  dataset quality, synthetic flagging, and production meta-labeler uncalibrated
+  `HOLD` behavior.
+- Synthetic walk-forward run: n=264 OOS, accuracy 0.5076, precision 0.5038,
+  recall 1.0000, F1 0.6701, Brier 0.2445, ECE 0.1546, calibrated `false`,
+  policy `HOLD (uncalibrated_model)`.
+- Supplementary untracked local CSV (1000 clean rows, 2025-11-06T22:00Z to
+  2025-12-18T13:00Z) 4-fold SMA(5,20) cost-aware OOS returns -1.997%, -1.933%,
+  -7.846%, -10.182% (mean -5.49%), `profitability_claim: false`.
+
+Still open:
+
+- No curated, tracked real historical dataset and no production model
+  calibration/walk-forward validation study; synthetic mechanics do not prove
+  predictive skill or profitability.
 
 ---
 
-## 4. Assumptions and limits of evidence
+## 3. Verification and review process
 
-- Genuine TimescaleDB extension/hypertable behavior is verified **remotely only** via the CI service image. Local evidence remains plain PostgreSQL 12.2. Do not claim local TimescaleDB proof.
-- Docker build/compose runtime is verified **remotely only**; local Docker is unavailable. The built image has not been independently vulnerability-audited, and the Dockerfile `HEALTHCHECK` status has not been asserted.
-- The migration rehearsal used the local `data/monitoring.db` read-only against a temporary dropped PostgreSQL database; no production database, production credentials, local `finsight` database, or repository data was mutated.
-- No live exchange feed, real-money trading, production ML training/calibration study, or production deployment was performed.
-- Passing CI proves the configured tests/gates passed, not zero vulnerabilities, trading profitability, or live-trading readiness.
-- Temporary local PostgreSQL clusters/databases were isolated and dropped; no secrets are reproduced in reports.
+- Executed workstreams sequentially with regression tests, targeted test
+  suites, lint/type/compile checks, Bandit, detect-secrets, dependency audits,
+  remote Docker/Compose and TimescaleDB integration jobs.
+- Final remote CI run `52819847738` on `8bbe2b0` passed all 12/12 jobs,
+  including both Python test/security matrices, migration-integration, and
+  Docker/Trivy/non-root/outage/recovery checks.
+- Working tree inspected; only intended files changed; `git diff --check` clean.
+- No tests deleted; no security advisories suppressed; no credentials exposed;
+  no force-push; `main` untouched; PR #21 remains draft and unmerged.
+- Full details, exact job results, file list, and evidence table are in
+  `FINAL_VERIFICATION_REPORT.md`. Container/TimescaleDB details are in
+  `DOCKER_TIMESCALEDB_VERIFICATION.md`; security details are in
+  `SECURITY_REMEDIATION_REPORT.md`.
 
 ---
 
-## 5. Conditions to change the verdict to release-ready
+## 4. Decision
 
-1. **B4:** Remediate or obtain explicit maintainer risk acceptance for the two no-fix advisories (Pillow/LightGBM) and the Python 3.10 blocked set; keep advisories visible and do not suppress them.
-2. **B1:** Verify Dockerfile `HEALTHCHECK` actually reports healthy at container runtime and run a built-image vulnerability/dependency audit.
-3. **B2:** Add/test a database readiness check and backend/fail-fast policy, or explicitly accept liveness-only `/healthz` plus fallback with documented operational safeguards.
-4. **B3:** URL-encode password handling or support a full `DATABASE_URL` secret; test reserved-character passwords.
-5. **B7:** Run container as non-root and pin base/TimescaleDB images (prefer digests); re-verify compose smoke.
-6. **B5/B6:** Complete live-feed/paper validation and real-history ML calibration, or explicitly scope v1.2.0 to paper/research mode with fail-closed behavior and no live-trading/production-ML claims.
-7. Keep all 12 CI jobs green on the release commit, review `DATABASE_MIGRATION_VERIFICATION_REPORT.md` and `V1_2_0_FINAL_RELEASE_DECISION.md`, and obtain explicit authorization to mark PR #21 ready, merge, tag, and release.
-
-**Bottom line:** Migration implementation and genuine TimescaleDB integration are verified and remote CI is green with 12/12 jobs, but v1.2.0 is not release-ready until B1–B7 are resolved or explicitly accepted and merge/tag/release are authorized. `main` remains untouched and PR #21 remains open as a draft.
+**NOT READY FOR RELEASE.** B1, B2, B3, and B7 are resolved. B4, B5, and B6
+require explicit maintainer risk acceptance and/or missing real-world
+validation evidence before any v1.2.0 release decision. No merge, tag, release,
+deployment, or live-trading enablement is authorized.

@@ -1,131 +1,203 @@
-# Security Remediation Report - v1.2.0 Hardening
+# Security Remediation Report - v1.2.0
 
-**Date:** 2026-12-24 (local verification session; EAT timestamps); remote CI update 2026-12-27
-**Branch:** `v1.2.0-deps-ci-hardening` (pushed to `origin/v1.2.0-deps-ci-hardening`; extends prior hardening commit `870fb79`; draft PR #21 open against `main`; `main` and `origin/main` remain `3858115`)
-**Scope:** Investigate all Python 3.10 dependency advisories, the SoupSieve Python 3.11.0-3.11.4 exposure, and available mitigations without lowering security floors or misrepresenting unresolved vulnerabilities.
-**Release verdict:** **NOT READY FOR RELEASE** overall. See `V1_2_0_RELEASE_BLOCKER_REPORT.md`; this report records security work completed, remaining advisories, and untested items.
-
----
-
-## 1. Verified versus assumed scope
-
-**Verified locally**
-
-- Dependency audit runs in clean Python 3.10.20 and Python 3.11.15 virtual environments outside the repository:
-  - Python 3.11.15: `scripts/audit_dependencies.py` exit 0; **273 resolved dependencies, 0 actionable, 2 blocked advisories with no released fix**: `pillow 13.0.0 [CVE-2026-137940]` and `lightgbm 4.7.0 [CVE-2026-92786]`.
-  - Python 3.10.20: exit 0; **277 resolved dependencies, 0 actionable, 96 blocked advisories**: `filelock 4.1.0` (44), `pillow 12.3.0` (43), `soupsieve 2.10` (3), `tornado 6.5.10` (4), `transformers 5.20.2` (1), `lightgbm 4.7.0` (1).
-- PyPI metadata (`Requires-Python`) and OSV advisory data checked directly for the affected packages.
-- Controlled pip probe for the SoupSieve guard:
-  - Python 3.11.4 target: `pip download --only-binary=:all: --python-version 3.11.4 "soupsieve>=4.1.4,<5.0.0"` failed with `No matching distribution found` (all 3.0.2+/4.x releases require Python >=3.11.5).
-  - Python 3.11.5 target: same command downloaded `soupsieve-4.1.6-py3-none-any.whl`.
-- Direct tracked-code search for affected package usage (results in section 3).
-- Requirements regression tests: **25 passed** on Python 3.11.15 and **25 passed** on Python 3.10.20.
-
-**Remote CI verified (2026-12-26/27)**
-
-- Hardening commits `40df9f2`, `19e7570` and `b20d209` were pushed to `origin/v1.2.0-deps-ci-hardening`; draft PR #21 is open against `main` (not merged).
-- Remote CI run `52031925650` on `b20d209` completed **success** (2026-12-27T00:31:44Z-00:45:12Z) across all 11 jobs: `lint`, `typecheck`, `compile`, `sast` (Bandit high/high clean; detect-secrets scan clean), `security` (3.10 + 3.11.15), `smoke-api` (3.10 + 3.11.15; 33 passed, 2 skipped each), `test` (3.10 + 3.11.15; 868 passed, 1 skipped each with the TimescaleDB service), and `docker` (image build, compose stack up/healthy, `/healthz` response, `PostgreSQL backend verified`, and `docker compose down -v` teardown).
-- Docs-only head `4ed2c76` also completed **success** in run `52153083074` (2026-12-27T18:33:07Z-18:43:55Z) across all 11 jobs (including `docker` job id `161270117048`); commit `1552a7d` had a documentation-line false-positive `sast` finding fixed in `4ed2c76`.
-- `sast` job: Bandit high/high clean and detect-secrets `Secret scan clean (0 files with findings)` after adding explicit `# pragma: allowlist secret` to four synthetic fixtures in `api_integration_validation.py`; artifact `17944602147` uploaded.
-- `security (3.11.15)` log confirms the 2 non-actionable advisories (`pillow 13.0.0 [CVE-2026-137940]`, `lightgbm 4.7.0 [CVE-2026-92786]`, `fix=none`) and exit 0; `security (3.10)` reports the blocked advisory set and exit 0.
-- Remote `test` and `smoke-api` jobs passed on both interpreters (`test`: 868 passed, 1 skipped on each; `smoke-api`: 33 passed, 2 skipped on each).
-- Remote `docker` job built the `python:3.11.15-slim`-based image, started `timescale/timescaledb:latest-pg16` and `finsight`, observed `dashboard /healthz responded`, asserted `PostgreSQL backend verified`, and completed `docker compose down -v` teardown (job id `160881991668`, 00:36:48-00:45:11Z).
-- Earlier runs fixed along the way: `51947386671` (`40df9f2`) failed `sast` on the four synthetic fixtures and all `3.11.9` jobs (runner lacked `3.11.9` on Ubuntu 26.04); `51950191337` (`19e7570`) passed 10 jobs and Docker build/start/health/backend assertion but failed teardown because `DB_PASSWORD` was missing for `docker compose down -v`. Docs-only commit `1552a7d` failed `sast` on a documentation-line false positive (run `52152217662`, cancelled); fixed in `4ed2c76`, whose run `52153083074` (2026-12-27T18:33:07Z-18:43:55Z) passed all 11 jobs including `sast`, `security (3.10)`, `security (3.11.15)` and `docker` (job id `161270117048`).
-
-**Not verified / assumptions**
-
-- No vulnerability reproduction/exploit was attempted. Exposure statements below are based on source-code reachability review, not runtime penetration testing.
-- CI now uses Python 3.11.15, matching the locally verified 3.11.15 environment (all relevant patched dependency floors require >=3.11.5). Python 3.10 evidence is 3.10.20; remote CI ran both 3.10 and 3.11.15.
-- Docker image-level audit was not executed locally or in CI: no Docker daemon locally and the CI `docker` job does not run `pip-audit` inside the built image. A `pip-audit` of the built image remains pending.
-- Residual advisories (`pillow` no-fix, `lightgbm` no-fix, and the Python 3.10 blocked set) still require maintainer risk acceptance or follow-up mitigation.
+**Date:** 2026-12-30
+**Branch:** `v1.2.0-deps-ci-hardening` (pushed to `origin/v1.2.0-deps-ci-hardening`)
+**Verification commits:** `3678c21c1469b8f8addb4d90f303501e55417d4e` (implementation), `cb5c3ffda14de3179a5f3e08dcf3bc48c1e28dc4` (packaging/secret-scan fix), `cca88804e6fbc2d6854dc0f7a7a0b352f8dc8fa3` (runtime image cleanup), `8bbe2b0de91831d1e02e5f97b1b312c324dc4f79` (runtime pip removal and builder dependency check)
+**`main` / `origin/main`:** `3858115fd9a3b08a3ab2e5eb44c9a877dd1c157c` (unchanged)
+**Release verdict:** **NOT READY FOR RELEASE** (residual unfixed dependency/OS advisories require documented maintainer acceptance; see section 6)
 
 ---
 
-## 2. Python 3.10 advisory inventory (96 blocked records)
+## 1. Scope and safety constraints
 
-Counts are `pip-audit` advisory records after `scripts/audit_dependencies.py` classification. OSV can return duplicate aliases per advisory, so raw OSV records differ from this deduplicated pip-audit count.
-
-| Package | Installed on 3.10 | Blocked records | Fixed release(s) and Python requirement | Verified mitigation / status |
-|:--|:--|--:|:--|:--|
-| `filelock` | 4.1.0 | 44 | Fixes 4.2.1, 4.2.12, 4.3.0 require Python >=3.11 | No installable fix on 3.10. Patched floor `filelock>=4.3.0` selected on 3.11+; 3.11.15 resolves 4.7.0 with 0 advisories. App directly uses only `FileLock` in `monitoring_system/execution_engine.py` and `monitoring_manager.py`, not the `StrictSoftFileLock`/`ReadWriteLock` APIs named in many advisories; that reduces likely exposure but is not an exploitability proof. 3.10 remains exposed and blocked. |
-| `pillow` | 12.3.0 | 43 | 42 fixed in 13.0.0 (requires Python >=3.11); one no-fix advisory `CVE-2026-137940` (ImageMath integer division/modulo) | Patched floor `pillow>=13.0.0` selected on 3.11+; 3.11.15 resolves 13.0.0 and still reports the 1 no-fix advisory. Pillow usage in tracked app code is limited to `scripts/make_social_preview.py` for repository-owned static preview assets; no untrusted image upload/ingestion path was found. Residual no-fix CVE remains on all interpreters. |
-| `soupsieve` | 2.10 | 3 | Patched 3.0.2+/4.x require Python >=3.11.5; 3.0.2 still lacks the final descendant-combinator fix; 4.1.4/4.1.6 have 0 OSV advisories | Patched floor `soupsieve>=4.1.4` selected on 3.11+; 3.11.15 resolves 4.1.6 with 0 advisories. App imports BeautifulSoup with `html.parser` in `news_analyzer.py` and `focused_validation.py`; no `.select()`/`.select_one()` CSS-selector calls were found, so the selector engine appears unreachable. 3.10 still resolves 2.10 transitively and remains blocked. |
-| `tornado` | 6.5.10 | 4 | 6.6/6.6.1/6.6.2 require Python >=3.11 | Dev-only transitive via Jupyter; `requirements-dev.txt` selects `tornado>=6.6.2,<7.0.0` on 3.11+. 3.11.15 resolves 6.6.2 with 0 advisories. Not in runtime `requirements.txt`; 3.10 dev installs remain blocked. |
-| `transformers` | 5.20.2 | 1 | Fixed 5.25.0 requires Python >=3.11.0; advisory `CVE-2026-145808` affects the `transformers serve` model-pin path | `transformers>=5.10.0` remains declared; 3.11.15 resolves 5.27.1 with 0 advisories. App uses the library `pipeline()` in `finsight_ai/models/sentiment_model.py`; no `transformers serve` usage found. 3.10 remains blocked; do not run `transformers serve` on 3.10. |
-| `lightgbm` | 4.7.0 | 1 | No fixed release published (`CVE-2026-92786` / `GHSA-fhjh-xqqj-cjf5`: crafted text model out-of-bounds write during SHAP prediction); latest PyPI version is 4.7.0 | No import or runtime usage found in tracked Python code (only requirements/docs/tests). Exposure is effectively absent for current app code, and dependency pruning is a reasonable follow-up, but the package remains declared and the no-fix advisory is still reported. Not suppressed. |
-| **Total** | | **96** | | |
-
-SAST/secret scans and the fail-closed live-trading behavior were not changed in this pass. No vulnerability ignore list or suppression file was added, and `scripts/audit_dependencies.py` was left unchanged.
+Security remediation covers database readiness/credential handling (B2/B3),
+container hardening (B1/B7), dependency audit and unused package removal (B4),
+and market-data validation hardening (B5). No trading strategy, signal,
+position sizing, risk calculation, or model logic was weakened or changed;
+paper-only and fail-closed behavior is preserved. No credentials, tokens,
+passwords, private keys, or connection strings were printed, committed, or
+exposed in HTTP responses. `.env` was neither read nor committed. No security
+advisories were suppressed and no tests were deleted.
 
 ---
 
-## 3. SoupSieve Python 3.11.0-3.11.4 exposure and remediation
+## 2. Controls and remediations delivered
 
-**Finding**
+### 2.1 Database readiness and fail-closed backend selection (B2)
 
-- PyPI metadata: `soupsieve 3.0.1` supports Python >=3.11; `3.0.2` and all `4.x` releases require Python >=3.11.5. `3.0.1` and `3.0.2` are yanked on PyPI; `4.1.4`/`4.1.6` support >=3.11.5 and have 0 OSV advisories.
-- OSV query for `soupsieve 3.0.1`: 3 vulnerabilities:
-  - `GHSA-6655-6qjp-jx7x` / `CVE-2026-126191` - exponential ReDoS in selector compilation.
-  - `GHSA-7g44-g9rc-x53w` / `CVE-2026-126193` - uncontrolled recursion in CSS parser.
-  - `GHSA-mmhr-3c5m-f64f` / `CVE-2026-126190` - polynomial-time denial of service in descendant combinator.
-  - `soupsieve 3.0.2` still has `CVE-2026-126190`; `4.1.4` has 0 OSV advisories.
-- Before this pass, `requirements.txt` only selected `soupsieve>=4.1.4` on `python_full_version >= "3.11.5"`. On Python 3.11.0-3.11.4 the marker was false, so BeautifulSoup4's transitive dependency could resolve to old vulnerable SoupSieve (notably 3.0.1) silently.
+- Added `/readyz` readiness returning 200 ready or 503 not ready with only
+  sanitized `status`, `backend`, and `reason`; `/healthz` remains liveness 200.
+- Explicit backend selection: `config.json` default is local `sqlite`;
+  PostgreSQL/TimescaleDB requires explicit `DB_BACKEND`, structured `DB_*`, or
+  `DATABASE_URL`. Missing required config raises sanitized
+  `DatabaseConfigurationError`.
+- No silent fallback: PostgreSQL outage raises `DatabaseUnavailableError` and
+  never provisions a SQLite file; `DB_ALLOW_SQLITE_FALLBACK=1` is explicit
+  local-development opt-in and disabled when `DB_REQUIRE_DATABASE=1`.
+- `PaperTradingEngine.execute_signal` re-raises DB failures after sanitized
+  logging so trading fails closed and no order is recorded in the ledger.
+- Regression tests: 29 tests in `tests/unit/test_database_readiness_and_config.py`
+  including outage, failed connection/no SQLite file, backend selection,
+  recovery, endpoint sanitization, and paper fail-closed path.
 
-**Remediation implemented**
+### 2.2 Secure `DATABASE_URL` and credential encoding (B3)
 
-- `requirements.txt` now contains:
+- `build_database_url()` percent-encodes structured credentials including
+  reserved characters (`@`, `:`, `/`, `#`, `%`) and Unicode; tests cover all
+  reserved characters and malformed URLs/ports.
+- `validate_database_url()` rejects malformed URLs without echoing credentials;
+  `redact_database_url()` masks credentials in diagnostics.
+- Recommended production configuration is structured `DB_HOST`, `DB_PORT`,
+  `DB_USER`, `DB_PASSWORD`, `DB_NAME`, optional `DB_SSLMODE` (documented in
+  `.env.example`, `README.md`, `DEPLOYMENT.md`, `CONFIGURATION.md`, `DATABASE.md`);
+  secrets are expected from operator environment/secret injection, not files.
+- Real connection verified: CI `migration-integration` job runs
+  `tests/integration/test_database_url_integration.py` with a reserved-character
+  password against PostgreSQL; passed.
 
-```text
-soupsieve>=4.1.4,<5.0.0; python_full_version >= "3.11"
-```
+### 2.3 Container hardening (B1/B7)
 
-- Effect:
-  - Python 3.10.x: line not selected; 3.10 installs continue to work with the documented blocked advisories.
-  - Python 3.11.0-3.11.4: line is selected, but no `soupsieve>=4.1.4` release supports those patch versions, so pip resolution fails closed with a clear error instead of silently installing a vulnerable fallback. Verified with pip download probe for 3.11.4 (exit 1) and 3.11.5 (exit 0, 4.1.6).
-  - Python 3.11.5+: patched 4.1.4+ floor selected; local 3.11.15 resolves 4.1.6 with 0 advisories.
-- `tests/test_requirements_parse.py` updated:
-  - `test_markers_select_one_spec_per_package` now also checks Python 3.11.4 for no duplicate specs.
-  - `test_patched_soupsieve_floor_selected_on_311_and_fails_closed_below_3115` asserts the floor is selected on 3.11.0/3.11.4/3.11.5/3.11.9/3.12.9, not selected on 3.10.7, requires >=4.1.4, and rejects 3.0.1.
-- **Architectural decision:** Python 3.10 remains a supported legacy/local floor with documented unpatched advisories. Python 3.11.5+ (`3.11.15` in CI and Docker) is the hardened runtime. Python 3.11.0-3.11.4 is deliberately rejected for requirement installation rather than allowed to fall back to vulnerable SoupSieve. This preserves the 3.10 code compatibility promise while not silently shipping vulnerable dependency resolution.
+- Multi-stage `Dockerfile` pinned by digest to
+  `python:3.11.15-slim-bookworm@sha256:d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3`.
+- Runtime image contains only `ca-certificates`, `libgomp1`, `libpq5`; build
+  toolchain (`gcc`, `libpq-dev`) remains in builder and is verified absent in
+  runtime by CI.
+- Dedicated non-root account `finsight` uid/gid `10001`, `USER 10001:10001`;
+  CI verifies uid `10001` and `os.geteuid() == 10001`.
+- Marked Python packaging tools in `/opt/venv` upgraded to patched releases
+  (`pip>=26.3.1`, `setuptools>=84.2.1`, `wheel>=0.48.0`); system packaging
+  tools and ensurepip bundled wheels removed from runtime image in `cca8880`,
+  and `/opt/venv` `pip` removed in `8bbe2b0` after builder-stage
+  `/opt/venv/bin/pip check` (`No broken requirements found`). Runtime keeps
+  patched `setuptools` 84.2.1 and `wheel` 0.48.0; CI asserts runtime `pip`
+  absent, `setuptools` present, and `lightgbm` absent.
+- `HEALTHCHECK` targets `/readyz`; compose pins
+  `timescale/timescaledb:2.32.3-pg16@sha256:753531ae62fe50d3c9c0820b495521fac46652da6b6f21de634ab081114a8f7b`,
+  uses structured `DB_*` env, `DB_REQUIRE_DATABASE=1`,
+  `DB_ALLOW_SQLITE_FALLBACK=0`, `cap_drop: ALL`, `no-new-privileges`, `init:
+  true`, tmpfs `/tmp`, named volumes, and healthchecks.
+- Root filesystem is documented as intentionally writable because `/api/settings`
+  atomically rewrites `/app/config.json`; read-only rootfs was not enabled.
+
+### 2.4 Secret scanning remediation
+
+Initial `sast` failure on commit `3678c21` consisted of 5 detect-secrets false
+positives:
+
+- `README.md` example placeholder lines (Secret Keyword).
+- `tests/unit/test_database_readiness_and_config.py` test placeholder literals
+  (Secret Keyword / Basic Auth Credentials).
+
+Remediation in `cb5c3ff`: replaced with scanner-safe test/example placeholders
+(`choose-a-strong-password`, `testpass`, and constructed test password strings)
+without exposing real credentials or weakening tests; assertions updated to
+match. Final CI `sast` reports Bandit clean and
+`Secret scan clean (0 files with findings)`. Local scan of changed files also
+reported 0 findings. All temporary local secret-scan processes were terminated.
+
+### 2.5 Dependency remediation (B4)
+
+- Removed unused `lightgbm>=4.6.0` from `requirements.txt` after repository
+  search confirmed no tracked import or runtime usage; builder `pip check`
+  passes and CI built-image check asserts `lightgbm` and `pip` are absent and
+  `setuptools` is present.
+- Added/kept explicit Python-version security floors and markers; CI audits
+  Python 3.10 and 3.11.15 separately.
+- CI dependency audit (`scripts/audit_dependencies.py`): **0 actionable**
+  (installable) vulnerabilities on both Python 3.10 and 3.11.15. All remaining
+  advisories are blocked and reported, not suppressed.
+
+| Environment | Resolved deps | Total advisories | Actionable | Blocked | Blocked packages (counts) |
+|:--|--:|--:|--:|--:|:--|
+| Python 3.10 | 294 | 96 | 0 | 96 | filelock 44, pillow 43, tornado 4, soupsieve 3, transformers 1, bleach 1 |
+| Python 3.11.15 | 291 | 1 | 0 | 1 | pillow 13.0.0 1 (CVE-2026-137940, no patched release) |
+
+On Python 3.10, 94 blocked advisories have fixes that require Python >=3.11
+(confirmed by PyPI metadata checks in `audit_dependencies.py`) and 2 have no
+patched release published; `pillow` 12.3.0 also appears in the counts above.
+The container runtime uses Python 3.11.15 (pillow 13.0.0).
+
+### 2.6 Built-image vulnerability audit (Trivy `v0.77.0`, HIGH/CRITICAL)
+
+CI runs a full report (`ignore-unfixed: false`, exit 0, artifact
+`trivy-image-audit`) and a separate fixable gate (`ignore-unfixed: true`,
+exit 1 on fixable HIGH/CRITICAL findings).
+
+| Image commit | Python packages | Debian 12.15 OS | Notes |
+|:--|:--|:--|:--|
+| `3678c21` (first audit) | 5 HIGH, 0 CRITICAL | 90 (88 HIGH, 2 CRITICAL), all unfixed | Python: `jaraco.context 5.3.0` CVE-2026-23949 (fixed 6.1.0), `setuptools 70.3.0` CVE-2025-47273 (fixed 78.1.1), `wheel 0.45.1` CVE-2026-24049 (fixed 0.46.2), duplicated across system/venv copies. |
+| `cb5c3ff` (after venv+system packaging upgrade) | 1 HIGH, 0 CRITICAL | 90 (88 HIGH, 2 CRITICAL), all unfixed | Remaining system `setuptools 70.3.0` CVE-2025-47273. |
+| `cca8880` (after system cleanup) | 1 HIGH, 0 CRITICAL | 90 (88 HIGH, 2 CRITICAL), all unfixed | Trivy reported `setuptools 70.3.0` from metadata vendored in remaining `/opt/venv` `pip` (`pip/_vendor/vendor.txt`). |
+| `8bbe2b0` (final code commit) | **0 HIGH, 0 CRITICAL** | 90 (88 HIGH, 2 CRITICAL), unfixed | Runtime `/opt/venv` `pip` removed; builder `pip check` clean; app uses patched `/opt/venv` packaging tools. |
+
+Debian OS findings (90) are all without a fixed package version in the
+configured repository at scan time (Trivy statuses include `fix_deferred`,
+`affected`, `will_not_fix`); CRITICAL examples are `libsqlite3-0` CVE-2025-7458
+and `zlib1g` CVE-2023-45853. They are documented, not suppressed; Trivy gate
+fails only on fixable findings.
+
+Artifact evidence (final run `52819847738` on `8bbe2b0`; earlier iterations `52745686833`, `52748828935`):
+
+- `trivy-image-audit`: `18269718002`
+- `pip-audit-report-3.10`: `18267894307`
+- `pip-audit-report-3.11.15`: `18268278485`
+- `detect-secrets-report`: `18270430527`
 
 ---
 
-## 4. Corrected audit reporting and residual risk
+## 3. SAST and static checks
 
-- Previous documents stating the Python 3.11.15 audit resolved **0 advisories** are stale/incomplete. The repeated audit (`audit311_final.json`) reports **2 non-actionable advisories with no published fix**: `pillow 13.0.0 [CVE-2026-137940]` and `lightgbm 4.7.0 [CVE-2026-92786]`. Both are printed by the audit gate and must not be described as absent.
-- On Python 3.10.20, 96 advisories remain blocked by interpreter compatibility or lack of a fixed release. They are reported as blocked (exit 0 means no *installable* fix was missed), not resolved.
-- No fix exists on PyPI at time of verification for `CVE-2026-137940` and `CVE-2026-92786`; the code-level mitigations are usage restrictions (trusted local images only; unused LightGBM dependency) and acceptance of residual no-fix risk for the documented threat model, not elimination.
-- Recommended follow-ups: prune unused `lightgbm` in a dedicated dependency change; keep Pillow inputs trusted; run pip-audit against the built Docker image once Docker is available; keep Python 3.10 out of production exposure; monitor for fixed releases of the two no-fix CVEs and refresh the floors when published.
-- Remote CI security matrix (`3.10`, `3.11.15`) and artifact upload executed successfully in run `52031925650` (head `b20d209`): `security (3.10)` and `security (3.11.15)` green; `sast` green with artifact `17944602147`. Local audits used Python 3.10.20 and 3.11.15.
+- CI `sast` (final run `52819847738` on `8bbe2b0`): Bandit high/high clean; detect-secrets `0 findings` (empty `results`).
+- Local checks: `ruff check .` passed; compileall/py_compile passed; mypy
+  incremental gate success; Bandit targeted scan clean.
+- `git diff --check`: clean.
+- No secrets or credentials exposed in code, docs, error responses, or logs;
+  malformed database URL and readiness errors are sanitized.
 
 ---
 
-## 5. Evidence commands and outputs
+## 4. Tests and audit reproduction
 
-```text
-# Python 3.11.15 requirements tests
-25 passed in 1.52s
+- `python -m pytest tests/unit/test_database_readiness_and_config.py tests/unit/test_market_data_contract.py tests/unit/test_ml_validation_framework.py tests/test_requirements_parse.py tests/test_repository_hygiene.py -q`
+  -> **110 passed** in 25.62 s (local Python 3.10.7).
+- Full local suite: **1018 passed, 9 skipped, 8 warnings** in 332.76 s.
+- Final CI run `52819847738` on `8bbe2b0`: **12/12 jobs success**.
+- CI `test (3.10)` / `test (3.11.15)`: **1018 passed, 6 skipped** each (4 / 39 warnings).
+- CI `security (3.10)` / `security (3.11.15)`: dependency audit gate passed;
+  artifacts uploaded.
+- CI `migration-integration`: 53 migration unit + 1 encoded DB URL integration
+  + 17 plain PostgreSQL integration + 5 genuine TimescaleDB integration tests
+  passed.
+- CI `docker`: healthcheck, non-root, PostgreSQL backend, outage fail-closed,
+  recovery, Trivy audit, and built-image package check evidence recorded in
+  `DOCKER_TIMESCALEDB_VERIFICATION.md`.
 
-# Python 3.10.20 requirements tests
-25 passed in 1.05s
+---
 
-# Python 3.11.15 audit
-exit 0
-No actionable dependency vulnerabilities...
-Non-actionable advisories on Python 3.11.15 (tracked):
-  pillow 13.0.0  [CVE-2026-137940] fix=none - no patched release published
-  lightgbm 4.7.0  [CVE-2026-92786] fix=none - no patched release published
+## 5. Residual risk and required decisions
 
-# Python 3.10.20 audit
-exit 0
-No actionable dependency vulnerabilities...
-96 blocked advisories across 6 packages:
-  filelock 4.1.0 (44), pillow 12.3.0 (43), soupsieve 2.10 (3),
-  tornado 6.5.10 (4), transformers 5.20.2 (1), lightgbm 4.7.0 (1)
+1. **Debian OS unfixed advisories (HIGH):** 90 HIGH/CRITICAL findings with no
+   fixed package version at scan time. Required decision: documented risk
+   acceptance/mitigation and a base-image refresh/tracking cadence.
+2. **Python no-fix/blocked advisories (HIGH):** `pillow 13.0.0` CVE-2026-137940
+   (no patched release), plus 96 blocked advisories on Python 3.10 (94 require
+   Python >=3.11, 2 no-fix). Required decision: Python 3.10 support policy and
+   monitoring/upgrade triggers; do not suppress advisories.
+3. **Container/remote verification gap (MEDIUM):** Docker/TimescaleDB/Trivy
+   verification is remote CI only; local Docker/TimescaleDB unavailable.
+4. **Market data/ML validation evidence (HIGH):** production feed reliability
+   and real-history calibrated ML validation remain unproven; see
+   `MARKET_DATA_RELIABILITY_REPORT.md` and `ML_VALIDATION_REPORT.md`.
+5. **Read-only rootfs (LOW):** intentionally not enabled due to runtime
+   `/app/config.json` atomic settings updates; documented in compose.
+6. **PR/release governance:** PR #21 remains draft and unmerged; no tag,
+   release, deployment, or real-money trading enabled.
 
-# Pip probe for the SoupSieve fail-closed guard
-Python 3.11.4 target -> ERROR: No matching distribution found for soupsieve<5.0.0,>=4.1.4
-Python 3.11.5 target -> Successfully downloaded soupsieve-4.1.6-py3-none-any.whl
-```
+---
 
-Raw audit JSON/logs are outside the repository in the local temp directory (`audit311_final.json`, `audit310_final.json`) and are summarized in `UPDATED_REMAINING_ISSUES.md`.
+## 6. Verdict
+
+Security remediation substantially improved the release posture and closed
+B1/B2/B3/B7 with verified tests and CI evidence, but the release is **NOT READY
+FOR RELEASE** until the residual dependency/OS risks are formally accepted or
+remediated and the missing production market-data/ML evidence is addressed.
