@@ -24,8 +24,11 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
+# Keep packaging tools current in the virtualenv: setuptools 84.2.1 vendors
+# patched jaraco.context 6.1.0 and no longer embeds vulnerable wheel copies.
 RUN python -m venv /opt/venv && \
-    /opt/venv/bin/pip install --no-cache-dir --upgrade pip && \
+    /opt/venv/bin/pip install --no-cache-dir --upgrade \
+        "pip>=26.3.1" "setuptools>=84.2.1" "wheel>=0.48.0" && \
     /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
 
 
@@ -47,6 +50,13 @@ RUN apt-get update && \
         ca-certificates libgomp1 libpq5 && \
     apt-get upgrade -y --no-install-recommends && \
     rm -rf /var/lib/apt/lists/*
+
+# The base image ships older pip/setuptools/wheel in the system interpreter;
+# replace them with fixed releases so no vulnerable vendored copies remain in
+# the runtime filesystem (the application itself runs from /opt/venv).
+RUN python -m pip install --no-cache-dir --upgrade \
+        "pip>=26.3.1" "setuptools>=84.2.1" "wheel>=0.48.0" && \
+    rm -rf /root/.cache
 
 # Dedicated unprivileged runtime account with no login shell.
 RUN groupadd --system --gid 10001 finsight && \

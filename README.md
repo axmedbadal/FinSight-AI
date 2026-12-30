@@ -146,7 +146,7 @@ Storage defaults to SQLite (`data/monitoring.db`). To use TimescaleDB or Postgre
 DB_HOST=localhost
 DB_PORT=5432
 DB_USER=app
-DB_PASSWORD='your strong password with @ : / # % characters'
+DB_PASSWORD='choose-a-strong-password'
 DB_NAME=finsight
 DB_REQUIRE_DATABASE=1
 ```
@@ -154,7 +154,7 @@ DB_REQUIRE_DATABASE=1
 A full percent-encoded `DATABASE_URL=postgresql://...` is also supported and selects TimescaleDB when set without `DB_BACKEND`. Or bring up TimescaleDB and the app together with Docker:
 
 ```bash
-DB_PASSWORD='your strong password' docker compose up -d --build
+DB_PASSWORD='choose-a-strong-password' docker compose up -d --build
 ```
 
 ### 3 · Run

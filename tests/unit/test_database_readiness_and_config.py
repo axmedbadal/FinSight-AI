@@ -125,7 +125,7 @@ class TestDatabaseUrlEncoding:
         with pytest.raises(DatabaseConfigurationError):
             build_database_url(
                 username="app",
-                password="pw",
+                password="testpass",
                 host="db",
                 database="finsight",
                 port=70000,
@@ -136,7 +136,7 @@ class TestDatabaseUrlEncoding:
         [
             "",
             "not-a-url",
-            "mysql://user:pass@localhost:3306/db",
+            "mysql://user:testpass@localhost:3306/db",
             "postgresql://user:pass@localhost:notaport/db",
             "postgresql://user:pass@/db",
             "postgresql://user:pass@localhost:5432/",
@@ -166,7 +166,7 @@ class TestDatabaseUrlEncoding:
             "DB_HOST": "db.internal",
             "DB_PORT": "5433",
             "DB_USER": "app",
-            "DB_PASSWORD": "p@ss:w/rd#1%ü",
+            "DB_PASSWORD": "testpass@:/#%ü",
             "DB_NAME": "finsight",
             "DB_BACKEND": "",
             "DATABASE_URL": "",
@@ -174,8 +174,8 @@ class TestDatabaseUrlEncoding:
         monkeypatch.setattr(db_layer, "_env_setting", lambda key: env.get(key, ""))
         url = db_layer._structured_database_url()
         assert url.startswith("postgresql://app:")
-        assert "p@ss" not in url
-        assert "p%40ss%3Aw%2Frd%231%25%C3%BC" in url
+        assert "testpass@" not in url
+        assert "testpass%40%3A%2F%23%25%C3%BC" in url
 
         manager = DatabaseManager()
         assert manager.backend_name == "timescaledb"
