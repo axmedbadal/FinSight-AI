@@ -401,9 +401,10 @@ jobs:
           import importlib.metadata as md
           names = {d.metadata['Name'].lower() for d in md.distributions() if d.metadata.get('Name')}
           assert 'lightgbm' not in names, 'unused lightgbm must not be installed'
+          assert 'pip' not in names, 'runtime pip is intentionally removed; builder runs pip check'
+          assert 'setuptools' in names, 'runtime setuptools compatibility shim must remain'
           print('installed distributions checked:', len(names))
           "
-          docker run --rm --entrypoint python finsight-ai:v1.2.0-local -m pip check
       - name: Upload image audit report
         if: always()
         uses: actions/upload-artifact@v7

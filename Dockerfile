@@ -29,7 +29,8 @@ COPY requirements.txt .
 RUN python -m venv /opt/venv && \
     /opt/venv/bin/pip install --no-cache-dir --upgrade \
         "pip>=26.3.1" "setuptools>=84.2.1" "wheel>=0.48.0" && \
-    /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
+    /opt/venv/bin/pip install --no-cache-dir -r requirements.txt && \
+    /opt/venv/bin/pip check
 
 
 FROM python:3.11.15-slim-bookworm@sha256:d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3 AS production
@@ -76,6 +77,17 @@ RUN groupadd --system --gid 10001 finsight && \
     chown -R finsight:finsight /app
 
 COPY --from=builder --chown=finsight:finsight /opt/venv /opt/venv
+
+# The runtime never installs packages; dependency consistency is checked with
+# `pip check` in the builder stage. Remove pip from the runtime venv: besides
+# being unnecessary attack surface, pip vendors pkg_resources and records
+# setuptools==70.3.0 in pip/_vendor/vendor.txt, which image scanners otherwise
+# report as a vulnerable setuptools installation (CVE-2025-47273) even though
+# the vulnerable setuptools package_index module is not present.
+RUN rm -rf /opt/venv/lib/python3.11/site-packages/pip \
+           /opt/venv/lib/python3.11/site-packages/pip-*.dist-info \
+           /opt/venv/bin/pip /opt/venv/bin/pip3 /opt/venv/bin/pip3.11
+
 COPY --chown=finsight:finsight . .
 
 USER 10001:10001
