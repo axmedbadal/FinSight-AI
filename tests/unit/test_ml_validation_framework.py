@@ -2,26 +2,36 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime, timezone
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from ml_validation import (
+    DIRECTIONAL_FEATURE_COLS,
     LeakageError,
     brier_score,
+    build_directional_dataset,
     chronological_split,
+    chronological_train_calibration_test_split,
     classification_metrics,
+    classification_uncertainty,
     cost_aware_backtest,
     decide_paper_action,
     evaluate_oos_backtest,
+    evaluate_walk_forward_calibrated_classifier,
     evaluate_walk_forward_classifier,
     expanding_walk_forward_splits,
     expected_calibration_error,
     load_ohlcv_csv,
     regime_metrics,
 )
+
+ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 def _synthetic_frame(rows: int = 120) -> pd.DataFrame:
@@ -212,6 +222,169 @@ class TestWalkForwardEvaluation:
                 model_factory=_DeterministicModel,
                 n_folds=2,
             )
+
+
+@pytest.mark.unit
+class TestCalibrationAndLeakFreeRealDataPrep:
+    def test_train_calibration_test_split_is_ordered_and_disjoint(self) -> None:
+        ts = pd.date_range("2025-01-01", periods=100, freq="h", tz="UTC")
+        split = chronological_train_calibration_test_split(ts)
+        assert ts[split.train].max() < ts[split.calibration].min()
+        assert ts[split.calibration].max() < ts[split.test].min()
+        assert len(set(split.train) | set(split.calibration) | set(split.test)) == 100
+
+    def test_train_calibration_test_rejects_unsorted_and_small(self) -> None:
+        ts = pd.date_range("2025-01-01", periods=10, freq="h", tz="UTC")
+        with pytest.raises(LeakageError):
+            chronological_train_calibration_test_split(ts[::-1])
+        with pytest.raises(LeakageError):
+            chronological_train_calibration_test_split(ts[:5])
+
+    def test_directional_features_do_not_change_when_future_changes(self) -> None:
+        rows = 180
+        rng = np.random.default_rng(7)
+        ts = pd.date_range("2025-01-01", periods=rows, freq="h", tz="UTC")
+        close = 100.0 + np.cumsum(rng.normal(scale=0.5, size=rows))
+        # Make the final bar's close clearly lower than the prior bar so the
+        # original label at t-1 is 0 and a modified future close flips it to 1.
+        close = close.copy()
+        close[-1] = close[-2] * 0.5
+        base = pd.DataFrame(
+            {
+                "timestamp": ts,
+                "open": close + rng.normal(scale=0.1, size=rows),
+                "high": close + 0.8,
+                "low": close - 0.8,
+                "close": close,
+                "volume": 1000.0 + rng.normal(scale=50, size=rows).clip(min=0),
+            }
+        )
+        frame_a, quality = build_directional_dataset(base, horizon=1)
+        assert quality["rows_output"] > 100
+        assert set(DIRECTIONAL_FEATURE_COLS).issubset(frame_a.columns)
+        assert frame_a["label"].isin([0, 1]).all()
+        assert frame_a["timestamp"].is_monotonic_increasing
+        assert frame_a["timestamp"].iloc[0] > base["timestamp"].iloc[0]
+
+        modified = base.copy()
+        last_idx = len(modified) - 1
+        modified.loc[last_idx, "close"] = modified.loc[last_idx, "close"] * 3.0
+        modified.loc[last_idx, "high"] = modified.loc[last_idx, "close"] + 1.0
+        frame_b, _ = build_directional_dataset(modified, horizon=1)
+        # Every feature/regime at earlier bars must be identical; only labels
+        # that reference the modified future close may differ.
+        earlier_a = frame_a[frame_a["timestamp"] < ts[last_idx]]
+        earlier_b = frame_b[frame_b["timestamp"] < ts[last_idx]]
+        pd.testing.assert_series_equal(earlier_a["timestamp"], earlier_b["timestamp"])
+        for col in DIRECTIONAL_FEATURE_COLS:
+            np.testing.assert_allclose(
+                earlier_a[col].to_numpy(), earlier_b[col].to_numpy()
+            )
+        assert list(earlier_a["regime"]) == list(earlier_b["regime"])
+        # The bar immediately before the modified last close has a flipped label.
+        row_before = frame_a[frame_a["timestamp"] == ts[last_idx - 1]]
+        row_before_mod = frame_b[frame_b["timestamp"] == ts[last_idx - 1]]
+        assert row_before["label"].iloc[0] == 0
+        assert row_before_mod["label"].iloc[0] == 1
+
+    def test_directional_dataset_rejects_unsorted_and_duplicate_timestamps(self) -> None:
+        frame = _ohlcv(150).reset_index().rename(columns={"index": "timestamp"})
+        with pytest.raises(LeakageError):
+            build_directional_dataset(frame.iloc[::-1])
+        duplicated = pd.concat([frame, frame.iloc[[10]]], ignore_index=True)
+        with pytest.raises(Exception):
+            build_directional_dataset(duplicated)
+
+    def test_classification_uncertainty_is_bounded_and_deterministic(self) -> None:
+        y = [1, 0, 1, 1, 0, 1, 0, 0]
+        p = [0.8, 0.3, 0.7, 0.9, 0.2, 0.6, 0.4, 0.1]
+        first = classification_uncertainty(y, p, bootstrap_samples=100)
+        second = classification_uncertainty(y, p, bootstrap_samples=100)
+        assert first == second
+        assert 0.0 <= first["accuracy_wilson_ci"][0] <= first["accuracy"] <= 1.0
+        assert first["accuracy"] <= first["accuracy_wilson_ci"][1] <= 1.0
+        brier = brier_score(y, p)
+        assert first["brier_bootstrap_ci"][0] <= brier <= first["brier_bootstrap_ci"][1]
+        assert 0.0 <= first["fraction_near_threshold"] <= 1.0
+        assert 0.0 <= first["mean_binary_entropy"] <= np.log(2) + 1e-9
+
+    def test_calibrated_walk_forward_orders_calibration_and_holds_when_insufficient(
+        self,
+    ) -> None:
+        frame = _synthetic_frame(400)
+        result = evaluate_walk_forward_calibrated_classifier(
+            frame,
+            feature_cols=["f1", "f2"],
+            label_col="label",
+            regime_col="regime",
+            model_factory=_DeterministicModel,
+            n_folds=4,
+            min_calibration_size=20,
+            min_oos_samples=100,
+            provenance="synthetic_fixture",
+            real_history=False,
+        )
+        assert result.real_history is False
+        assert result.profitability_claim is False
+        assert result.metrics["n"] >= 100
+        assert "brier_skill_score" in result.metrics
+        assert result.raw_metrics is not None
+        assert result.uncertainty["n"] == result.metrics["n"]
+        assert result.calibration["fold_count_completed"] == 4
+        assert result.calibration["skipped_folds"] == 0
+        for fold in result.fold_metrics:
+            assert fold["train_end"] < fold["calibration_start"]
+            assert fold["calibration_end"] < fold["test_start"]
+            assert fold["calibration"]["method"] == "platt_scaling"
+
+        insufficient = evaluate_walk_forward_calibrated_classifier(
+            frame,
+            feature_cols=["f1", "f2"],
+            label_col="label",
+            model_factory=_DeterministicModel,
+            n_folds=4,
+            min_calibration_size=20,
+            min_oos_samples=100_000,
+        )
+        assert insufficient.calibrated is False
+        decision = decide_paper_action(
+            0.99, calibrated=insufficient.calibrated, model_version=1
+        )
+        assert decision.action == "HOLD"
+        assert decision.reason == "uncalibrated_model"
+        assert any("below the calibration gate" in w for w in insufficient.warnings)
+
+    def test_calibrated_walk_forward_raises_when_no_fold_has_enough_data(self) -> None:
+        frame = _synthetic_frame(60)
+        with pytest.raises(LeakageError):
+            evaluate_walk_forward_calibrated_classifier(
+                frame,
+                feature_cols=["f1", "f2"],
+                label_col="label",
+                model_factory=_DeterministicModel,
+                n_folds=4,
+                min_calibration_size=50,
+            )
+
+    def test_tracked_validation_dataset_manifest_and_hash(self) -> None:
+        csv_path = ROOT / "validation_data" / "BTCUSDT_1h_2025.csv"
+        manifest_path = ROOT / "validation_data" / "BTCUSDT_1h_2025.manifest.json"
+        assert csv_path.exists() and manifest_path.exists()
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        actual_sha = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+        expected_sha = manifest["canonical_csv_sha256"].replace("-", "").lower()
+        assert expected_sha == actual_sha
+        assert len(expected_sha) == 64
+        assert manifest["real_history"] is True and manifest["synthetic"] is False
+        assert manifest["rows"] == 8760
+        assert manifest["start"] == "2025-01-01T00:00:00Z"
+        assert manifest["end"] == "2025-12-31T23:00:00Z"
+        assert len(manifest["source_archive_checksums_sha256"]) == 12
+        _, quality = load_ohlcv_csv(csv_path)
+        assert quality["rows_clean"] == 8760
+        assert quality["duplicates_removed"] == 0
+        assert quality["invalid_rows_removed"] == 0
+        assert quality["max_gap_seconds"] == 3600.0
 
 
 class _ScriptedStrategy:

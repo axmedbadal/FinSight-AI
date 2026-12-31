@@ -8,6 +8,8 @@
 # Security floors (minimum patched versions from GitHub advisories):
 #   torch>=2.6 (critical torch.load RCE);                              -> >=2.13.0
 #   transformers>=4.48 (multiple deserialization RCEs);                -> >=5.10.0
+#     (Python 3.11+ resolves >=5.25.0 for CVE-2026-145808; Python 3.10
+#     cannot install the patched release and remains tracked/blocked)
 #   Flask>=3.1.3, Flask-CORS>=6.0.0, requests>=2.33.0,
 #   python-dotenv>=1.2.2, scikit-learn>=1.5.0, pydantic>=2.4.0.
 #   LightGBM was removed after confirming no tracked import/runtime usage;
@@ -95,6 +97,8 @@ statsmodels>=0.14.0,<0.15.0
 # resolution fails loudly on 3.11.0-3.11.4 instead of silently falling back
 # to the vulnerable soupsieve 3.0.1 release.
 # See SECURITY.md and SECURITY_REMEDIATION_REPORT.md.
+# Pillow 13.0.0 resolves earlier Python-3.10-compatible advisories; its own
+# CVE-2026-137940 has no patched release yet and stays visible in pip-audit.
 pillow>=13.0.0,<14.0.0; python_version >= "3.11"
 soupsieve>=4.1.4,<5.0.0; python_full_version >= "3.11"
 filelock>=4.3.0,<5.0.0; python_version >= "3.11"

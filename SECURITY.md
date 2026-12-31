@@ -5,6 +5,37 @@
 Security fixes are applied to the latest commit on `main`. Older commits are
 not maintained.
 
+## Python support and security-refresh policy
+
+**Status:** proposed for maintainer approval (recorded 2026-12-31). It does not
+accept residual risk on behalf of maintainers.
+
+- **Recommended production interpreter:** Python 3.11.18. The production image
+  (`Dockerfile`) pins `python:3.11.18-slim-trixie` by digest and CI verifies
+  both Python 3.10 and Python 3.11.18.
+- **Python 3.10 status:** retained as a compatibility floor for local/legacy
+  development and CI tests. Python 3.10 cannot install several patched
+  transitive dependency releases (for example `pillow`, `soupsieve`, `filelock`,
+  `tornado`, and `transformers` fixes require Python 3.11+). Those advisories
+  remain visible in pip-audit and block a production-readiness claim until
+  maintainers explicitly approve either upgrading the minimum to Python 3.11+
+  or accepting the documented 3.10 advisory set. Do not deploy Python 3.10 into
+  production.
+- **Base-image refresh cadence:** review the pinned Python/Debian digest at
+  least monthly and within 7 days of a HIGH/CRITICAL Python or Debian security
+  advisory affecting the image. Refresh the digest deliberately, run CI's
+  Docker/Trivy/health/outage checks, and record the new digest and Trivy
+  results in the release reports.
+- **Dependency refresh cadence:** run `pip-audit` for supported interpreters on
+  every CI run; block HIGH/CRITICAL findings with an installable fix. Track
+  advisories with no released fix or a fix requiring a newer Python in
+  `SECURITY_REMEDIATION_REPORT.md` and `UPDATED_REMAINING_ISSUES.md`; never
+  suppress them without a recorded, explicit maintainer decision.
+- **Unfixed OS findings:** Trivy reports unfixed Debian findings separately and
+  the image gate fails only on fixable HIGH/CRITICAL findings. Unfixed findings
+  require maintainer risk review before release; they are not silently
+  accepted by automation.
+
 ## Reporting a vulnerability
 
 Please **do not** open a public issue for a security problem.

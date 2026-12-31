@@ -289,7 +289,7 @@ class TestWsStatusCallbacks:
     """DATA-1: the streamer reports connection state to its owner."""
 
     @pytest.mark.asyncio
-    async def test_connect_emits_live_and_stop_emits_disconnected(self) -> None:
+    async def test_connect_awaits_valid_data_and_stop_emits_disconnected(self) -> None:
         statuses: list[tuple[str, str]] = []
         streamer = BinanceWSStreamer(
             symbols=["SOLUSDT"],
@@ -305,7 +305,9 @@ class TestWsStatusCallbacks:
 
         await streamer.stop()
 
-        assert statuses[0][0] == "LIVE"
+        # A socket handshake without valid data remains DEGRADED, never LIVE.
+        assert statuses[0] == ("DEGRADED", "connected_awaiting_data:streams=1")
+        assert all(status != "LIVE" for status, _ in statuses)
         assert statuses[-1] == ("DISCONNECTED", "stopped")
 
     @pytest.mark.asyncio

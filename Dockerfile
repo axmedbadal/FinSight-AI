@@ -1,11 +1,12 @@
 # syntax=docker/dockerfile:1
 #
 # Multi-stage, non-root production image.
-# Python 3.11.15 satisfies the patched dependency floors (Python 3.11.5+ is
+# Python 3.11.18 satisfies the patched dependency floors (Python 3.11.5+ is
 # required for soupsieve 4.x) and matches the verified CI interpreter. The
-# image is pinned by digest so rebuilds use the reviewed base image manifest;
-# refresh the digest deliberately when rotating the base image.
-FROM python:3.11.15-slim-bookworm@sha256:d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3 AS builder
+# Debian 13 (trixie) slim base is pinned by digest so rebuilds use the reviewed
+# base image manifest; refresh the digest deliberately when rotating the base
+# image (see SECURITY.md security-refresh policy).
+FROM python:3.11.18-slim-trixie@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -33,7 +34,7 @@ RUN python -m venv /opt/venv && \
     /opt/venv/bin/pip check
 
 
-FROM python:3.11.15-slim-bookworm@sha256:d29f48a31a8b408ed19272ca1e7b10ebae13b240a27e862d3d4217c528e2e0c3 AS production
+FROM python:3.11.18-slim-trixie@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d AS production
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

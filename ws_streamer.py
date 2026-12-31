@@ -155,6 +155,7 @@ class BinanceWSStreamer:
         self._ws = None
         self._task: asyncio.Task | None = None
         self._malformed_messages = 0
+        self._received_valid_data_since_connect = False
 
     @property
     def stream_keys(self) -> list[str]:
@@ -217,6 +218,11 @@ class BinanceWSStreamer:
             except asyncio.CancelledError:
                 break
             except Exception as exc:
+                # A connection that delivered verified data had a healthy
+                # session; restart backoff at the base delay if it later drops
+                # so a long outage after recovery does not jump to max delay.
+                if self._received_valid_data_since_connect:
+                    delay = self._reconnect_delay
                 self._notify_status("DEGRADED", f"error:{type(exc).__name__}")
                 logger.exception("WebSocket error, reconnecting in %.1fs", delay)
             else:
@@ -239,26 +245,41 @@ class BinanceWSStreamer:
                 streams.append(build_stream_name(sym, tf))
 
         url = build_multi_stream_url(streams)
+        self._received_valid_data_since_connect = False
         async with websockets.connect(url, ping_interval=20, ping_timeout=10) as ws:
             self._ws = ws
-            self._notify_status("LIVE", f"streams={len(streams)}")
+            # A socket handshake is not proof of fresh market data. Stay
+            # DEGRADED until the first valid, current kline is accepted.
+            self._notify_status(
+                "DEGRADED", f"connected_awaiting_data:streams={len(streams)}"
+            )
             logger.info("Connected to Binance WebSocket: %d streams", len(streams))
-            async for raw in ws:
-                if not self._running:
-                    break
-                try:
-                    msg = json.loads(raw)
+            try:
+                async for raw in ws:
+                    if not self._running:
+                        break
+                    try:
+                        msg = json.loads(raw)
+                    except (json.JSONDecodeError, UnicodeDecodeError):
+                        self._record_malformed()
+                        continue
                     self._handle_message(msg)
-                except json.JSONDecodeError:
-                    continue
+            finally:
+                # The socket is no longer usable when the context exits or
+                # raises; never report is_connected=True during reconnect
+                # backoff, otherwise REST fallback would be suppressed.
+                self._ws = None
+
+    def _record_malformed(self) -> None:
+        self._malformed_messages += 1
+        if self._malformed_messages >= MALFORMED_DEGRADED_THRESHOLD:
+            self._notify_status("DEGRADED", "malformed_messages")
 
     def _handle_message(self, msg: dict):
         data = msg.get("data", msg) if isinstance(msg, dict) else None
         candle = ohlcv_from_kline(data) if data is not None else None
         if candle is None:
-            self._malformed_messages += 1
-            if self._malformed_messages >= MALFORMED_DEGRADED_THRESHOLD:
-                self._notify_status("DEGRADED", "malformed_messages")
+            self._record_malformed()
             return
 
         symbol = candle["symbol"]
@@ -282,6 +303,9 @@ class BinanceWSStreamer:
         self._malformed_messages = 0
         state.latest_candle = candle
         state.last_update = now
+        if not self._received_valid_data_since_connect:
+            self._received_valid_data_since_connect = True
+            self._notify_status("LIVE", f"streams={len(self._streams)}")
 
         if candle["is_final"]:
             self._save_candle_to_csv(candle)

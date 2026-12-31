@@ -631,24 +631,24 @@ class DataCollector:
         for attempt in range(retry_count):
             token = None
             yahoo_token = None
+            source_token = None
             try:
+                # Check the circuit breaker before consuming any rate-limit
+                # tokens; a skipped request must not leak limiter capacity.
+                if is_yahoo and self._yahoo_circuit_open():
+                    logger.warning(f"Yahoo Finance circuit breaker open, skipping request to {url}")
+                    return None
                 # Wait for rate limit if necessary
                 token = await self.rate_limiter.wait()
                 # Per-source token bucket (spec 2.1.B): Binance 1200/min,
                 # Yahoo 2000/h, Alpha Vantage 5/min, CoinGecko 30/min.
                 source = self._source_for_url(url)
                 source_limiter = self._source_limiters.get(source)
-                source_token = None
                 if source_limiter is not None and source_limiter is not self.rate_limiter:
                     source_token = await source_limiter.wait()
                 if is_yahoo:
                     # Use dedicated, more conservative Yahoo rate limiter
                     yahoo_token = await self._yahoo_rate_limiter.wait()
-                    if self._yahoo_circuit_open():
-                        logger.warning(f"Yahoo Finance circuit breaker open, skipping request to {url}")
-                        if source_token is not None:
-                            source_limiter.release(source_token)
-                        return None
 
                 # Browser-like headers to avoid 429 from Yahoo Finance and other APIs
                 # Rotating UA strings make the request look less like a bot.

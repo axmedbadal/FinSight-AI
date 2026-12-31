@@ -143,7 +143,9 @@ class TestWsParsingAndValidation:
         # A 4h candle opened nearly 4 hours ago is still valid.
         open_ms = int((time.time() - 4 * 3600 + 10) * 1000)
         streamer._handle_message(_kline_payload(open_ms=open_ms, timeframe="4h"))
-        assert statuses == []
+        # The validated candle is accepted and promotes the feed to LIVE; no
+        # stale/future rejection status is emitted.
+        assert statuses == [("LIVE", "streams=1")]
         assert streamer.get_candle("SOLUSDT", "4h") is not None
 
 
@@ -204,8 +206,12 @@ class TestWsSubscriptionsAndConnection:
         assert captured["url"].count("@kline_") == 4
         assert captured["kwargs"]["ping_interval"] == 20
         assert captured["kwargs"]["ping_timeout"] == 10
-        assert statuses[0][0] == "LIVE"
-        assert statuses[0][1] == "streams=4"
+        # A handshake alone must not be reported as LIVE; LIVE requires fresh,
+        # validated market data.
+        assert statuses[0] == ("DEGRADED", "connected_awaiting_data:streams=4")
+        assert ("LIVE", "streams=4") in statuses
+        assert statuses.index(("LIVE", "streams=4")) > 0
+        assert streamer.is_connected is False
         assert streamer.get_candle("BTCUSDT", "5m")["close"] == 100.5
         assert streamer.get_candle("SOLUSDT", "1h")["close"] == 100.5
 
@@ -253,7 +259,165 @@ class TestWsSubscriptionsAndConnection:
         assert len(urls) == 2
         assert urls[0] == urls[1]
         assert ("DEGRADED", "closed") in statuses
-        assert sum(1 for s, _ in statuses if s == "LIVE") == 2
+        # Connections that close before delivering valid data never report LIVE.
+        assert sum(1 for s, _ in statuses if s == "LIVE") == 0
+
+    @pytest.mark.asyncio
+    async def test_malformed_json_counts_toward_degraded_and_valid_resets(
+        self, monkeypatch
+    ) -> None:
+        frames = [
+            "not-json",
+            "still-not-json",
+            "{broken",
+            json.dumps(_kline_payload(symbol="SOLUSDT", timeframe="5m")),
+        ]
+
+        class FakeWS:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            def __aiter__(self):
+                self._iter = iter(frames)
+                return self
+
+            async def __anext__(self):
+                try:
+                    return next(self._iter)
+                except StopIteration:
+                    raise StopAsyncIteration
+
+        def fake_connect(url, **kwargs):
+            return FakeWS()
+
+        monkeypatch.setattr(ws_streamer.websockets, "connect", fake_connect)
+        statuses: list[tuple[str, str]] = []
+        streamer = BinanceWSStreamer(
+            symbols=["SOLUSDT"],
+            timeframes=["5m"],
+            on_status=lambda s, d: statuses.append((s, d)),
+        )
+        streamer._running = True
+        await streamer._connect_and_listen()
+
+        assert ("DEGRADED", "malformed_messages") in statuses
+        assert ("LIVE", "streams=1") in statuses
+        assert streamer._malformed_messages == 0
+        assert streamer.get_candle("SOLUSDT", "5m") is not None
+
+    @pytest.mark.asyncio
+    async def test_prolonged_disconnect_uses_capped_exponential_backoff(
+        self, monkeypatch
+    ) -> None:
+        sleeps: list[float] = []
+        statuses: list[tuple[str, str]] = []
+
+        def failing_connect(url, **kwargs):
+            raise ConnectionError("network down")
+
+        async def fake_sleep(delay):
+            sleeps.append(delay)
+            if len(sleeps) >= 8:
+                streamer._running = False
+
+        monkeypatch.setattr(ws_streamer.websockets, "connect", failing_connect)
+        monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+        streamer = BinanceWSStreamer(
+            symbols=["SOLUSDT"],
+            timeframes=["5m"],
+            reconnect_delay=1.0,
+            max_reconnect_delay=60.0,
+            on_status=lambda s, d: statuses.append((s, d)),
+        )
+        streamer._running = True
+        await streamer._run()
+
+        assert sleeps == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0, 60.0]
+        assert all(status != "LIVE" for status, _ in statuses)
+        assert ("DEGRADED", "error:ConnectionError") in statuses
+
+    @pytest.mark.asyncio
+    async def test_backoff_resets_after_healthy_session_then_error(
+        self, monkeypatch
+    ) -> None:
+        frame = json.dumps(_kline_payload(symbol="SOLUSDT", timeframe="5m"))
+        sleeps: list[float] = []
+        connect_calls = {"count": 0}
+
+        class HealthyThenErrorWS:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if not getattr(self, "_sent", False):
+                    self._sent = True
+                    return frame
+                raise ConnectionError("dropped after healthy data")
+
+        def fake_connect(url, **kwargs):
+            connect_calls["count"] += 1
+            if connect_calls["count"] <= 2:
+                raise ConnectionError("initial outage")
+            if connect_calls["count"] == 3:
+                return HealthyThenErrorWS()
+            raise ConnectionError("outage after recovery")
+
+        async def fake_sleep(delay):
+            sleeps.append(delay)
+            if len(sleeps) >= 4:
+                streamer._running = False
+
+        monkeypatch.setattr(ws_streamer.websockets, "connect", fake_connect)
+        monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+        streamer = BinanceWSStreamer(
+            symbols=["SOLUSDT"],
+            timeframes=["5m"],
+            reconnect_delay=1.0,
+            max_reconnect_delay=60.0,
+        )
+        streamer._running = True
+        await streamer._run()
+
+        # 1, 2 for the initial failures; after the healthy session delivers a
+        # valid candle the backoff resets to 1, then 2 for the next failure.
+        assert sleeps == [1.0, 2.0, 1.0, 2.0]
+        assert connect_calls["count"] == 4
+
+    @pytest.mark.asyncio
+    async def test_rest_fallback_status_after_socket_cleared(
+        self, monkeypatch, tmp_path
+    ) -> None:
+        collector = DataCollector(data_dir=str(tmp_path), enable_yahoo_finance=False)
+        events: list[dict] = []
+        monkeypatch.setattr(
+            DataCollector,
+            "_report_feed_health",
+            staticmethod(
+                lambda name, status, last_message=None, latency_ms=0: events.append(
+                    {"name": name, "status": status, "detail": last_message}
+                )
+            ),
+        )
+        streamer = BinanceWSStreamer(symbols=["SOLUSDT"], timeframes=["5m"])
+        # _running remains True during reconnect backoff, but no socket is open.
+        streamer._running = True
+        streamer._ws = None
+        collector._ws_streamer = streamer
+        assert streamer.is_connected is False
+
+        collector._report_rest_outcome(True, 0.05, "SOLUSDT", "5m")
+        assert collector.ws_rest_fallback_active is True
+        assert events[-1]["status"] == "DEGRADED"
+        assert "rest_fallback" in events[-1]["detail"]
 
 
 class _FakeResponse:
@@ -362,6 +526,21 @@ class TestRestFallbackAndRateLimits:
         second = await collector.make_request(yahoo_url, retry_count=3)
         assert second is None
         assert session.get_calls == 1
+
+    @pytest.mark.asyncio
+    async def test_yahoo_circuit_open_skips_rate_limit_tokens(self, tmp_path) -> None:
+        collector = DataCollector(data_dir=str(tmp_path))
+        collector._yahoo_trip_circuit()
+
+        async def fail_wait():
+            raise AssertionError("rate limiter must not be consumed when circuit is open")
+
+        collector.rate_limiter.wait = fail_wait  # type: ignore[method-assign]
+        collector._yahoo_rate_limiter.wait = fail_wait  # type: ignore[method-assign]
+        result = await collector.make_request(
+            "https://query1.finance.yahoo.com/v7/finance/quote", retry_count=3
+        )
+        assert result is None
 
     @pytest.mark.asyncio
     async def test_rest_failure_marks_stale_and_signal_gate_rejects_stale(
