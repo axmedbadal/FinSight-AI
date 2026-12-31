@@ -10,6 +10,17 @@ not maintained.
 **Status:** proposed for maintainer approval (recorded 2026-12-31). It does not
 accept residual risk on behalf of maintainers.
 
+**Current known residual advisory snapshot (2026-12-31, evidence in
+`B4_FINAL_REMEDIATION_REPORT.md`):** the image scan reports **66 HIGH / 0
+CRITICAL Debian 13.8 (trixie) OS findings across 25 binary packages and 20
+unique CVEs**, all unfixed in trixie (installed versions already match the
+newest trixie/trixie-security packages; no fixing package in backports or
+proposed-updates). Python 3.11.18 has **1 blocked advisory** (`pillow 13.0.0`,
+CVE-2026-137940, no published fixed release). Python 3.10 has **96 blocked
+advisories** (94 require Python >= 3.11; 2 have no fixed release). These
+findings remain visible and require maintainer risk decisions before release;
+they are not accepted by this policy.
+
 - **Recommended production interpreter:** Python 3.11.18. The production image
   (`Dockerfile`) pins `python:3.11.18-slim-trixie` by digest and CI verifies
   both Python 3.10 and Python 3.11.18.
