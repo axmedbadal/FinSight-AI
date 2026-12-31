@@ -8,15 +8,24 @@
 # Security floors (minimum patched versions from GitHub advisories):
 #   torch>=2.6 (critical torch.load RCE);                              -> >=2.13.0
 #   transformers>=4.48 (multiple deserialization RCEs);                -> >=5.10.0
+#     (Python 3.11+ resolves >=5.25.0 for CVE-2026-145808; Python 3.10
+#     cannot install the patched release and remains tracked/blocked)
 #   Flask>=3.1.3, Flask-CORS>=6.0.0, requests>=2.33.0,
-#   python-dotenv>=1.2.2, scikit-learn>=1.5.0, lightgbm>=4.6.0,
-#   pydantic>=2.4.0.
+#   python-dotenv>=1.2.2, scikit-learn>=1.5.0, pydantic>=2.4.0.
+#   LightGBM was removed after confirming no tracked import/runtime usage;
+#   it carried a no-fix advisory (CVE-2026-92786).
 #
 # Python 3.10+.
 
 # Core data processing
-pandas>=2.3.0,<3.0.0
-numpy>=1.26.0,<2.4.0
+# Python 3.10 and 3.11 are both supported. Some Dependabot PR #20 bumps
+# (pandas 3.1.2, NumPy 2.4.6, ...) require Python >=3.11; keep the 3.10
+# compatible generation pinned there and allow the reviewed newer generation
+# on 3.11+. PyPI metadata is the source of truth for these markers.
+pandas>=2.3.0,<3.0.0; python_version < "3.11"
+pandas>=3.1.2,<4.0.0; python_version >= "3.11"
+numpy>=1.26.0,<2.4.0; python_version < "3.11"
+numpy>=2.4.6,<2.5.0; python_version >= "3.11"
 yfinance>=0.2.0
 aiohttp>=3.8.0,<4.0.0
 requests>=2.33.0,<3.0.0
@@ -35,7 +44,6 @@ datasets>=2.0.0
 accelerate>=0.20.0
 huggingface_hub>=0.23.0
 xgboost>=1.7.0
-lightgbm>=4.6.0
 pytorch-tabnet>=4.1.0
 shap>=0.44.0
 mapie>=0.7.0
@@ -80,9 +88,17 @@ vaderSentiment>=3.3.2,<4.0.0
 statsmodels>=0.14.0,<0.15.0
 
 # Transitive security hardening. The patched releases of these packages
-# require Python >=3.11; on Python 3.10 no installable fix exists yet, so the
-# markers keep 3.10 installs working while 3.11+ deployments get the fixes.
-# See SECURITY.md and REMAINING_ISSUES.md.
+# require Python >=3.11 (soupsieve >=3.11.5); on Python 3.10 no installable
+# fix exists yet, so the markers keep 3.10 installs working while patched
+# 3.11.5+ deployments get the fixes. python_full_version is required for the
+# 3.11.5 boundary because PEP 508 python_version is only "3.11" on 3.11.x.
+# Python 3.11.0-3.11.4 cannot install the patched soupsieve floor. The
+# requirement below is intentionally selected on all Python >=3.11 so pip
+# resolution fails loudly on 3.11.0-3.11.4 instead of silently falling back
+# to the vulnerable soupsieve 3.0.1 release.
+# See SECURITY.md and SECURITY_REMEDIATION_REPORT.md.
+# Pillow 13.0.0 resolves earlier Python-3.10-compatible advisories; its own
+# CVE-2026-137940 has no patched release yet and stays visible in pip-audit.
 pillow>=13.0.0,<14.0.0; python_version >= "3.11"
-soupsieve>=4.1.4,<5.0.0; python_version >= "3.11"
+soupsieve>=4.1.4,<5.0.0; python_full_version >= "3.11"
 filelock>=4.3.0,<5.0.0; python_version >= "3.11"

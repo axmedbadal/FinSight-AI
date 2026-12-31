@@ -86,6 +86,47 @@ class TestPaperTradingAccounting:
         # Net across both legs is a real profit (close is clamped to +3% TP).
         assert _sum_realized(str(tmp_path / "paper.db")) == pytest.approx(28.0, abs=2.0)
 
+    def test_stop_loss_close_records_net_realized_pnl_and_percent(self, engine, tmp_path) -> None:
+        """QA-3: the stop/take-profit exit path must persist net-realized PnL.
+
+        ``trade_performance.pnl_percent`` is ``realized_pnl / entry_notional``
+        (after exit commission), and the closing ``paper_trades`` row carries
+        that realized PnL rather than only ``-exit_commission``.
+        """
+        assert engine.execute_signal("BTCUSDT", "BUY", 100.0, quantity=0.01) is True
+        engine.update_unrealized_pnl("BTCUSDT", 90.0)  # breaches the 2% stop
+
+        conn = get_sync_connection(str(tmp_path / "paper.db"))
+        try:
+            trades = conn.execute(
+                "SELECT price, quantity, realized_pnl FROM paper_trades ORDER BY id"
+            ).fetchall()
+            perf = conn.execute(
+                "SELECT win_loss, pnl_percent FROM trade_performance ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            status = conn.execute(
+                "SELECT status FROM paper_positions ORDER BY id DESC LIMIT 1"
+            ).fetchone()[0]
+        finally:
+            conn.close()
+
+        assert len(trades) == 2
+        opening_price, opening_qty, opening_pnl = trades[0]
+        _closing_price, _closing_qty, closing_pnl = trades[1]
+        assert status == "CLOSED"
+        assert opening_pnl < 0  # entry commission
+        # Closing leg includes the price loss, not just the exit commission.
+        assert closing_pnl < -50.0
+        # Net across both legs is the price move minus both commissions.
+        assert opening_pnl + closing_pnl == pytest.approx(
+            (_closing_price - opening_price) * opening_qty, abs=3.0
+        )
+
+        entry_notional = opening_price * opening_qty
+        assert perf[0] == 0  # losing trade
+        assert perf[1] == pytest.approx(closing_pnl / entry_notional, rel=1e-9)
+        assert perf[1] < -0.09
+
     def test_equity_snapshot_includes_realized_pnl(self, engine, tmp_path) -> None:
         engine.execute_signal("BTCUSDT", "BUY", 100.0, quantity=0.01)
         _backdate_open_position(str(tmp_path / "paper.db"))

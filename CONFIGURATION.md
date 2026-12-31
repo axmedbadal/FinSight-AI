@@ -10,9 +10,11 @@ variables always win over `.env`, which wins over `config.json`.
 |:--|:--:|:--|:--|
 | `FINSIGHT_SECRET_KEY` | Production | Flask session signing key | random per process |
 | `FINAPI_TOKEN` | Networked deployments | Bearer token for `/api/*` | random per process |
-| `DATABASE_URL` | TimescaleDB only | PostgreSQL connection string | empty → SQLite |
-| `DB_BACKEND` | No | `sqlite` or `timescaledb` | `config.json` |
-| `DB_PASSWORD` | Docker only | Password for the bundled TimescaleDB | none |
+| `DATABASE_URL` | No | PostgreSQL connection string (selects TimescaleDB when set) | unset |
+| `DB_BACKEND` | No | `sqlite` or `timescaledb` | `sqlite` (`config.json`) |
+| `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSLMODE` | No | Preferred structured PostgreSQL config; credentials are percent-encoded by `db_layer.py`. `DB_PASSWORD` is also required by `docker-compose.yml` | unset |
+| `DB_REQUIRE_DATABASE` | No | `1` fails closed when PostgreSQL is unavailable | `0` |
+| `DB_ALLOW_SQLITE_FALLBACK` | No | Local-dev-only SQLite fallback opt-in; ignored when `DB_REQUIRE_DATABASE=1` | `0` |
 | `NEWSAPI_KEY` | No | NewsAPI.org provider | provider disabled |
 | `LOG_LEVEL` | No | `DEBUG`, `INFO`, `WARNING`, `ERROR` | `INFO` |
 | `FINAPI_PORT` | No | Dashboard listen port | `5000` |

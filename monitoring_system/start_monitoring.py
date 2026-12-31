@@ -253,6 +253,7 @@ class MonitoringSystemLauncher:
             
             from datetime import timedelta
             
+            sample_metrics = []
             for i in range(10):
                 timestamp = current_time - timedelta(minutes=i)  # Every minute for last 10 minutes
                 
@@ -262,41 +263,40 @@ class MonitoringSystemLauncher:
                     ('memory_usage', random.uniform(30, 70)),
                     ('disk_usage', random.uniform(40, 60))
                 ]:
-                    metric = MonitoringMetric(
+                    sample_metrics.append(MonitoringMetric(
                         name=metric_name,
                         value=value,
                         timestamp=timestamp,
                         metric_type="system"
-                    )
-                    db_manager.insert_metric(metric)
+                    ))
                 
                 # Data quality metrics
                 for symbol in symbols:
-                    metric = MonitoringMetric(
+                    sample_metrics.append(MonitoringMetric(
                         name=f"price_data_freshness_{symbol}",
                         value=timestamp.isoformat(),
                         timestamp=timestamp,
                         metric_type="data"
-                    )
-                    db_manager.insert_metric(metric)
+                    ))
                 
                 # Performance metrics
-                metric = MonitoringMetric(
+                sample_metrics.append(MonitoringMetric(
                     name="model_accuracy",
                     value=random.uniform(0.85, 0.95),
                     timestamp=timestamp,
                     metric_type="performance"
-                )
-                db_manager.insert_metric(metric)
+                ))
 
                 # Equity metrics
-                metric = MonitoringMetric(
+                sample_metrics.append(MonitoringMetric(
                     name="portfolio_equity",
                     value=100000 + (i * random.uniform(10, 100)),
                     timestamp=timestamp,
                     metric_type="equity"
-                )
-                db_manager.insert_metric(metric)
+                ))
+
+            # PERF-1: one batched insert instead of ~120 queued single writes.
+            db_manager.insert_metrics(sample_metrics)
             
             # Create sample alerts
             from monitoring_manager import Alert

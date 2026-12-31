@@ -55,6 +55,12 @@ def test_api_rejects_invalid_token(client):
     assert resp.status_code == 401
 
 
+def test_healthz_is_unauthenticated_and_minimal(client):
+    resp = client.get("/healthz")
+    assert resp.status_code == 200
+    assert resp.get_json() == {"status": "ok"}
+
+
 def test_api_allows_same_origin_loopback(client):
     resp = client.get(
         "/api/monitoring/summary",

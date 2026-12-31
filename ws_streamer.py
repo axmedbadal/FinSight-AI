@@ -12,6 +12,7 @@ import asyncio
 import csv
 import json
 import logging
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -40,6 +41,19 @@ FRESHNESS_LIMITS = {
     "1d": 86400,
 }
 
+# A kline's open timestamp can legitimately be as old as one full candle
+# interval (e.g. an in-progress 4h candle). Reject older or far-future
+# payloads instead of letting a replayed/stale frame appear LIVE.
+TIMEFRAME_SECONDS = {
+    "5m": 300,
+    "15m": 900,
+    "1h": 3600,
+    "4h": 14400,
+    "1d": 86400,
+}
+MAX_FUTURE_SKEW_SECONDS = 60
+MALFORMED_DEGRADED_THRESHOLD = 3
+
 
 def normalize_symbol(symbol: str) -> str:
     return symbol.replace("USDT", "usdt").lower()
@@ -55,19 +69,45 @@ def build_multi_stream_url(streams: list[str]) -> str:
 
 def ohlcv_from_kline(kline: dict) -> dict | None:
     try:
+        if not isinstance(kline, dict):
+            return None
         k = kline["k"]
+        if not isinstance(k, dict):
+            return None
+        open_ms = float(k["t"])
+        open_s, high_s, low_s, close_s, volume_s = (
+            k["o"],
+            k["h"],
+            k["l"],
+            k["c"],
+            k["v"],
+        )
+        open_f, high_f, low_f, close_f, volume_f = (
+            float(open_s),
+            float(high_s),
+            float(low_s),
+            float(close_s),
+            float(volume_s),
+        )
+        values = (open_ms, open_f, high_f, low_f, close_f, volume_f)
+        if not all(math.isfinite(v) for v in values):
+            return None
+        if open_ms <= 0 or min(open_f, high_f, low_f, close_f) <= 0:
+            return None
+        if volume_f < 0 or high_f < low_f:
+            return None
         return {
-            "timestamp": datetime.fromtimestamp(k["t"] / 1000, tz=timezone.utc),
-            "open": float(k["o"]),
-            "high": float(k["h"]),
-            "low": float(k["l"]),
-            "close": float(k["c"]),
-            "volume": float(k["v"]),
-            "symbol": k["s"],
-            "timeframe": k["i"],
-            "is_final": k["x"],
+            "timestamp": datetime.fromtimestamp(open_ms / 1000, tz=timezone.utc),
+            "open": open_f,
+            "high": high_f,
+            "low": low_f,
+            "close": close_f,
+            "volume": volume_f,
+            "symbol": str(k["s"]),
+            "timeframe": str(k["i"]),
+            "is_final": bool(k["x"]),
         }
-    except (KeyError, ValueError, TypeError):
+    except (KeyError, ValueError, TypeError, OverflowError, OSError):
         return None
 
 
@@ -95,6 +135,7 @@ class BinanceWSStreamer:
         reconnect_delay: float = 1.0,
         max_reconnect_delay: float = 60.0,
         on_candle: Callable | None = None,
+        on_status: Callable[[str, str], None] | None = None,
     ):
         self.symbols = symbols
         self.timeframes = timeframes
@@ -102,6 +143,7 @@ class BinanceWSStreamer:
         self._reconnect_delay = reconnect_delay
         self._max_reconnect_delay = max_reconnect_delay
         self._on_candle = on_candle
+        self._on_status = on_status
 
         self._streams: dict[str, StreamState] = {}
         for sym in symbols:
@@ -112,6 +154,8 @@ class BinanceWSStreamer:
         self._running = False
         self._ws = None
         self._task: asyncio.Task | None = None
+        self._malformed_messages = 0
+        self._received_valid_data_since_connect = False
 
     @property
     def stream_keys(self) -> list[str]:
@@ -152,9 +196,19 @@ class BinanceWSStreamer:
                 await self._task
             except asyncio.CancelledError:
                 pass
+            self._task = None
         if self._ws:
             await self._ws.close()
             self._ws = None
+        self._notify_status("DISCONNECTED", "stopped")
+
+    def _notify_status(self, status: str, detail: str = "") -> None:
+        if not self._on_status:
+            return
+        try:
+            self._on_status(status, detail)
+        except Exception:
+            logger.exception("on_status callback failed for %s (%s)", status, detail)
 
     async def _run(self):
         delay = self._reconnect_delay
@@ -163,7 +217,13 @@ class BinanceWSStreamer:
                 await self._connect_and_listen()
             except asyncio.CancelledError:
                 break
-            except Exception:
+            except Exception as exc:
+                # A connection that delivered verified data had a healthy
+                # session; restart backoff at the base delay if it later drops
+                # so a long outage after recovery does not jump to max delay.
+                if self._received_valid_data_since_connect:
+                    delay = self._reconnect_delay
+                self._notify_status("DEGRADED", f"error:{type(exc).__name__}")
                 logger.exception("WebSocket error, reconnecting in %.1fs", delay)
             else:
                 if not self._running:
@@ -171,6 +231,7 @@ class BinanceWSStreamer:
                 # A clean server-side close is still a disconnect. Back off
                 # before reconnecting so an accepting-but-closing endpoint
                 # cannot spin the process in a tight loop.
+                self._notify_status("DEGRADED", "closed")
                 logger.warning("WebSocket closed, reconnecting in %.1fs", delay)
                 delay = self._reconnect_delay
 
@@ -184,22 +245,41 @@ class BinanceWSStreamer:
                 streams.append(build_stream_name(sym, tf))
 
         url = build_multi_stream_url(streams)
+        self._received_valid_data_since_connect = False
         async with websockets.connect(url, ping_interval=20, ping_timeout=10) as ws:
             self._ws = ws
+            # A socket handshake is not proof of fresh market data. Stay
+            # DEGRADED until the first valid, current kline is accepted.
+            self._notify_status(
+                "DEGRADED", f"connected_awaiting_data:streams={len(streams)}"
+            )
             logger.info("Connected to Binance WebSocket: %d streams", len(streams))
-            async for raw in ws:
-                if not self._running:
-                    break
-                try:
-                    msg = json.loads(raw)
+            try:
+                async for raw in ws:
+                    if not self._running:
+                        break
+                    try:
+                        msg = json.loads(raw)
+                    except (json.JSONDecodeError, UnicodeDecodeError):
+                        self._record_malformed()
+                        continue
                     self._handle_message(msg)
-                except json.JSONDecodeError:
-                    continue
+            finally:
+                # The socket is no longer usable when the context exits or
+                # raises; never report is_connected=True during reconnect
+                # backoff, otherwise REST fallback would be suppressed.
+                self._ws = None
+
+    def _record_malformed(self) -> None:
+        self._malformed_messages += 1
+        if self._malformed_messages >= MALFORMED_DEGRADED_THRESHOLD:
+            self._notify_status("DEGRADED", "malformed_messages")
 
     def _handle_message(self, msg: dict):
-        data = msg.get("data", msg)
-        candle = ohlcv_from_kline(data)
+        data = msg.get("data", msg) if isinstance(msg, dict) else None
+        candle = ohlcv_from_kline(data) if data is not None else None
         if candle is None:
+            self._record_malformed()
             return
 
         symbol = candle["symbol"]
@@ -209,8 +289,23 @@ class BinanceWSStreamer:
         if state is None:
             return
 
+        now = time.time()
+        interval = TIMEFRAME_SECONDS.get(timeframe)
+        if interval is not None:
+            age = now - candle["timestamp"].timestamp()
+            if age > interval * 2:
+                self._notify_status("DEGRADED", f"stale_timestamp:{key}")
+                return
+            if age < -MAX_FUTURE_SKEW_SECONDS:
+                self._notify_status("DEGRADED", f"future_timestamp:{key}")
+                return
+
+        self._malformed_messages = 0
         state.latest_candle = candle
-        state.last_update = time.time()
+        state.last_update = now
+        if not self._received_valid_data_since_connect:
+            self._received_valid_data_since_connect = True
+            self._notify_status("LIVE", f"streams={len(self._streams)}")
 
         if candle["is_final"]:
             self._save_candle_to_csv(candle)

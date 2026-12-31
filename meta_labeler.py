@@ -15,14 +15,16 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
 logger = logging.getLogger(__name__)
 
+XGBClassifier: Any
 try:
-    from xgboost import XGBClassifier
+    from xgboost import XGBClassifier as _XGBClassifier
+    XGBClassifier = _XGBClassifier
     _HAS_XGB = True
 except ImportError:
     XGBClassifier = None
@@ -78,6 +80,19 @@ FEATURE_NAMES = [
     "time_since_last_major_move",
     "order_book_imbalance",
 ]
+
+
+def _window_datetime(value: Any) -> datetime:
+    """Normalize a walk-forward split timestamp to a Python ``datetime``.
+
+    ``n_timestamps`` is a ``datetime64`` array when real timestamps are used
+    and an integer index array when the index-based fallback is active.
+    """
+    if isinstance(value, np.datetime64):
+        return cast(datetime, value.astype(datetime))
+    if isinstance(value, datetime):
+        return value
+    return datetime.now(timezone.utc)
 
 
 class MetaLabeler:
@@ -193,7 +208,17 @@ class MetaLabeler:
         if len(X) < self._wf_rounds * 5:
             return True, []
 
-        n_timestamps = np.array(timestamps, dtype='datetime64')
+        # QA-2: converting timezone-aware datetimes directly to numpy
+        # datetime64 emits a DeprecationWarning (and will error on newer
+        # NumPy). Normalize aware timestamps to UTC and drop tzinfo first;
+        # ordering and equality semantics are preserved.
+        normalized_timestamps = [
+            ts.astimezone(timezone.utc).replace(tzinfo=None)
+            if isinstance(ts, datetime) and ts.tzinfo is not None
+            else ts
+            for ts in timestamps
+        ]
+        n_timestamps = np.array(normalized_timestamps, dtype='datetime64[us]')
         if len(n_timestamps) != len(X):
             logger.warning("Timestamp count (%d) != sample count (%d), falling back to index-based split", len(n_timestamps), len(X))
             n_timestamps = np.arange(len(X))
@@ -247,10 +272,10 @@ class MetaLabeler:
                         i, test_wr, self._min_wf_wr,
                     )
 
-                train_start = n_timestamps[0] if isinstance(n_timestamps[0], np.datetime64) else datetime.now(timezone.utc)
-                train_end = n_timestamps[split_idx - 1] if isinstance(n_timestamps[split_idx - 1], np.datetime64) else datetime.now(timezone.utc)
-                test_start = n_timestamps[split_idx] if isinstance(n_timestamps[split_idx], np.datetime64) else datetime.now(timezone.utc)
-                test_end = n_timestamps[-1] if isinstance(n_timestamps[-1], np.datetime64) else datetime.now(timezone.utc)
+                train_start = _window_datetime(n_timestamps[0])
+                train_end = _window_datetime(n_timestamps[split_idx - 1])
+                test_start = _window_datetime(n_timestamps[split_idx])
+                test_end = _window_datetime(n_timestamps[-1])
 
                 windows.append(WalkForwardWindow(
                     round_num=i,

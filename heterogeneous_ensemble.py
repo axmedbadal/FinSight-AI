@@ -266,9 +266,13 @@ class HeterogeneousEnsemble:
 
     Training protocol:
     1. Walk-forward CV produces OOF predictions for each base learner.
-    2. Ridge meta-learner is trained on stacked OOF predictions.
-    3. Base learners are refit on full data.
-    4. Conformal prediction calibrates intervals on a held-out calibration set.
+    2. Ridge meta-learner is trained on the earlier chronological slice of OOF
+       predictions.
+    3. The later chronological slice of OOF predictions is HELD OUT from the
+       meta-learner and used to compute conformal residuals, so calibration
+       residuals are not in-sample predictions of the meta-learner.
+    4. Base learners are refit on full data.
+    5. Conformal prediction calibrates intervals on the held-out slice.
 
     Inference:
     1. Each base learner produces a point prediction.
@@ -285,11 +289,15 @@ class HeterogeneousEnsemble:
         lstm_config: dict | None = None,
         xgb_config: dict | None = None,
         tabnet_config: dict | None = None,
+        calibration_fraction: float = 0.2,
     ):
         self._model_dir = Path(model_dir) if model_dir else Path(tempfile.gettempdir()) / "het_ensemble"
         self._model_dir.mkdir(parents=True, exist_ok=True)
         self._wf_rounds = walk_forward_rounds
         self._confidence_level = confidence_level
+        if not (0.0 < float(calibration_fraction) < 1.0):
+            calibration_fraction = 0.2
+        self._calibration_fraction = float(calibration_fraction)
 
         self._lstm_config = lstm_config or {}
         self._xgb_config = xgb_config or {}
@@ -299,6 +307,9 @@ class HeterogeneousEnsemble:
         self._meta_learner: Any = None
         self._meta_weights: dict[str, float] = {}
         self._calibration_residuals: np.ndarray = np.array([])
+        self._meta_train_size: int = 0
+        self._calibration_holdout_size: int = 0
+        self._calibration_holdout_chronological: bool = True
         self._version: int = 0
         self._trained: bool = False
         self._walk_forward_results: list[WalkForwardResult] = []
@@ -407,12 +418,28 @@ class HeterogeneousEnsemble:
         if valid_mask.sum() < 30:
             return {"trained": False, "reason": "Insufficient valid OOF predictions for meta-learner"}
 
+        # Step 2: Chronological split of valid OOF rows into a meta-learner
+        # training slice and a held-out calibration slice. The meta-learner
+        # never sees the calibration slice, so conformal residuals are
+        # genuinely out-of-sample for the stacked predictor.
         oof_valid = oof[valid_mask]
         y_valid = y[valid_mask]
+        n_valid = len(oof_valid)
+        n_cal = int(round(n_valid * self._calibration_fraction))
+        n_cal = max(1, min(n_cal, n_valid - 1))
+        meta_train_end = n_valid - n_cal
+        if meta_train_end < 10:
+            n_cal = max(1, n_valid // 4)
+            meta_train_end = n_valid - n_cal
+
+        oof_meta_train = oof_valid[:meta_train_end]
+        y_meta_train = y_valid[:meta_train_end]
+        oof_cal = oof_valid[meta_train_end:]
+        y_cal = y_valid[meta_train_end:]
 
         if _HAS_SKLEARN:
             self._meta_learner = Ridge(alpha=1.0)
-            self._meta_learner.fit(oof_valid, y_valid)
+            self._meta_learner.fit(oof_meta_train, y_meta_train)
             self._meta_weights = {
                 name: float(self._meta_learner.coef_[j])
                 for j, name in enumerate(learner_names)
@@ -432,9 +459,15 @@ class HeterogeneousEnsemble:
             except Exception as e:
                 logger.warning("Failed to refit %s: %s", name, e)
 
-        # Step 4: Calibration residuals for conformal intervals
-        meta_preds = self._meta_learner.predict(oof_valid) if self._meta_learner else oof_valid.mean(axis=1)
-        self._calibration_residuals = np.abs(y_valid - meta_preds)
+        # Step 4: Out-of-sample conformal residuals on the held-out slice
+        if self._meta_learner:
+            meta_cal_preds = self._meta_learner.predict(oof_cal)
+        else:
+            meta_cal_preds = oof_cal.mean(axis=1)
+        self._calibration_residuals = np.abs(y_cal - meta_cal_preds)
+        self._meta_train_size = int(len(y_meta_train))
+        self._calibration_holdout_size = int(len(y_cal))
+        self._calibration_holdout_chronological = True
 
         self._trained = True
         self._version += 1
@@ -451,7 +484,11 @@ class HeterogeneousEnsemble:
             "walk_forward_rounds": len(wf_results),
             "avg_test_mae": avg_test_mae,
             "avg_test_r2": avg_test_r2,
+            "meta_train_size": self._meta_train_size,
             "calibration_size": len(self._calibration_residuals),
+            "calibration_holdout_size": self._calibration_holdout_size,
+            "calibration_fraction": self._calibration_fraction,
+            "calibration_holdout_chronological": True,
         }
 
     def predict(self, X: np.ndarray) -> EnsemblePrediction:
@@ -523,7 +560,11 @@ class HeterogeneousEnsemble:
             "meta_learner": "Ridge" if self._meta_learner else "uniform_mean",
             "meta_weights": self._meta_weights,
             "walk_forward_rounds": len(self._walk_forward_results),
+            "meta_train_size": self._meta_train_size,
             "calibration_size": len(self._calibration_residuals),
+            "calibration_holdout_size": self._calibration_holdout_size,
+            "calibration_fraction": self._calibration_fraction,
+            "calibration_holdout_chronological": self._calibration_holdout_chronological,
             "confidence_level": self._confidence_level,
         }
 
@@ -553,6 +594,10 @@ class HeterogeneousEnsemble:
                     "calibration_residuals": self._calibration_residuals,
                     "walk_forward_results": self._walk_forward_results,
                     "confidence_level": self._confidence_level,
+                    "meta_train_size": self._meta_train_size,
+                    "calibration_holdout_size": self._calibration_holdout_size,
+                    "calibration_fraction": self._calibration_fraction,
+                    "calibration_holdout_chronological": self._calibration_holdout_chronological,
                 }, f)
             logger.info("Saved ensemble v%s to %s", self._version, save_path)
         except Exception as e:
@@ -570,6 +615,14 @@ class HeterogeneousEnsemble:
             self._meta_weights = data.get("meta_weights", {})
             self._calibration_residuals = data.get("calibration_residuals", np.array([]))
             self._walk_forward_results = data.get("walk_forward_results", [])
+            self._meta_train_size = int(data.get("meta_train_size", 0))
+            self._calibration_holdout_size = int(
+                data.get("calibration_holdout_size", len(self._calibration_residuals))
+            )
+            self._calibration_fraction = float(data.get("calibration_fraction", self._calibration_fraction))
+            self._calibration_holdout_chronological = bool(
+                data.get("calibration_holdout_chronological", True)
+            )
             self._trained = True
             logger.info("Loaded ensemble v%s from %s", self._version, path)
             return True

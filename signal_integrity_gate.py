@@ -86,7 +86,7 @@ class SignalValidation:
     rejected_by: str | None = None
     gate_timestamp: str = ""
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not self.gate_timestamp:
             self.gate_timestamp = datetime.now(timezone.utc).isoformat()
 
@@ -189,12 +189,22 @@ class RegimeConsistencyCheck:
 class FreshnessCheck:
     """Reject if market data is stale."""
 
+    # A 5-minute candle snapshot legitimately reflects the most recent candle
+    # (up to ~5 minutes old). The old 5-second limit made every REST-built 5m
+    # snapshot fail the gate. Allow two 5m periods; other timeframes keep the
+    # configured 60s limit (callers can override ``max_age_ms`` explicitly).
+    TIMEFRAME_MAX_AGE_MS: dict[str, int] = {"5m": 600_000}
+
     def __init__(self, max_age_ms: int = 60000):
         self.max_age_ms = max_age_ms
 
     def check(self, data_timestamp: datetime, signal_tf: str = "15m") -> CheckResult:
-        max_age = 5000 if signal_tf == "5m" else self.max_age_ms
-        age_ms = (datetime.now(timezone.utc) - data_timestamp.replace(tzinfo=timezone.utc)).total_seconds() * 1000
+        max_age = self.TIMEFRAME_MAX_AGE_MS.get(signal_tf, self.max_age_ms)
+        if data_timestamp.tzinfo is None:
+            ts = data_timestamp.replace(tzinfo=timezone.utc)
+        else:
+            ts = data_timestamp.astimezone(timezone.utc)
+        age_ms = (datetime.now(timezone.utc) - ts).total_seconds() * 1000
         passed = age_ms <= max_age
         return CheckResult(
             "freshness",
@@ -283,7 +293,7 @@ class SignalIntegrityGate:
             log_rejection(result)
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.volume_check = VolumeCheck(threshold=2.0)
         self.vol_check = VolatilityNormalizationCheck()
         self.mtf_check = MTFAlignmentCheck()
@@ -326,12 +336,12 @@ class SignalIntegrityGate:
                 if getattr(market_data, attr, None) is None:
                     missing.append(f"market_data.{attr}")
             if missing:
+                reason = f"Missing required attributes: {', '.join(missing)}"
                 return SignalValidation(
                     passed=False,
-                    results=[],
+                    check_results=[CheckResult("null_attribute", False, reason)],
                     rejected_by="null_attribute",
-                    reason=f"Missing required attributes: {', '.join(missing)}",
-                    timestamp=datetime.now(timezone.utc).isoformat(),
+                    gate_timestamp=datetime.now(timezone.utc).isoformat(),
                 )
 
             # 1. Volume

@@ -795,10 +795,29 @@ function toast(msg, kind = 'ok', ms = 3800) {
   $('#toasts').appendChild(el);
   setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 320); }, ms);
 }
+function finapiToken() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = params.get('token');
+    if (fromUrl) {
+      localStorage.setItem('finapi_token', fromUrl);
+      params.delete('token');
+      const qs = params.toString();
+      window.history.replaceState({}, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+      return fromUrl;
+    }
+    return localStorage.getItem('finapi_token') || '';
+  } catch (e) { return ''; }
+}
 async function api(path, opts) {
   let resp, json;
+  opts = opts || {};
+  const token = finapiToken();
+  if (token) {
+    opts.headers = Object.assign({}, opts.headers || {}, { Authorization: 'Bearer ' + token });
+  }
   try {
-    resp = await fetch(path, opts || {});
+    resp = await fetch(path, opts);
     json = await resp.json();
   } catch (e) {
     throw new Error(path + ' unreachable: ' + e.message);
@@ -847,7 +866,10 @@ $('#theme-toggle').addEventListener('click', () => {
 /* ---------- socket ---------- */
 let socket = null;
 function initSocket() {
-  socket = io({ transports: ['polling', 'websocket'], reconnection: true });
+  const token = finapiToken();
+  const ioOpts = { transports: ['polling', 'websocket'], reconnection: true };
+  if (token) { ioOpts.auth = { token: token }; }
+  socket = io(ioOpts);
   const connBox = $('#conn-indicator'), connText = $('#conn-text');
   socket.on('connect', () => { connBox.className = 'conn on'; connText.textContent = 'Live'; });
   socket.on('disconnect', () => { connBox.className = 'conn err'; connText.textContent = 'Disconnected'; });
@@ -1196,10 +1218,11 @@ async function loadEquity() {
     const eq = d.equity_curve;
     let pts = [];
     if (Array.isArray(eq)) {
-      pts = eq.map(p => ({ t: new Date(p.time || p.timestamp).getTime(), v: num(val(p.value, p.equity)) }))
+      pts = eq.map(p => ({ t: new Date(p.time || p.timestamp).getTime(), raw: val(p.value, p.equity, null) }))
+              .map(p => ({ t: p.t, v: p.raw != null && isFinite(Number(p.raw)) ? Number(p.raw) : NaN }))
               .filter(p => isFinite(p.t) && isFinite(p.v));
     } else if (eq && typeof eq === 'object') {
-      pts = Object.entries(eq).map(([t, v]) => ({ t: new Date(t).getTime(), v: num(v) }))
+      pts = Object.entries(eq).map(([t, v]) => ({ t: new Date(t).getTime(), v: Number(v) }))
               .filter(p => isFinite(p.t) && isFinite(p.v));
     }
     pts.sort((a, b) => a.t - b.t);
@@ -1277,7 +1300,12 @@ function drawEquity() {
 const gaugeVals = { cpu_usage: null, memory_usage: null, disk_usage: null };
 function handleGaugeMetric(name, value) {
   if (!(name in gaugeVals)) return;
-  gaugeVals[name] = typeof value === 'number' ? value : parseFloat(value) || 0;
+  // UI-1: do not render an invalid/missing sample as 0%. Keep the previous
+  // value (or "awaiting…") instead of displaying fabricated telemetry.
+  if (value === null || value === undefined || value === '') return;
+  const parsed = typeof value === 'number' ? value : parseFloat(value);
+  if (!isFinite(parsed)) return;
+  gaugeVals[name] = parsed;
   renderGauges();
 }
 function renderGauges() {
@@ -1326,7 +1354,8 @@ async function loadTrading() {
     if (history.status === 'fulfilled') {
       const rows = history.value.data || [];
       $('#history-tbody').innerHTML = rows.length ? rows.map(t => {
-        const pnl = num(val(t.realized_pnl, t.pnl, 0));
+        const rawPnl = val(t.realized_pnl, t.pnl, null);
+        const pnl = rawPnl != null && isFinite(Number(rawPnl)) ? Number(rawPnl) : null;
         const side = String(t.trade_type || t.signal_type || t.side || '').toUpperCase();
         return `<tr>
           <td class="num muted">${esc(fmtAge(t.timestamp))}</td>
@@ -1334,7 +1363,7 @@ async function loadTrading() {
           <td><span class="badge ${side === 'BUY' ? 'badge-green' : 'badge-red'}">${esc(side || '—')}</span></td>
           <td class="num">${t.entry_price != null ? fmtPrice(t.entry_price) : '—'}</td>
           <td class="num">${t.exit_price != null ? fmtPrice(t.exit_price) : '—'}</td>
-          <td class="num ${pnl >= 0 ? 'dir-up' : 'dir-down'}">${pnl >= 0 ? '+' : ''}${fmtNum(pnl, 2)}</td>
+          <td class="num ${pnl != null ? (pnl >= 0 ? 'dir-up' : 'dir-down') : 'muted'}">${pnl != null ? (pnl >= 0 ? '+' : '') + fmtNum(pnl, 2) : '—'}</td>
         </tr>`;
       }).join('') : '<tr><td colspan="6" class="empty-state"><span class="icon">📜</span>No closed trades yet</td></tr>';
     }
@@ -1620,7 +1649,7 @@ async function loadAgents() {
     const stab = d.stability, acc = d.mean_accuracy;
     $('#wf-status').innerHTML = `
       <div class="grid" style="grid-template-columns:repeat(3,1fr);gap:10px">
-        <div><div class="kpi-label">Rounds</div><div class="num" style="font-size:20px;font-weight:700;margin-top:4px">${esc(String(d.completed_rounds ?? 0))} / ${esc(String(d.total_rounds ?? 0))}</div></div>
+        <div><div class="kpi-label">Rounds</div><div class="num" style="font-size:20px;font-weight:700;margin-top:4px">${d.completed_rounds != null ? esc(String(d.completed_rounds)) : '—'} / ${d.total_rounds != null ? esc(String(d.total_rounds)) : '—'}</div></div>
         <div><div class="kpi-label">Stability σ</div><div class="num" style="font-size:20px;font-weight:700;margin-top:4px">${stab != null ? fmtNum(stab, 4) : '—'}</div></div>
         <div><div class="kpi-label">Mean Acc</div><div class="num" style="font-size:20px;font-weight:700;margin-top:4px">${acc != null ? fmtNum(acc, 4) : '—'}</div></div>
       </div>
@@ -1666,7 +1695,7 @@ async function loadValidation() {
       const d = div.value.data || {};
       $('#divergence-summary').innerHTML = `
         <div class="grid" style="grid-template-columns:1fr;gap:12px">
-          <div><div class="kpi-label">Validated Trades</div><div class="num" style="font-size:24px;font-weight:700">${esc(String(d.total ?? 0))}</div></div>
+          <div><div class="kpi-label">Validated Trades</div><div class="num" style="font-size:24px;font-weight:700">${d.total != null ? esc(String(d.total)) : '—'}</div></div>
           <div><div class="kpi-label">Avg Divergence</div><div class="num" style="font-size:24px;font-weight:700 ${num(d.avg_divergence) > 0.02 ? 'kpi-down' : ''}">${fmtNum(d.avg_divergence, 4)}</div></div>
           <div><div class="kpi-label">Replay Win Rate</div><div class="num" style="font-size:24px;font-weight:700">${d.win_rate != null ? fmtPct(d.win_rate, 1) : '—'}</div></div>
         </div>`;
@@ -1779,7 +1808,7 @@ async function loadComponents() {
         <td><span class="sym">${esc(n)}</span></td>
         <td><span class="badge ${cls}">● ${esc(status.toUpperCase())}</span></td>
         <td class="num">${c.response_time != null ? fmtNum(c.response_time, 1) + 'ms' : '—'}</td>
-        <td class="num">${esc(String(c.error_count ?? 0))}</td>
+        <td class="num">${c.error_count != null ? esc(String(c.error_count)) : '—'}</td>
       </tr>`;
     }).join('') : '<tr><td colspan="4" class="empty-state"><span class="icon">🩺</span>No component telemetry</td></tr>';
   } catch (e) {
@@ -1800,14 +1829,17 @@ $('#bt-run').addEventListener('click', async () => {
   try {
     const r = await api('/api/backtest/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
     const m = r.metrics || {};
-    const ret = num(m.total_return);
-    $('#bt-ret').textContent = (ret >= 0 ? '+' : '') + fmtPct(ret, 1);
-    $('#bt-ret').className = 'kpi-value ' + (ret >= 0 ? 'kpi-up' : 'kpi-down');
+    // UI-1: missing backtest metrics render as "—", never as a fabricated 0%.
+    const ret = isNum(m.total_return) ? m.total_return : null;
+    $('#bt-ret').textContent = ret != null ? (ret >= 0 ? '+' : '') + fmtPct(ret, 1) : '—';
+    $('#bt-ret').className = 'kpi-value' + (ret != null ? (ret >= 0 ? ' kpi-up' : ' kpi-down') : '');
     $('#bt-sharpe').textContent = fmtNum(m.sharpe_ratio, 2);
-    $('#bt-dd').textContent = fmtPct(num(m.max_drawdown), 1);
-    $('#bt-wr').textContent = fmtPct(num(m.win_rate), 1);
+    $('#bt-dd').textContent = fmtPct(m.max_drawdown, 1);
+    $('#bt-wr').textContent = fmtPct(m.win_rate, 1);
     // equity curve (drawn on the backtest canvas — live equity state untouched)
-    const pts = (r.equity_curve || []).map(p => ({ t: 0, v: num(p.value) }));
+    const pts = (r.equity_curve || [])
+      .map(p => ({ t: 0, v: Number(p && p.value) }))
+      .filter(p => isFinite(p.v));
     const canvas = $('#bt-equity-canvas');
     if (canvas) { drawEquityOn(canvas, pts); }
     toast(`Backtest complete · ${payload.symbol} ${payload.timeframe}`);

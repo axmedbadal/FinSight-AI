@@ -11,6 +11,7 @@ Date: 2025-11-06
 import gc
 import json
 import logging
+import math
 import os
 import pickle
 import warnings
@@ -18,6 +19,7 @@ from collections import defaultdict, deque
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
+from statistics import NormalDist
 from typing import Any
 
 import joblib
@@ -29,6 +31,7 @@ from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import TimeSeriesSplit
 from sklearn.preprocessing import MinMaxScaler, StandardScaler
 from torch import nn, optim
+from torch.nn import functional as F
 from torch.utils.data import DataLoader, TensorDataset
 
 # Suppress warnings for cleaner output
@@ -40,6 +43,85 @@ torch.set_num_threads(2)
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+# ML-1: bounds for the learned heteroscedastic log-variance. Clamping keeps
+# exp(0.5 * log_var) finite during early epochs and when exporting uncertainty.
+LOG_VAR_MIN = -10.0
+LOG_VAR_MAX = 10.0
+DEFAULT_COVERAGE_LEVELS = (0.50, 0.80, 0.90, 0.95)
+
+
+def clamp_log_variance(log_var: torch.Tensor) -> torch.Tensor:
+    """Bound learned log-variance for numerical stability."""
+    return torch.clamp(log_var, min=LOG_VAR_MIN, max=LOG_VAR_MAX)
+
+
+def gaussian_nll_loss(
+    pred: torch.Tensor, target: torch.Tensor, log_var: torch.Tensor
+) -> torch.Tensor:
+    """Heteroscedastic Gaussian negative log-likelihood.
+
+    ``pred`` is the Gaussian mean and ``log_var`` the predicted log-variance.
+    The objective trains the uncertainty head's log-variance against squared
+    prediction error instead of leaving it at random initialisation.
+    """
+    pred = pred.reshape(-1).float()
+    target = target.reshape(-1).float()
+    log_var = clamp_log_variance(log_var.reshape(-1).float())
+    return 0.5 * torch.mean(
+        math.log(2.0 * math.pi)
+        + log_var
+        + torch.exp(-log_var) * (target - pred).pow(2)
+    )
+
+
+def _normal_z_score(confidence_level: float) -> float:
+    """Two-sided normal quantile for a confidence level (fallback 1.96)."""
+    try:
+        level = float(confidence_level)
+        if 0.0 < level < 1.0:
+            return float(NormalDist().inv_cdf(0.5 + level / 2.0))
+    except (TypeError, ValueError):
+        pass
+    return 1.96
+
+
+def brier_score(probabilities: np.ndarray, outcomes: np.ndarray) -> float:
+    """Brier score for binary outcomes (lower is better)."""
+    probs = np.asarray(probabilities, dtype=float).reshape(-1)
+    target = np.asarray(outcomes, dtype=float).reshape(-1)
+    if probs.size == 0 or probs.size != target.size:
+        return 0.0
+    probs = np.clip(probs, 0.0, 1.0)
+    return float(np.mean((probs - target) ** 2))
+
+
+def expected_calibration_error(
+    probabilities: np.ndarray, outcomes: np.ndarray, n_bins: int = 10
+) -> float:
+    """Expected calibration error for binary probabilities."""
+    probs = np.asarray(probabilities, dtype=float).reshape(-1)
+    target = np.asarray(outcomes, dtype=float).reshape(-1)
+    if probs.size == 0 or probs.size != target.size:
+        return 0.0
+    probs = np.clip(probs, 0.0, 1.0)
+    n_bins = max(1, int(n_bins))
+    edges = np.linspace(0.0, 1.0, n_bins + 1)
+    ece = 0.0
+    n = probs.size
+    for i in range(n_bins):
+        if i == n_bins - 1:
+            mask = (probs >= edges[i]) & (probs <= edges[i + 1])
+        else:
+            mask = (probs >= edges[i]) & (probs < edges[i + 1])
+        count = int(mask.sum())
+        if count == 0:
+            continue
+        conf = float(np.mean(probs[mask]))
+        acc = float(np.mean(target[mask]))
+        ece += (count / n) * abs(conf - acc)
+    return float(ece)
 
 
 class NumpyEncoder(json.JSONEncoder):
@@ -294,7 +376,7 @@ class PricePredictionModel(nn.Module):
             # Uncertainty estimation (aleatoric + epistemic)
             uncertainty_output = self.uncertainty_heads[str(horizon)](final_hidden)
             mean_pred = uncertainty_output[:, 0]
-            log_var = uncertainty_output[:, 1]  # Use log-variance for numerical stability
+            log_var = clamp_log_variance(uncertainty_output[:, 1])
             uncertainties[str(horizon)] = {
                 'mean': mean_pred,
                 'log_var': log_var,
@@ -395,6 +477,22 @@ class DataPreprocessor:
     def inverse_transform_target(self, scaled_values: np.ndarray) -> np.ndarray:
         """Inverse transform target values to original scale."""
         return self.target_scaler.inverse_transform(scaled_values.reshape(-1, 1)).flatten()
+
+    def inverse_transform_target_std(self, scaled_std: np.ndarray) -> np.ndarray:
+        """Convert target-space standard deviations to the original scale."""
+        values = np.asarray(scaled_std, dtype=float).reshape(-1)
+        data_range = getattr(self.target_scaler, "data_range_", None)
+        if data_range is not None and np.size(data_range) > 0:
+            scale = float(data_range[0])
+            if np.isfinite(scale) and scale > 0:
+                return values * scale
+        # Generic fallback: a scaler's inverse is affine in the target, so the
+        # difference between two inverse-transformed values recovers the scale.
+        probe = np.ones_like(values)
+        return (
+            self.inverse_transform_target(values + probe)
+            - self.inverse_transform_target(values)
+        )
     
     def save_scalers(self, path: str):
         """Save fitted scalers."""
@@ -454,14 +552,16 @@ class EnsemblePredictor:
             std_pred = np.std(predictions_array, axis=0)
             
             # Combine epistemic and aleatoric uncertainty
-            aleatoric_std = np.mean(all_uncertainties[horizon_str]['std'], axis=0)
+            aleatoric_stack = np.asarray(all_uncertainties[horizon_str]['std'])
+            aleatoric_std = np.mean(aleatoric_stack, axis=0).reshape(
+                predictions_array.shape[1:]
+            )
             total_std = np.sqrt(std_pred**2 + aleatoric_std**2)
             
             # Confidence intervals
             confidence_interval = self.config.confidence_interval
-            1 - confidence_interval
-            z_score = 1.96  # Approximation for 95% confidence interval
-            
+            z_score = _normal_z_score(confidence_interval)
+
             lower_bound = mean_pred - z_score * total_std
             upper_bound = mean_pred + z_score * total_std
             
@@ -567,6 +667,16 @@ class ModelTrainer:
             shuffle=False,
             drop_last=False
         )
+        # Mark the validation loader as a chronological out-of-sample holdout
+        # (models are fit on train_loader only; validation order is preserved).
+        val_loader._finsight_chronological_oos = True  # type: ignore[attr-defined]
+        self._last_split = {
+            'train_rows': int(train_row_count),
+            'split_idx': int(split_idx),
+            'train_sequences': int(len(X_train)),
+            'validation_sequences': int(len(X_val)),
+            'chronological_oos': True,
+        }
         
         logger.info(f"Data prepared: {len(train_loader)} training batches, {len(val_loader)} validation batches")
         
@@ -621,16 +731,22 @@ class ModelTrainer:
                 # Forward pass
                 output = model(X_batch)
                 
-                # Calculate loss for each prediction horizon
-                total_loss = 0
+                # Calculate loss for each prediction horizon.
+                # ML-1: point MSE + Gaussian NLL on the learned uncertainty
+                # head + alignment so the exported uncertainty mean tracks the
+                # point prediction.
+                total_loss = torch.zeros((), device=X_batch.device)
                 for i, horizon in enumerate(self.config.prediction_horizons):
                     horizon_str = str(horizon)
-                    y_batch = batch[i + 1]  # Target for this horizon
-                    pred = output['predictions'][horizon_str].squeeze()
-                    
-                    # MSE loss for regression
-                    loss = criterion(pred, y_batch)
-                    total_loss += loss
+                    y_batch = batch[i + 1].reshape(-1)  # Target for this horizon
+                    pred = output['predictions'][horizon_str].reshape(-1)
+                    log_var = output['uncertainties'][horizon_str]['log_var'].reshape(-1)
+                    unc_mean = output['uncertainties'][horizon_str]['mean'].reshape(-1)
+
+                    point_loss = criterion(pred, y_batch)
+                    nll_loss = gaussian_nll_loss(pred, y_batch, log_var)
+                    alignment_loss = F.mse_loss(unc_mean, pred.detach())
+                    total_loss = total_loss + point_loss + nll_loss + alignment_loss
                 
                 # Backward pass
                 total_loss.backward()
@@ -653,6 +769,7 @@ class ModelTrainer:
             val_samples = 0
             val_predictions = defaultdict(list)
             val_targets = defaultdict(list)
+            val_stds = defaultdict(list)
             
             with torch.no_grad():
                 for batch in val_loader:
@@ -663,16 +780,22 @@ class ModelTrainer:
                     total_loss = 0
                     for i, horizon in enumerate(self.config.prediction_horizons):
                         horizon_str = str(horizon)
-                        y_batch = batch[i + 1]
-                        pred = output['predictions'][horizon_str].squeeze(-1)
+                        y_batch = batch[i + 1].reshape(-1)
+                        pred = output['predictions'][horizon_str].reshape(-1)
                         loss = criterion(pred, y_batch)
-                        total_loss += loss
+                        total_loss += loss.item()
                         
                         # Store for metrics
                         val_predictions[horizon_str].extend(pred.cpu().numpy())
                         val_targets[horizon_str].extend(y_batch.cpu().numpy())
+                        val_stds[horizon_str].extend(
+                            output['uncertainties'][horizon_str]['std']
+                            .reshape(-1)
+                            .cpu()
+                            .numpy()
+                        )
                     
-                    val_loss += total_loss.item()
+                    val_loss += total_loss
                     val_samples += X_batch.size(0)
             
             avg_val_loss = val_loss / val_samples
@@ -699,10 +822,34 @@ class ModelTrainer:
                 val_metrics[f'horizon_{horizon}_mae'] = val_mae
                 val_metrics[f'horizon_{horizon}_rmse'] = val_rmse
                 val_metrics[f'horizon_{horizon}_r2'] = val_r2
+
+                # ML-1: calibrated uncertainty diagnostics in scaled space.
+                val_std = np.maximum(
+                    np.asarray(val_stds[horizon_str], dtype=float).reshape(-1),
+                    1e-9,
+                )
+                val_pred_arr = np.asarray(val_pred, dtype=float).reshape(-1)
+                val_target_arr = np.asarray(val_target, dtype=float).reshape(-1)
+                val_nll = float(
+                    0.5
+                    * np.mean(
+                        np.log(2.0 * np.pi)
+                        + 2.0 * np.log(val_std)
+                        + ((val_target_arr - val_pred_arr) / val_std) ** 2
+                    )
+                )
+                z_score = _normal_z_score(self.config.confidence_interval)
+                val_coverage = float(
+                    np.mean(np.abs(val_target_arr - val_pred_arr) <= z_score * val_std)
+                )
+                val_metrics[f'horizon_{horizon}_nll'] = val_nll
+                val_metrics[f'horizon_{horizon}_coverage'] = val_coverage
                 
                 val_metrics_history[f'horizon_{horizon}_mae'].append(val_mae)
                 val_metrics_history[f'horizon_{horizon}_rmse'].append(val_rmse)
                 val_metrics_history[f'horizon_{horizon}_r2'].append(val_r2)
+                val_metrics_history[f'horizon_{horizon}_nll'].append(val_nll)
+                val_metrics_history[f'horizon_{horizon}_coverage'].append(val_coverage)
             
             # Learning rate scheduling
             scheduler.step(avg_val_loss)
@@ -770,9 +917,12 @@ class ModelTrainer:
         final_val_metrics = {}
         
         for horizon in self.config.prediction_horizons:
+            horizon_str = str(horizon)
             final_val_metrics[f'horizon_{horizon}_mae'] = val_metrics_history[f'horizon_{horizon}_mae'][-1]
             final_val_metrics[f'horizon_{horizon}_rmse'] = val_metrics_history[f'horizon_{horizon}_rmse'][-1]
             final_val_metrics[f'horizon_{horizon}_r2'] = val_metrics_history[f'horizon_{horizon}_r2'][-1]
+            final_val_metrics[f'horizon_{horizon}_nll'] = val_metrics_history[f'horizon_{horizon}_nll'][-1]
+            final_val_metrics[f'horizon_{horizon}_coverage'] = val_metrics_history[f'horizon_{horizon}_coverage'][-1]
         
         return TrainingMetrics(
             train_loss=train_losses,
@@ -829,8 +979,10 @@ class ModelTrainer:
         # Create ensemble predictor
         ensemble_predictor = EnsemblePredictor(models, self.config)
         
-        # Evaluate ensemble performance
-        ensemble_performance = self.evaluate_ensemble(ensemble_predictor, val_loader)
+        # Evaluate ensemble performance on the chronological OOS holdout.
+        ensemble_performance = self.evaluate_ensemble(
+            ensemble_predictor, val_loader, require_chronological_oos=True
+        )
         
         # Save ensemble
         ensemble_info = {
@@ -849,52 +1001,153 @@ class ModelTrainer:
         
         return ensemble_info
     
-    def evaluate_ensemble(self, ensemble_predictor: EnsemblePredictor, 
-                         data_loader: DataLoader) -> dict[str, dict[str, float]]:
-        """Evaluate ensemble performance on validation data."""
-        
-        all_predictions = defaultdict(lambda: defaultdict(list))
-        defaultdict(list)
-        
+    def evaluate_ensemble(
+        self,
+        ensemble_predictor: EnsemblePredictor,
+        data_loader: DataLoader,
+        require_chronological_oos: bool = True,
+    ) -> dict[str, dict[str, float]]:
+        """Evaluate ensemble performance and uncertainty calibration.
+
+        ML-1: besides point-error metrics (MAE/RMSE/R2/MAPE), reports the
+        actual-scale Gaussian NLL, empirical prediction-interval coverage,
+        coverage error, interval Brier score, multi-level calibration error
+        and mean predicted standard deviation.
+
+        The evaluation refuses non-chronological / in-sample loaders by
+        default: a shuffled training loader would report optimistically biased
+        holdout metrics. ``prepare_data`` marks its chronological validation
+        loader with ``_finsight_chronological_oos = True``.
+        """
+        is_chronological_oos = bool(
+            getattr(data_loader, "_finsight_chronological_oos", False)
+        )
+        if require_chronological_oos and not is_chronological_oos:
+            raise ValueError(
+                "evaluate_ensemble requires a chronological out-of-sample loader "
+                "(validation split must be the tail of the series, not shuffled)"
+            )
+
+        all_predictions = defaultdict(
+            lambda: defaultdict(list)
+        )
+
         # Collect predictions from all models
         for batch in data_loader:
             X_batch = batch[0]
             output = ensemble_predictor.predict(X_batch)
-            
-            for horizon in self.config.prediction_horizons:
+
+            for i, horizon in enumerate(self.config.prediction_horizons):
                 horizon_str = str(horizon)
                 predictions = output['predictions'][horizon_str]
-                targets = batch[self.config.prediction_horizons.index(horizon) + 1]
-                
-                all_predictions[horizon_str]['predictions'].extend(predictions)
-                all_predictions[horizon_str]['targets'].extend(targets.cpu().numpy())
-        
+                stds = output['uncertainties'][horizon_str]['total_std']
+                targets = batch[i + 1]
+
+                all_predictions[horizon_str]['predictions'].extend(
+                    np.asarray(predictions, dtype=float).reshape(-1)
+                )
+                all_predictions[horizon_str]['stds'].extend(
+                    np.asarray(stds, dtype=float).reshape(-1)
+                )
+                all_predictions[horizon_str]['targets'].extend(
+                    np.asarray(
+                        targets.detach().cpu().numpy()
+                        if hasattr(targets, 'detach')
+                        else targets,
+                        dtype=float,
+                    ).reshape(-1)
+                )
+
         # Calculate metrics for each horizon
-        performance = {}
-        
+        performance: dict[str, dict[str, float]] = {}
+        level = float(self.config.confidence_interval)
+
         for horizon in self.config.prediction_horizons:
             horizon_str = str(horizon)
-            
-            predictions = np.array(all_predictions[horizon_str]['predictions'])
-            targets = np.array(all_predictions[horizon_str]['targets'])
-            
+
+            predictions = np.asarray(
+                all_predictions[horizon_str]['predictions'], dtype=float
+            ).reshape(-1)
+            targets = np.asarray(
+                all_predictions[horizon_str]['targets'], dtype=float
+            ).reshape(-1)
+            stds_scaled = np.asarray(
+                all_predictions[horizon_str]['stds'], dtype=float
+            ).reshape(-1)
+
             # Inverse transform to actual values
             pred_actual = self.preprocessor.inverse_transform_target(predictions)
             target_actual = self.preprocessor.inverse_transform_target(targets)
-            
-            # Calculate metrics
+            std_actual = self.preprocessor.inverse_transform_target_std(stds_scaled)
+            std_actual = np.maximum(np.asarray(std_actual, dtype=float), 1e-9)
+
+            abs_error = np.abs(target_actual - pred_actual)
+            n_samples = int(pred_actual.size)
+
+            # Point-error metrics
             mae = mean_absolute_error(target_actual, pred_actual)
             rmse = np.sqrt(mean_squared_error(target_actual, pred_actual))
             r2 = r2_score(target_actual, pred_actual)
-            mape = np.mean(np.abs((target_actual - pred_actual) / target_actual)) * 100
-            
-            performance[horizon_str] = {
-                'mae': mae,
-                'rmse': rmse,
-                'r2_score': r2,
-                'mape': mape
+            mape = float(
+                np.mean(
+                    np.abs((target_actual - pred_actual) / np.maximum(np.abs(target_actual), 1e-12))
+                )
+                * 100.0
+            )
+
+            # Actual-scale Gaussian NLL
+            nll = float(
+                0.5
+                * np.mean(
+                    np.log(2.0 * np.pi)
+                    + 2.0 * np.log(std_actual)
+                    + (abs_error / std_actual) ** 2
+                )
+            )
+
+            # Interval coverage / Brier / calibration across confidence levels
+            z_score = _normal_z_score(level)
+            covered = (abs_error <= z_score * std_actual).astype(float)
+            coverage = float(np.mean(covered)) if n_samples else 0.0
+            coverage_error = float(abs(coverage - level))
+            interval_brier = brier_score(covered, np.full(n_samples, level))
+
+            level_errors: list[float] = []
+            level_coverages: dict[str, float] = {}
+            for nominal in DEFAULT_COVERAGE_LEVELS:
+                z_level = _normal_z_score(nominal)
+                cov_level = float(
+                    np.mean(abs_error <= z_level * std_actual) if n_samples else 0.0
+                )
+                level_coverages[f'coverage_{int(round(nominal * 100))}'] = cov_level
+                level_errors.append(abs(cov_level - nominal))
+
+            uncertainty_ece = (
+                float(np.mean(level_errors)) if level_errors else 0.0
+            )
+            multi_level_cal_error = (
+                float(np.max(level_errors)) if level_errors else 0.0
+            )
+
+            entry: dict[str, float] = {
+                'mae': float(mae),
+                'rmse': float(rmse),
+                'r2_score': float(r2),
+                'mape': mape,
+                'nll': nll,
+                'coverage': coverage,
+                'coverage_error': coverage_error,
+                'interval_brier': float(interval_brier),
+                'uncertainty_ece': uncertainty_ece,
+                'multi_level_calibration_error': multi_level_cal_error,
+                'mean_std': float(np.mean(std_actual)) if n_samples else 0.0,
+                'confidence_level': level,
+                'n_samples': float(n_samples),
+                'chronological_oos': 1.0 if is_chronological_oos else 0.0,
             }
-        
+            entry.update(level_coverages)
+            performance[horizon_str] = entry
+
         return performance
     
     def save_ensemble(self, ensemble_info: dict[str, Any]):
@@ -1102,6 +1355,28 @@ class ModelTrainer:
         
         return result
     
+    @staticmethod
+    def _flatten_performance_score(performance: dict[str, Any]) -> float:
+        """Average primary predictive score across horizons.
+
+        ``performance`` maps horizon strings to metric dicts (e.g.
+        ``{'1': {'r2_score': 0.4, ...}}``). Historical entries with plain
+        floats are also accepted.
+        """
+        scores: list[float] = []
+        for metrics in performance.values():
+            if isinstance(metrics, dict):
+                for key in ('r2_score', 'r2', 'accuracy', 'score'):
+                    value = metrics.get(key)
+                    if isinstance(value, (int, float)) and np.isfinite(value):
+                        scores.append(float(value))
+                        break
+            elif isinstance(metrics, (int, float)) and np.isfinite(metrics):
+                scores.append(float(metrics))
+        if not scores:
+            return 0.0
+        return float(np.mean(scores))
+
     def should_retrain(self, recent_performance: dict[str, float]) -> tuple[bool, str]:
         """Determine if the model should be retrained based on performance degradation."""
         
@@ -1112,13 +1387,32 @@ class ModelTrainer:
                 return False, f"Not enough time since last retrain ({hours_since_retrain:.1f}h)"
         
         # Check performance degradation
-        if len(self.performance_history) > 0:
-            recent_score = np.mean(list(recent_performance.values()))
-            historical_scores = np.mean(list(score.values()) for score in self.performance_history)
-            
-            if recent_score < historical_scores * (1 - self.config.retrain_trigger_threshold):
+        if len(self.performance_history) > 0 and recent_performance:
+            recent_score = self._flatten_performance_score(recent_performance)
+            historical_scores = self._flatten_performance_score(
+                {
+                    f"entry_{i}": score
+                    for i, score in enumerate(self.performance_history)
+                }
+            )
+            # For negative/near-zero historical scores, a relative drop test is
+            # undefined; fall back to an absolute degradation check.
+            if historical_scores > 0:
+                degraded = recent_score < historical_scores * (
+                    1 - self.config.retrain_trigger_threshold
+                )
+                if degraded:
+                    self.last_retrain_time = datetime.now()
+                    return True, (
+                        f"Performance degraded by "
+                        f"{((1 - recent_score / historical_scores) * 100):.1f}%"
+                    )
+            elif recent_score < historical_scores - self.config.retrain_trigger_threshold:
                 self.last_retrain_time = datetime.now()
-                return True, f"Performance degraded by {((1 - recent_score/historical_scores) * 100):.1f}%"
+                return True, (
+                    f"Performance degraded by "
+                    f"{abs(historical_scores - recent_score):.4f} absolute"
+                )
         
         # Check data drift
         # This would require implementing data drift detection logic
@@ -1385,6 +1679,43 @@ class ModelCalibrator:
         X = np.array([[score]])
         probs = self.model.predict_proba(X)
         return float(probs[0, 1])
+
+    def evaluate(
+        self,
+        scores: np.ndarray,
+        outcomes: np.ndarray,
+        n_bins: int = 10,
+    ) -> dict[str, float]:
+        """Evaluate calibration quality (Brier score, ECE, accuracy).
+
+        Args:
+            scores: continuous model scores to calibrate.
+            outcomes: binary outcomes (1 = positive move, 0 = negative/zero).
+            n_bins: number of confidence bins for ECE.
+        """
+        score_arr = np.asarray(scores, dtype=float).reshape(-1)
+        outcome_arr = np.asarray(outcomes, dtype=float).reshape(-1)
+        if score_arr.size == 0 or score_arr.size != outcome_arr.size:
+            return {
+                'n_samples': 0.0,
+                'brier_score': 0.0,
+                'ece': 0.0,
+                'accuracy': 0.0,
+                'mean_probability': 0.0,
+                'base_rate': 0.0,
+            }
+        probs = np.array(
+            [self.predict_probability(float(s)) for s in score_arr], dtype=float
+        )
+        bin_outcomes = (outcome_arr > 0.5).astype(float)
+        return {
+            'n_samples': float(probs.size),
+            'brier_score': brier_score(probs, bin_outcomes),
+            'ece': expected_calibration_error(probs, bin_outcomes, n_bins=n_bins),
+            'accuracy': float(np.mean((probs >= 0.5) == (bin_outcomes >= 0.5))),
+            'mean_probability': float(np.mean(probs)),
+            'base_rate': float(np.mean(bin_outcomes)),
+        }
         
     def save(self, filepath: str):
         """Save the calibrator model to disk."""

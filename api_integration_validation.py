@@ -2146,11 +2146,12 @@ class ValidationSuite:
             original_env = os.environ.copy()
             
             # Test sensitive environment variables
+            # Synthetic fixtures for this test only; never production values.
             sensitive_vars = {
-                'API_KEY': 'secret_key_123',
-                'DATABASE_PASSWORD': 'super_secret_db_pass',
-                'JWT_SECRET': 'jwt_secret_key_456',
-                'ENCRYPTION_KEY': 'encryption_key_789'
+                'API_KEY': 'secret_key_123',  # pragma: allowlist secret
+                'DATABASE_PASSWORD': 'super_secret_db_pass',  # pragma: allowlist secret
+                'JWT_SECRET': 'jwt_secret_key_456',  # pragma: allowlist secret
+                'ENCRYPTION_KEY': 'encryption_key_789',  # pragma: allowlist secret
             }
             
             # Set test environment variables
@@ -2191,7 +2192,7 @@ class ValidationSuite:
             logger.info(f"✓ Environment variable validation: {valid_count}/{len(sensitive_vars)} valid")
             
             # Test sensitive data masking in logs
-            test_env_with_secret = "TEST_VAR=secret_value_123"
+            test_env_with_secret = "TEST_VAR=secret_value_123"  # pragma: allowlist secret
             
             # In a real implementation, we'd check log output
             # For now, just verify the test scenario exists
@@ -2792,7 +2793,10 @@ class ValidationSuite:
             logger.info("Testing data integrity...")
             
             integrity_test_data = {
-                'original_checksum': hashlib.md5(json.dumps(test_data, sort_keys=True).encode()).hexdigest(),
+                'original_checksum': hashlib.md5(
+                    json.dumps(test_data, sort_keys=True).encode(),
+                    usedforsecurity=False,
+                ).hexdigest(),
                 'timestamp': datetime.now().isoformat()
             }
             

@@ -221,6 +221,14 @@ class TestSignalIntegrityGate:
         assert result.passed is True
         assert len(result.check_results) == 8
 
+    def test_missing_required_attribute_rejected(self, gate):
+        signal = self.make_signal({"volume": None})
+        md = self.make_market_data()
+        result = gate.validate(signal, md, "TRENDING_UP", meta_labeler_prob=0.85)
+        assert result.passed is False
+        assert result.rejected_by == "null_attribute"
+        assert result.check_results[0].name == "null_attribute"
+
     def test_low_volume_rejected(self, gate):
         signal = self.make_signal({"volume": 10.0, "avg_volume": 100.0})
         md = self.make_market_data()

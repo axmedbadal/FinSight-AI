@@ -727,7 +727,7 @@ class ReportGenerator:
             template_loader = jinja2.DictLoader({
                 'report.html': self._get_html_template()
             })
-            template_env = jinja2.Environment(loader=template_loader)
+            template_env = jinja2.Environment(loader=template_loader, autoescape=True)
             template = template_env.get_template('report.html')
             
             # Convert data to template format

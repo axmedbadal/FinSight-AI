@@ -74,7 +74,9 @@ class NewsArticle:
     def __post_init__(self):
         """Generate unique article ID after initialization."""
         if not self.article_id:
-            content_hash = hashlib.md5(f"{self.title}{self.url}".encode()).hexdigest()
+            content_hash = hashlib.md5(
+                f"{self.title}{self.url}".encode(), usedforsecurity=False
+            ).hexdigest()
             self.article_id = content_hash[:16]
 
 

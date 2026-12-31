@@ -10,8 +10,10 @@ import secrets
 import shutil
 import sqlite3
 import sys
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from flask import Flask, Response, jsonify, request, send_file, send_from_directory
 from flask_cors import CORS
@@ -47,6 +49,7 @@ USE_V2_DASHBOARD = os.environ.get('FINSIGHT_V2', 'false').lower() == 'true'
 import sys as _sys
 
 _sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from db_layer import check_database_readiness as _check_database_readiness
 from db_layer import get_backend_name as _get_backend
 from db_layer import get_sync_connection as _db_get_sync_connection
 from db_layer import get_table_columns as _db_get_table_columns
@@ -224,6 +227,27 @@ app.config['SECRET_KEY'] = os.getenv('FINSIGHT_SECRET_KEY') or os.getenv('SECRET
 CORS(app, origins=_ALLOWED_ORIGINS)
 app.config['MAX_CONTENT_LENGTH'] = 1 * 1024 * 1024  # 1MB limit
 
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
+# SEC-2: per-client HTTP rate limiting for /api/ and /admin/ routes.
+try:
+    from rate_limiter import InMemoryRateLimiter as _InMemoryRateLimiter
+except ImportError:  # pragma: no cover - package import fallback
+    from monitoring_system.rate_limiter import InMemoryRateLimiter as _InMemoryRateLimiter
+
+RATE_LIMIT_MAX_REQUESTS = max(1, _env_int('FINAPI_RATE_LIMIT', 600))
+RATE_LIMIT_WINDOW_SECONDS = max(1, _env_int('FINAPI_RATE_WINDOW_SECONDS', 60))
+rate_limiter = _InMemoryRateLimiter(
+    max_requests=RATE_LIMIT_MAX_REQUESTS,
+    window_seconds=RATE_LIMIT_WINDOW_SECONDS,
+)
+
 # Enable gzip compression for all responses (reduces transfer size ~70%)
 try:
     from flask_compress import Compress
@@ -273,7 +297,7 @@ def _request_host_is_loopback() -> bool:
 
 @app.before_request
 def require_auth():
-    """Require a bearer token on all /api/ and /admin/ routes.
+    """Rate-limit and require a bearer token on all /api/ and /admin/ routes.
 
     Browser requests originating from the locally served dashboard are allowed
     without a token only when the Origin/Referer host exactly matches the
@@ -286,6 +310,16 @@ def require_auth():
     """
     if not (request.path.startswith('/api/') or request.path.startswith('/admin/')):
         return None
+
+    # SEC-2: per-client sliding-window rate limit (before auth so brute-force
+    # token guessing is also throttled).
+    client_key = request.remote_addr or 'unknown'
+    allowed, retry_after = rate_limiter.check(client_key)
+    if not allowed:
+        resp = jsonify({'error': 'Rate limit exceeded'})
+        resp.status_code = 429
+        resp.headers['Retry-After'] = str(max(1, int(retry_after + 0.999)))
+        return resp
 
     # Same-origin, loopback-only dashboard requests (local mode only).
     if not _TOKEN_FROM_ENV:
@@ -2514,19 +2548,108 @@ def serve_home():
         return send_file(home_path)
     return "Home page not found", 404
 
-# WebSocket events
+# WebSocket events (SEC-1: connections and events require authentication)
+_AUTHENTICATED_SOCKET_SIDS: set[str] = set()
+_WS_AUTH_LOCK = threading.Lock()
+
+
+def _strip_bearer(value: str) -> str:
+    value = str(value or '').strip()
+    return value[7:] if value.startswith('Bearer ') else value
+
+
+def _socket_token_from_request(auth: Any = None) -> str | None:
+    """Extract a Socket.IO auth token from auth payload, query or header."""
+    if isinstance(auth, dict):
+        candidate = auth.get('token') or auth.get('Authorization')
+        if candidate:
+            return _strip_bearer(candidate)
+    try:
+        query_token = request.args.get('token')
+        if query_token:
+            return str(query_token)
+    except Exception:
+        pass
+    try:
+        header = request.headers.get('Authorization', '')
+        if header.startswith('Bearer '):
+            return header[7:]
+    except Exception:
+        pass
+    return None
+
+
+def _socket_local_same_origin_allowed() -> bool:
+    """Tokenless Socket.IO bypass for local same-origin dashboard mode.
+
+    Disabled whenever FINAPI_TOKEN is set. Cross-origin or non-loopback peers
+    must present a valid token.
+    """
+    if _TOKEN_FROM_ENV:
+        return False
+    try:
+        host = (request.host or '').rsplit(':', 1)[0].lower()
+        if not _is_loopback_host(host):
+            return False
+        origin = request.headers.get('Origin') or request.headers.get('Referer')
+        if origin:
+            from urllib.parse import urlparse
+            parsed = urlparse(origin)
+            if not parsed.hostname:
+                return False
+            return parsed.hostname.lower() == host
+        # Non-browser local client with no Origin header: only loopback peers.
+        remote = str(getattr(request, 'remote_addr', '') or '').strip()
+        return _is_loopback_host(remote)
+    except Exception:
+        return False
+
+
 @socketio.on('connect')
-def handle_connect():
-    print('Client connected to WebSocket')
+def handle_connect(auth=None):
+    token = _socket_token_from_request(auth)
+    authenticated = False
+    if token is not None:
+        try:
+            authenticated = secrets.compare_digest(token, API_TOKEN)
+        except Exception:
+            authenticated = False
+    elif _socket_local_same_origin_allowed():
+        authenticated = True
+
+    if not authenticated:
+        logger.warning('Rejected unauthenticated Socket.IO connection')
+        raise ConnectionRefusedError('unauthorized')
+
+    sid = str(getattr(request, 'sid', '') or '')
+    if sid:
+        with _WS_AUTH_LOCK:
+            _AUTHENTICATED_SOCKET_SIDS.add(sid)
     emit('connected', {'data': 'Connected to monitoring system'})
+
 
 @socketio.on('disconnect')
 def handle_disconnect():
+    sid = str(getattr(request, 'sid', '') or '')
+    if sid:
+        with _WS_AUTH_LOCK:
+            _AUTHENTICATED_SOCKET_SIDS.discard(sid)
     logger.debug('Client disconnected from WebSocket')
 
+
 @socketio.on('request_data')
-def handle_request_data(data):
-    """Handle requests for specific data from the dashboard"""
+def handle_request_data(data=None):
+    """Handle requests for specific data from the authenticated dashboard."""
+    sid = str(getattr(request, 'sid', '') or '')
+    with _WS_AUTH_LOCK:
+        is_auth = sid in _AUTHENTICATED_SOCKET_SIDS
+    if not is_auth:
+        logger.warning('Rejected request_data from unauthenticated Socket.IO sid')
+        try:
+            emit('error', {'error': 'unauthorized'})
+        except Exception:
+            pass
+        return
     logger.debug(f'Request for data: {data}')
 
 
@@ -2949,6 +3072,42 @@ def start_dashboard_only():
     _start_trade_event_listener()
     logger.info(f"Dashboard server starting on http://localhost:{API_PORT}/dashboard")
     socketio.run(app, host='0.0.0.0', port=API_PORT, debug=False, allow_unsafe_werkzeug=True)
+
+
+@app.route('/healthz', methods=['GET'])
+def healthz():
+    """Minimal unauthenticated liveness probe for container/orchestrator health.
+
+    Deliberately outside ``/api/`` and ``/admin/`` so it exposes no portfolio,
+    signal or configuration data and remains usable without a bearer token.
+    This probe proves the HTTP process is alive; it intentionally does not
+    touch the database. Use ``/readyz`` for database readiness.
+    """
+    return jsonify({'status': 'ok'}), 200
+
+
+@app.route('/readyz', methods=['GET'])
+def readyz():
+    """Unauthenticated database readiness probe.
+
+    Returns 200 only when the configured persistence backend is reachable and
+    answers ``SELECT 1``. Failures return 503 with a sanitized reason code —
+    never a connection string, credential, hostname or driver exception.
+    """
+    try:
+        result = _check_database_readiness()
+    except Exception:
+        result = {'ready': False, 'reason': 'database_unavailable'}
+    if not isinstance(result, dict):
+        result = {'ready': False, 'reason': 'database_unavailable'}
+    ready = bool(result.get('ready'))
+    payload = {
+        'status': 'ready' if ready else 'not_ready',
+        'backend': str(result.get('backend', 'unknown')),
+    }
+    if not ready:
+        payload['reason'] = str(result.get('reason', 'database_unavailable'))
+    return jsonify(payload), 200 if ready else 503
 
 
 def start_monitoring_system():

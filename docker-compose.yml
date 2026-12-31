@@ -1,6 +1,7 @@
 services:
   finsight-db:
-    image: timescale/timescaledb:latest-pg16
+    # Pinned TimescaleDB release and digest (2.32.3 on PostgreSQL 16).
+    image: timescale/timescaledb:2.32.3-pg16@sha256:753531ae62fe50d3c9c0820b495521fac46652da6b6f21de634ab081114a8f7b
     ports:
       - "5432:5432"
     environment:
@@ -14,25 +15,61 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
 
   finsight:
     build:
       context: .
       target: production
+    image: finsight-ai:v1.2.0-local
     ports:
       - "5000:5000"
       - "5050:5050"
     environment:
-      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:?Set DB_PASSWORD env var}@finsight-db:5432/finsight
+      # Explicit PostgreSQL selection. Credentials are passed as structured
+      # fields so db_layer percent-encodes reserved characters; there is no
+      # raw string interpolation of ${DB_PASSWORD} into a URL.
+      DB_BACKEND: timescaledb
+      DB_HOST: finsight-db
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD env var}
+      DB_NAME: finsight
+      DB_REQUIRE_DATABASE: "1"
+      DB_ALLOW_SQLITE_FALLBACK: "0"
       PYTHONPATH: /app
     volumes:
-      - ./data:/app/data
-      - ./models:/app/models
-      - ./logs:/app/logs
+      - finsight_data:/app/data
+      - finsight_models:/app/models
+      - finsight_logs:/app/logs
+      - finsight_output:/app/output
     depends_on:
       finsight-db:
         condition: service_healthy
     restart: unless-stopped
+    # Non-root container with all Linux capabilities dropped. The root
+    # filesystem is intentionally left writable because dashboard settings
+    # updates atomically rewrite /app/config.json (enabling read_only would
+    # break that documented endpoint); /tmp is isolated tmpfs instead.
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/readyz', timeout=5)"]
+      interval: 5s
+      timeout: 3s
+      start_period: 40s
+      retries: 3
 
 volumes:
   pgdata:
+  finsight_data:
+  finsight_models:
+  finsight_logs:
+  finsight_output:

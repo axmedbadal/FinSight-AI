@@ -175,6 +175,53 @@ class DatabaseWriterQueue:
         if self.worker_thread.is_alive():
             self.worker_thread.join(timeout=2.0)
             
+    @staticmethod
+    def _is_batch_item(item) -> bool:
+        return (
+            isinstance(item, tuple)
+            and len(item) == 3
+            and item[2] == "many"
+        )
+
+    def _execute_items(self, cursor, batch: list) -> None:
+        """Execute queued writes, using ``executemany`` where possible."""
+        for item in batch:
+            if self._is_batch_item(item):
+                query, params_list, _ = item
+                if params_list:
+                    cursor.executemany(query, params_list)
+            else:
+                query, params = item
+                cursor.execute(query, params)
+
+    def _execute_batch(self, cursor, batch: list[tuple]) -> None:
+        """Execute a drained batch under one transaction.
+
+        Consecutive single-row writes sharing the same SQL are grouped into an
+        ``executemany`` call; explicit ``enqueue_many`` items already carry a
+        parameter list. This keeps burst metric inserts to one commit.
+        """
+        groups: list[tuple[str, list[tuple]]] = []
+        for item in batch:
+            if self._is_batch_item(item):
+                query, params_list, _ = item
+                if params_list:
+                    groups.append((query, list(params_list)))
+            else:
+                query, params = item
+                if groups and groups[-1][0] == query:
+                    groups[-1][1].append(params)
+                else:
+                    groups.append((query, [params]))
+        for query, params_list in groups:
+            if len(params_list) == 1:
+                cursor.execute(query, params_list[0])
+            elif not params_list[0]:
+                # Statement without placeholders (e.g. DELETE expiry): run once.
+                cursor.execute(query, params_list[0])
+            else:
+                cursor.executemany(query, params_list)
+
     def _worker(self):
         from filelock import FileLock as PyFileLock
         lock_path = self.db_path + '.lock'
@@ -183,25 +230,62 @@ class DatabaseWriterQueue:
         while self.running:
             item = self.queue.get()
             if item is None:
+                self.queue.task_done()
                 break
-                
-            query, params = item
-            
+
+            drained: list = [item]
+            saw_sentinel = False
+            # Drain anything already waiting so burst writes share one lock and
+            # one commit (PERF-1).
+            while True:
+                try:
+                    nxt = self.queue.get_nowait()
+                except queue.Empty:
+                    break
+                if nxt is None:
+                    saw_sentinel = True
+                    continue
+                drained.append(nxt)
+
+            batch = [entry for entry in drained if entry is not None]
             try:
                 with lock:
                     conn = _db_get_sync_connection(self.db_path)
                     cursor = conn.cursor()
-                    cursor.execute(query, params)
+                    self._execute_batch(cursor, batch)
                     conn.commit()
                     # Do not close: get_sync_connection returns a shared cached
                     # connection used by other components in this process.
             except Exception as e:
                 logger.error(f"DatabaseWriterQueue worker DB Error: {e}")
+                # Retry individually so one malformed write does not drop the
+                # rest of the burst.
+                for entry in batch:
+                    try:
+                        with lock:
+                            conn = _db_get_sync_connection(self.db_path)
+                            cursor = conn.cursor()
+                            self._execute_batch(cursor, [entry])
+                            conn.commit()
+                    except Exception as inner:
+                        logger.error(
+                            f"DatabaseWriterQueue individual write failed: {inner}"
+                        )
             finally:
-                self.queue.task_done()
+                for _ in drained:
+                    self.queue.task_done()
+            if saw_sentinel:
+                break
             
     def enqueue(self, query, params=()):
         self.queue.put((query, params))
+
+    def enqueue_many(self, query, params_list):
+        """Queue one batched ``executemany`` write for ``query``."""
+        items = list(params_list)
+        if not items:
+            return
+        self.queue.put((query, items, "many"))
 
 class DatabaseManager:
     """Manages database operations for the monitoring system.
@@ -414,6 +498,31 @@ class DatabaseManager:
             json.dumps(metric.metadata) if metric.metadata else None
         )
         self.writer_queue.enqueue(query, params)
+
+    def insert_metrics(self, metrics: list[MonitoringMetric]):
+        """Insert several monitoring metrics in one batched write (PERF-1)."""
+        query = '''
+            INSERT INTO metrics (name, value, timestamp, metric_type, severity, metadata)
+            VALUES (?, ?, ?, ?, ?, ?)
+        '''
+        params_list = [
+            (
+                metric.name,
+                json.dumps(metric.value)
+                if not isinstance(metric.value, str)
+                else metric.value,
+                metric.timestamp,
+                metric.metric_type,
+                metric.severity,
+                json.dumps(metric.metadata) if metric.metadata else None,
+            )
+            for metric in metrics
+        ]
+        if hasattr(self.writer_queue, "enqueue_many"):
+            self.writer_queue.enqueue_many(query, params_list)
+        else:
+            for params in params_list:
+                self.writer_queue.enqueue(query, params)
 
     def prune_old_data(self, metrics_hours: int = 24, equity_hours: int = 168, system_health_hours: int = 48, alerts_hours: int = 48):
         """Delete old rows from high-volume tables to prevent unbounded growth.

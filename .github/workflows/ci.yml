@@ -26,6 +26,21 @@ jobs:
       - run: pip install ruff
       - run: ruff check . --output-format=github
 
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+      - run: pip install mypy
+      - name: Incremental strict mypy gate (QA-1)
+        run: |
+          python -m mypy --config-file mypy.ini --follow-imports=silent \
+            monitoring_system/rate_limiter.py \
+            signal_integrity_gate.py \
+            meta_labeler.py
+
   compile:
     runs-on: ubuntu-latest
     steps:
@@ -33,14 +48,21 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.10"
-      - run: python -m py_compile main.py
+      - run: python -m py_compile main.py migration_core.py migrate_to_postgres.py migrate_to_timescaledb.py
       - run: python -m compileall -q finsight_ai monitoring_system scripts
 
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.10 is the supported floor. 3.11.18 is a supported patch release
+        # that satisfies the patched soupsieve Requires-Python (>=3.11.5)
+        # and is available on the current ubuntu-latest runner image.
+        python-version: ["3.10", "3.11.18"]
     services:
       postgres:
-        image: timescale/timescaledb:latest-pg16
+        image: timescale/timescaledb:2.32.3-pg16@sha256:753531ae62fe50d3c9c0820b495521fac46652da6b6f21de634ab081114a8f7b
         ports: ["5432:5432"]
         env:
           POSTGRES_DB: finsight
@@ -55,7 +77,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.10"
+          python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements.txt -r requirements-dev.txt
@@ -65,23 +87,105 @@ jobs:
         run: python scripts/import_smoke.py
       - name: Run test suite
         run: |
+          set +e
           pytest tests/ -q --tb=short --timeout=120 \
             --ignore=tests/test_monitor_startup_smoke.py \
             --ignore=tests/test_other_modes_smoke.py \
-            --ignore=tests/test_trade_mode_smoke.py
+            --ignore=tests/test_trade_mode_smoke.py 2>&1 | tee /tmp/pytest.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^(FAILED|ERROR)|^E   |^_{3,}|Error" /tmp/pytest.log | head -n 45 | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          exit "$status"
         env:
           DATABASE_URL: postgresql://postgres:testpass@localhost:5432/finsight
+          MIGRATION_REQUIRE_DATABASE: "1"
+          MIGRATION_REQUIRE_TIMESCALEDB: "1"
 
-  smoke-api:
+  migration-integration:
     runs-on: ubuntu-latest
+    services:
+      # Plain PostgreSQL 16: proves the PostgreSQL-only path refuses TimescaleDB
+      # mode and never claims genuine TimescaleDB evidence.
+      postgres:
+        image: postgres:16
+        ports: ["5432:5432"]
+        env:
+          POSTGRES_DB: finsight_plain
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-test-password
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      # Genuine TimescaleDB: extension and hypertable catalog evidence.
+      timescaledb:
+        image: timescale/timescaledb:2.32.3-pg16@sha256:753531ae62fe50d3c9c0820b495521fac46652da6b6f21de634ab081114a8f7b
+        ports: ["5433:5432"]
+        env:
+          POSTGRES_DB: finsight_ts
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-test-password
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.10"
+          python-version: "3.11.18"
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Verify dependency consistency
+        run: pip check
+      - name: Migration unit tests
+        run: pytest tests/unit/test_migration_core_unit.py -q --tb=short --timeout=120
+      - name: Database URL structured/encoded credential integration
+        run: pytest tests/integration/test_database_url_integration.py -q --tb=short --timeout=120
+        env:
+          DB_CONFIG_ADMIN_URL: postgresql://postgres:ci-test-password@localhost:5432/finsight_plain
+      - name: PostgreSQL migration integration (plain PostgreSQL 16)
+        run: |
+          pytest tests/integration/test_migration_postgres_integration.py \
+            -q --tb=short --timeout=300
+        env:
+          DATABASE_URL: postgresql://postgres:ci-test-password@localhost:5432/finsight_plain
+          MIGRATION_REQUIRE_DATABASE: "1"
+      - name: Genuine TimescaleDB migration integration
+        run: |
+          set +e
+          pytest tests/integration/test_migration_timescale_integration.py \
+            -q --tb=short --timeout=300 2>&1 | tee /tmp/ts.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "^(FAILED|ERROR)|^E   |^_{3,}|Error" /tmp/ts.log | head -n 45 | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          exit "$status"
+        env:
+          DATABASE_URL: postgresql://postgres:ci-test-password@localhost:5433/finsight_ts
+          MIGRATION_REQUIRE_DATABASE: "1"
+          MIGRATION_REQUIRE_TIMESCALEDB: "1"
+
+  smoke-api:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Exercise the standalone API smoke tests on both supported interpreters.
+        python-version: ["3.10", "3.11.18"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pip check
       - run: |
           pytest tests/test_monitoring_api_endpoints.py tests/test_monitor_startup_smoke.py \
             -q --tb=short --timeout=120
@@ -91,10 +195,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.10 is the supported floor. 3.11+ is the recommended interpreter and
-        # the only one where the patched transitive releases (pillow, filelock,
-        # soupsieve, tornado) are installable, so audit both.
-        python-version: ["3.10", "3.11"]
+        # 3.10 is the supported floor. 3.11.5+ is the recommended interpreter
+        # and the only one where the patched transitive releases (pillow,
+        # filelock, soupsieve, tornado) are installable, so audit both.
+        python-version: ["3.10", "3.11.18"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -111,18 +215,203 @@ jobs:
             --json pip-audit-${{ matrix.python-version }}.json
       - name: Upload audit report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pip-audit-report-${{ matrix.python-version }}
           path: pip-audit-${{ matrix.python-version }}.json
           if-no-files-found: ignore
 
-  docker:
+  sast:
     runs-on: ubuntu-latest
-    needs: [lint, compile, test, smoke-api]
     steps:
       - uses: actions/checkout@v7
-      - run: docker compose build
-        env:
-          # compose interpolation requires the variable even for a build
-          DB_PASSWORD: ci-test-password
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+      - run: pip install bandit detect-secrets
+      - name: Bandit SAST (high severity, high confidence)
+        run: |
+          bandit -r . \
+            -x ./tests,./.git,./backup,./models,./data,./data_backups,./logs,./output,./reports,./docs,./.mypy_cache,./.ruff_cache,./.pytest_cache,./.venv,./venv \
+            -lll -iii -q
+      - name: Secret scan (detect-secrets)
+        run: |
+          detect-secrets scan --all-files \
+            --exclude-files 'socket\.io\.min\.js|\.git/.*|\.mypy_cache/.*|\.ruff_cache/.*|\.pytest_cache/.*|__pycache__/.*' \
+            --exclude-lines 'testpass|ci-test-password|choose-a-strong-password|your_newsapi_key_here|your_key|test_key|test_secret|test-key|test_news_key|test_alpha_key|lunarcrush|api_key.*test|postgresql://' \
+            > detect-secrets.json
+          python scripts/check_secrets_scan.py detect-secrets.json
+      - name: Upload secret scan report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: detect-secrets-report
+          path: detect-secrets.json
+          if-no-files-found: ignore
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: [lint, typecheck, compile, test, smoke-api]
+    env:
+      # Compose interpolation requires DB_PASSWORD even for build/setup.
+      DB_PASSWORD: ci-test-password
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build images
+        run: docker compose build
+      - name: Start stack and verify liveness + readiness
+        run: |
+          docker compose up -d
+          ok=0
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:5000/healthz >/dev/null && \
+               curl -fsS http://localhost:5000/readyz >/dev/null; then
+              ok=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "dashboard did not become live/ready in 120s" >&2
+            docker compose ps
+            docker compose logs --tail=200
+            exit 1
+          fi
+          echo "healthz and readyz responded"
+          docker compose ps
+      - name: Verify container healthcheck reports healthy
+        run: |
+          cid=$(docker compose ps -q finsight)
+          test -n "$cid"
+          for attempt in $(seq 1 45); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' "$cid")
+            echo "container health: $status"
+            if [ "$status" = "healthy" ]; then exit 0; fi
+            sleep 2
+          done
+          docker inspect "$cid"
+          docker compose logs --tail=200
+          exit 1
+      - name: Verify non-root runtime and minimal toolchain
+        run: |
+          uid=$(docker compose exec -T finsight id -u)
+          echo "runtime uid=$uid"
+          test "$uid" = "10001"
+          docker compose exec -T finsight python -c "import os; assert os.geteuid() == 10001; print('non-root uid:', os.geteuid())"
+          if docker compose exec -T finsight sh -c 'command -v gcc >/dev/null 2>&1'; then
+            echo "gcc must not be present in the runtime image" >&2
+            exit 1
+          fi
+          docker compose exec -T finsight python -c "import db_layer; assert db_layer.get_backend_name() == 'timescaledb', db_layer.get_backend_name(); print('TimescaleDB backend selected')"
+      - name: Verify PostgreSQL backend connectivity
+        run: |
+          docker compose exec -T finsight python -c "
+          import db_layer
+          conn = db_layer.get_sync_connection()
+          assert db_layer.get_backend_name() == 'timescaledb', db_layer.get_backend_name()
+          cur = conn.cursor()
+          cur.execute('SELECT 1')
+          assert cur.fetchone()[0] == 1
+          cur.execute('SELECT current_database()')
+          print('PostgreSQL backend verified:', cur.fetchone()[0])
+          "
+      - name: Verify DB outage is fail-closed and /readyz reports not ready
+        run: |
+          docker compose stop finsight-db
+          cid=$(docker compose ps -q finsight)
+          docker compose exec -T finsight python -c "
+          import db_layer
+          assert db_layer.get_backend_name() == 'timescaledb', db_layer.get_backend_name()
+          try:
+              db_layer.get_sync_connection()
+          except db_layer.DatabaseUnavailableError:
+              print('fail-closed: PostgreSQL unavailable, no SQLite fallback')
+          else:
+              raise AssertionError('expected DatabaseUnavailableError during outage')
+          readiness = db_layer.check_database_readiness()
+          assert readiness['ready'] is False, readiness
+          "
+          code=""
+          for attempt in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5000/readyz || true)
+            if [ "$code" = "503" ]; then break; fi
+            sleep 2
+          done
+          echo "readyz during outage: $code"
+          test "$code" = "503"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5000/healthz)" = "200"
+          for attempt in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' "$cid")
+            if [ "$status" = "unhealthy" ]; then
+              echo "container reported unhealthy during DB outage"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "container did not become unhealthy during DB outage" >&2
+          docker inspect "$cid"
+          exit 1
+      - name: Verify recovery after PostgreSQL restart
+        run: |
+          docker compose start finsight-db
+          code=""
+          for attempt in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:5000/readyz || true)
+            if [ "$code" = "200" ]; then
+              echo "readyz recovered: $code"
+              break
+            fi
+            sleep 2
+          done
+          test "$code" = "200"
+          cid=$(docker compose ps -q finsight)
+          for attempt in $(seq 1 30); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' "$cid")
+            if [ "$status" = "healthy" ]; then
+              echo "container health recovered"
+              exit 0
+            fi
+            sleep 2
+          done
+          test "$status" = "healthy"
+      - name: Built-image vulnerability audit (OS + Python packages)
+        uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8 # v0.33.1
+        with:
+          image-ref: finsight-ai:v1.2.0-local
+          format: table
+          output: trivy-image-full.txt
+          severity: HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: '0'
+          scanners: vuln
+          version: v0.77.0
+      - name: Fail on fixable HIGH/CRITICAL image findings
+        uses: aquasecurity/trivy-action@b6643a29fecd7f34b3597bc6acb0a98b03d33ff8 # v0.33.1
+        with:
+          image-ref: finsight-ai:v1.2.0-local
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          scanners: vuln
+          version: v0.77.0
+      - name: Verify Python packages in built image
+        run: |
+          docker run --rm --entrypoint python finsight-ai:v1.2.0-local -c "
+          import importlib.metadata as md
+          names = {d.metadata['Name'].lower() for d in md.distributions() if d.metadata.get('Name')}
+          assert 'lightgbm' not in names, 'unused lightgbm must not be installed'
+          assert 'pip' not in names, 'runtime pip is intentionally removed; builder runs pip check'
+          assert 'setuptools' in names, 'runtime setuptools compatibility shim must remain'
+          print('installed distributions checked:', len(names))
+          "
+      - name: Upload image audit report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: trivy-image-audit
+          path: trivy-image-full.txt
+          if-no-files-found: ignore
+      - name: Stop stack
+        if: always()
+        run: docker compose down -v

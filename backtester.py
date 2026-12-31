@@ -14,7 +14,7 @@ import logging
 import os
 import warnings
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Any
 
@@ -74,6 +74,16 @@ class PerformanceMetrics:
     trade_count: int | None = None
     exposure: float | None = None
     average_holding_seconds: float | None = None
+    cvar_95: float | None = None
+    cvar_99: float | None = None
+    execution_assumption: str | None = None
+
+
+def metrics_to_dict(metrics: PerformanceMetrics | None) -> dict[str, Any]:
+    """Serialize ``PerformanceMetrics`` to a plain dict (empty if missing)."""
+    if metrics is None:
+        return {}
+    return asdict(metrics)
 
 class Strategy(ABC):
     """Abstract base class for trading strategies"""
@@ -636,6 +646,10 @@ class Backtester:
             'equity_curve': self.equity_curve,
             'positions': positions,
             'walk_forward_validation': wf_check,
+            'execution_assumption': (
+                "next_bar_open" if delay >= 1 else "same_bar_close_legacy"
+            ),
+            'execution_delay_bars': delay,
         }
     
     def calculate_performance_metrics(self) -> PerformanceMetrics:
@@ -703,10 +717,30 @@ class Backtester:
         bar_count = getattr(self, '_bar_count', len(self.portfolio_value)) or 1
         exposure = float(getattr(self, '_exposed_bars', 0)) / bar_count
         
-        # Value at Risk (VaR)
-        var_95 = np.percentile(returns, 5)
-        var_99 = np.percentile(returns, 1)
-        
+        # Value at Risk / Conditional Value at Risk (Expected Shortfall).
+        # Returns are per-bar simple returns; VaR is the left-tail quantile and
+        # CVaR is the mean loss severity in the tail at or beyond VaR.
+        var_95 = float(np.percentile(returns, 5))
+        var_99 = float(np.percentile(returns, 1))
+
+        def _tail_mean(returns_series: pd.Series, quantile: float) -> float:
+            threshold = float(np.percentile(returns_series, quantile))
+            tail = returns_series[returns_series <= threshold]
+            if len(tail) == 0:
+                return threshold
+            return float(tail.mean())
+
+        cvar_95 = _tail_mean(returns, 5.0)
+        cvar_99 = _tail_mean(returns, 1.0)
+
+        try:
+            delay = int(getattr(self.config, 'execution_delay_bars', 0) or 0)
+        except (TypeError, ValueError):
+            delay = 0
+        execution_assumption = (
+            "next_bar_open" if delay >= 1 else "same_bar_close_legacy"
+        )
+
         return PerformanceMetrics(
             total_return=total_return,
             annualized_return=annualized_return,
@@ -725,7 +759,119 @@ class Backtester:
             trade_count=trade_count,
             exposure=exposure,
             average_holding_seconds=average_holding_seconds,
+            cvar_95=cvar_95,
+            cvar_99=cvar_99,
+            execution_assumption=execution_assumption,
         )
+
+    def buy_and_hold_baseline(self, data: pd.DataFrame) -> dict[str, Any]:
+        """Simple close-to-close buy-and-hold benchmark (no trading costs).
+
+        Provides context for a strategy's return; it is a passive reference
+        series, not a claim of achievable performance (no fees, slippage,
+        dividends or taxes are modelled).
+        """
+        prepared = self.load_data(data)
+        close = prepared['close'].astype(float)
+        initial = float(self.config.initial_capital)
+        if close.empty or initial <= 0 or not np.isfinite(close.iloc[0]) or close.iloc[0] <= 0:
+            return {
+                "total_return": 0.0,
+                "annualized_return": 0.0,
+                "volatility": 0.0,
+                "sharpe_ratio": 0.0,
+                "max_drawdown": 0.0,
+                "n_bars": int(len(close)),
+                "note": "insufficient valid prices",
+            }
+        equity = initial * (close / float(close.iloc[0]))
+        returns = equity.pct_change().fillna(0.0)
+        ppy = max(1, int(getattr(self.config, 'periods_per_year', 252) or 252))
+        total_return = float(equity.iloc[-1] / initial - 1.0)
+        annualized_return = (
+            float((1.0 + total_return) ** (ppy / max(1, len(equity))) - 1.0)
+            if 1.0 + total_return > 0
+            else -1.0
+        )
+        volatility = float(returns.std() * np.sqrt(ppy)) if len(returns) > 1 else 0.0
+        excess = returns - float(getattr(self.config, 'risk_free_rate', 0.0)) / ppy
+        std = returns.std()
+        sharpe = float(excess.mean() / std * np.sqrt(ppy)) if std > 0 else 0.0
+        peak = equity.expanding().max()
+        max_drawdown = float(abs(((equity - peak) / peak).min()))
+        return {
+            "total_return": total_return,
+            "annualized_return": annualized_return,
+            "volatility": volatility,
+            "sharpe_ratio": sharpe,
+            "max_drawdown": max_drawdown,
+            "n_bars": int(len(close)),
+        }
+
+    def compare_execution_assumptions(
+        self,
+        data: pd.DataFrame,
+        strategy: Strategy,
+    ) -> dict[str, Any]:
+        """Run strategy under legacy same-bar-close and next-bar-open fills.
+
+        Old backtest results (before v1.1.0) used same-bar close execution,
+        which is optimistic. This method produces a side-by-side comparison so
+        results can be discussed without mixing assumptions.
+        """
+        legacy_delay = 0
+        try:
+            configured_delay = int(getattr(self.config, 'execution_delay_bars', 1) or 0)
+        except (TypeError, ValueError):
+            configured_delay = 1
+        next_delay = max(1, configured_delay)
+
+        legacy_config = replace(self.config, execution_delay_bars=legacy_delay)
+        next_config = replace(self.config, execution_delay_bars=next_delay)
+
+        legacy_bt = Backtester(legacy_config, meta_labeler=self.meta_labeler)
+        next_bt = Backtester(next_config, meta_labeler=self.meta_labeler)
+        legacy_result = legacy_bt.run_backtest(data, strategy)
+        next_result = next_bt.run_backtest(data, strategy)
+
+        legacy_metrics = metrics_to_dict(legacy_result.get("performance_metrics"))
+        next_metrics = metrics_to_dict(next_result.get("performance_metrics"))
+        delta_keys = (
+            "total_return",
+            "annualized_return",
+            "sharpe_ratio",
+            "max_drawdown",
+            "trade_count",
+            "cvar_95",
+            "cvar_99",
+        )
+        delta: dict[str, float] = {}
+        for key in delta_keys:
+            legacy_val = legacy_metrics.get(key)
+            next_val = next_metrics.get(key)
+            if (
+                isinstance(legacy_val, (int, float))
+                and isinstance(next_val, (int, float))
+                and np.isfinite(legacy_val)
+                and np.isfinite(next_val)
+            ):
+                delta[key] = float(next_val) - float(legacy_val)
+
+        return {
+            "legacy_same_bar_close": legacy_metrics,
+            "next_bar_open": next_metrics,
+            "delta_next_minus_legacy": delta,
+            "execution_delay_bars": {
+                "legacy": legacy_delay,
+                "next_bar_open": next_delay,
+            },
+            "buy_and_hold_baseline": next_bt.buy_and_hold_baseline(data),
+            "caveat": (
+                "Legacy results fill at the signal bar's close (look-ahead "
+                "optimistic) and are not directly comparable to next-bar-open "
+                "results. State the execution assumption whenever comparing."
+            ),
+        }
     
     def walk_forward_analysis(self, data: pd.DataFrame, strategy: Strategy, 
                             train_months: int = 12, test_months: int = 3,
@@ -1221,7 +1367,10 @@ class ReportGenerator:
                 'win_rate': backtester.performance_metrics.win_rate,
                 'profit_factor': backtester.performance_metrics.profit_factor,
                 'var_95': backtester.performance_metrics.var_95,
-                'var_99': backtester.performance_metrics.var_99
+                'var_99': backtester.performance_metrics.var_99,
+                'cvar_95': backtester.performance_metrics.cvar_95,
+                'cvar_99': backtester.performance_metrics.cvar_99,
+                'execution_assumption': backtester.performance_metrics.execution_assumption
             },
             'trades_summary': {
                 'total_trades': len(backtester.trades),
